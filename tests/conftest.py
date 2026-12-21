@@ -1,0 +1,52 @@
+import os, sys, stat
+from pathlib import Path
+import pytest
+
+RAIZ = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RAIZ))
+
+
+@pytest.fixture(autouse=True)
+def isolado(tmp_path, monkeypatch):
+    """Cada teste com biblioteca, configuração e chaves próprias (nada do usuário é tocado)."""
+    monkeypatch.setenv("KUROKO_LIB", str(tmp_path / "lib"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "cfg"))
+    monkeypatch.setenv("KUROKO_SEM_KEYRING", "1")
+    for k in ("ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    yield tmp_path
+
+
+@pytest.fixture
+def cli_falsa(tmp_path, monkeypatch):
+    """Cria executáveis falsos de claude/codex/agy; devolve o caminho do log das chamadas."""
+    log = tmp_path / "cli.log"; monkeypatch.setenv("FAKE_CLI_LOG", str(log))
+    script = RAIZ / "tests" / "stubs" / "fake_cli.py"
+    for nome in ("claude", "codex", "agy"):
+        if os.name == "nt":
+            exe = tmp_path / f"{nome}.cmd"
+            exe.write_text(f'@set FAKE_CLI={nome}\r\n@"{sys.executable}" "{script}" %*\r\n')
+        else:
+            exe = tmp_path / nome
+            exe.write_text(f'#!/bin/sh\nFAKE_CLI={nome} exec "{sys.executable}" "{script}" "$@"\n')
+            exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+        monkeypatch.setenv(f"MANGA_{nome.upper()}_BIN", str(exe))
+    return log
+
+
+def pagina_falsa(lib: Path, obra="Obra Teste", cap="cap001"):
+    """Obra com um capítulo de 1 página já lida pelo OCR (sem rodar modelos)."""
+    import json
+    from PIL import Image
+    c = lib / obra / "capitulos" / cap
+    (c / "input").mkdir(parents=True); (c / "work").mkdir()
+    Image.new("RGB", (400, 600), "white").save(c / "input" / "001.png")
+    (lib / obra / "biblia.json").write_text(json.dumps({"series": obra}))
+    (c / "work" / "001.json").write_text(json.dumps({"page": "001", "size": [400, 600], "items": [
+        {"id": 1, "kind": "text_bubble", "box": [10, 10, 200, 80], "bubble": [5, 5, 210, 90], "ocr": "HELLO!", "ocr_conf": 0.9, "flags": []},
+        {"id": 2, "kind": "text_free", "box": [50, 300, 150, 340], "ocr": "BAM", "ocr_conf": 0.8, "flags": []}]}))
+    (c / "work" / "llm_bloco_001-001.json").write_text(json.dumps({"items": [
+        {"page": "001", "id": 1, "ocr_fixed": "HELLO!", "action": "translate", "translation": "OLÁ!", "short": "OI!",
+         "confidence": 0.95, "needs_image": False, "note": "", "is_sfx": False}], "glossary": [], "chapter_summary": ""}))
+    return c

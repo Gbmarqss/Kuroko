@@ -18,7 +18,7 @@ from .batch import safe, chap_label
 WEB = Path(__file__).resolve().parent / "web"
 FONTS = Path(__file__).resolve().parent.parent / "fonts"
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
-PROVEDORES = ["anthropic", "claude-code", "codex", "gemini", "openrouter", "local", "manual"]
+PROVEDORES = ["anthropic", "claude-code", "codex", "gemini", "openrouter", "local", "manual", "antigravity"]
 
 app = FastAPI(title="Kuroko", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=WEB), name="static")
@@ -86,7 +86,7 @@ def _ping_local():
 def estado_provedores():
     from . import provedores as pv
     config.aplicar_env()
-    cc, cx = pv.versao("claude"), pv.versao("codex")
+    cc, cx, ag = pv.versao("claude"), pv.versao("codex"), pv.versao("agy")
     loc = _ping_local()
     tem = lambda var: bool(os.environ.get(var)) and not os.environ[var].startswith("dummy")
     return [
@@ -95,6 +95,9 @@ def estado_provedores():
         {"id": "claude-code", "nome": "Claude (Claude Code)", "tipo": "login", "pronto": bool(cc), "experimental": True,
          "detalhe": cc or "instale o Claude Code e rode `claude` para entrar",
          "nota": "Experimental: a Anthropic conta o uso por outros programas como uso extra do plano Pro/Max."},
+        {"id": "antigravity", "nome": "Gemini (Antigravity CLI)", "tipo": "login", "pronto": bool(ag),
+         "detalhe": ag or "instale o Antigravity CLI e rode `agy login`",
+         "nota": "Usa a conta Google pelo programa oficial. Não envia imagens (usa a 2ª leitura do OCR)."},
         {"id": "openrouter", "nome": "OpenRouter", "tipo": "oauth", "pronto": tem("OPENROUTER_API_KEY"),
          "detalhe": "conectado" if tem("OPENROUTER_API_KEY") else "entrar pelo navegador", "nota": "Login oficial; usa os créditos da sua conta."},
         {"id": "gemini", "nome": "Gemini (AI Studio)", "tipo": "chave", "pronto": tem("GEMINI_API_KEY"),

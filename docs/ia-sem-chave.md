@@ -5,6 +5,7 @@ Nem todo mundo tem (ou quer pagar) uma chave de API. O Kuroko aceita estes camin
 | Provedor (`--provider`) | Como entra | Custo | Observação |
 |---|---|---|---|
 | `codex` | **ChatGPT**: Codex CLI oficial, `codex login` com a conta do ChatGPT | usa o limite do seu plano | a OpenAI permite usar o plano do ChatGPT pelo Codex |
+| `antigravity` | **Gemini**: Antigravity CLI oficial (`agy login` com a conta Google) | cota do seu plano Google | a CLI não recebe imagem no modo sem janela ([abaixo](#gemini-pela-conta-google-antigravity-cli)) |
 | `manual` + MCP | **Claude**: você abre o Claude Code e ele traduz os blocos do Kuroko | uso normal da sua assinatura | o jeito permitido de usar o Pro/Max ([abaixo](#claude-code-conduzindo-o-kuroko-recomendado-para-claude)) |
 | `claude-code` | **Claude**: o Kuroko chama o Claude Code oficial já logado | conta como **uso extra** do plano | experimental ([abaixo](#claude-code-chamado-pelo-kuroko-experimental)) |
 | `openrouter` | login pelo navegador (OAuth oficial), sem copiar chave | créditos da sua conta OpenRouter | `python -m kuroko login openrouter` ou o botão na interface |
@@ -28,6 +29,25 @@ python -m kuroko.batch paginas/cap01 --series "Obra" --provider codex
 
 Cada pedido roda `codex exec` numa pasta temporária vazia, em modo só leitura, com o schema JSON da
 resposta. Recortes de texto duvidoso vão como imagem (`--image`). `MANGA_CODEX_MODEL` troca o modelo.
+
+## Gemini pela conta Google (Antigravity CLI)
+
+```bash
+# Windows (PowerShell): irm https://antigravity.google/cli/install.ps1 | iex
+curl -fsSL https://antigravity.google/cli/install.sh | bash
+agy login                         # entre com a conta Google
+python -m kuroko.batch paginas/cap01 --series "Obra" --provider antigravity
+```
+
+Cada pedido roda `agy -p` sem janela, numa pasta temporária vazia, com `--sandbox`, com o schema JSON da
+resposta e com toda ação exigindo aprovação (no modo sem janela, a CLI recusa sozinha o que precisaria de
+aprovação). Nesse modo a CLI só aceita texto: os recortes de OCR duvidoso vão como a 2ª leitura do OCR.
+`MANGA_AGY_MODEL` troca o modelo (lista em `agy models`).
+
+**Pode usar o login do Antigravity?** Só pelo programa oficial. Os termos do Antigravity permitem chamar
+a CLI de outro programa e rodar sem janela, mas proíbem usar as credenciais (tokens OAuth) dela fora do
+programa oficial. No começo de 2026 o Google suspendeu contas de quem fazia isso por ferramentas como o
+OpenClaw. O Kuroko só chama o `agy`; nunca lê o token.
 
 ## Claude Code conduzindo o Kuroko (recomendado para Claude)
 
@@ -86,7 +106,8 @@ Usa a API compatível com OpenAI do Google. Modelos: `MANGA_GEMINI_MODEL` (padr�
 
 - **Anthropic**: proíbe que apps de terceiros ofereçam login do claude.ai ou passem pedidos pelas
   credenciais do Pro/Max. O "Sign in with Claude" serve só para identificar a pessoa.
-- **Google**: proíbe usar o login do Gemini CLI em outros programas; por isso a chave do AI Studio.
+- **Google**: proíbe usar o token do Gemini CLI ou do Antigravity fora do programa oficial; por isso o
+  Kuroko chama o `agy` (permitido) ou usa a chave do AI Studio.
 - **OpenAI**: o caminho suportado hoje é o Codex CLI.
 
 Copiar o token de outro programa funcionaria por um tempo, mas viola os termos e pode bloquear a sua conta.

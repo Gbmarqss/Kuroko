@@ -102,6 +102,7 @@ function acoesProv(p) {
   if (p.id === "gemini" || p.id === "anthropic") return p.pronto ? `<button class="btn peq perigo" data-acao="sair" data-p="${p.id}">Apagar chave</button>` : `<button class="btn peq" data-acao="chave" data-p="${p.id}">Colar chave</button>`;
   if (p.id === "claude-code" && !p.pronto) return `<button class="btn peq" data-acao="ajuda" data-p="claude-code">Como conectar</button>`;
   if (p.id === "claude-code") return `<button class="btn peq" data-acao="ajuda" data-p="claude-code">Sobre o uso extra</button>`;
+  if (p.id === "antigravity" && !p.pronto) return `<button class="btn peq" data-acao="ajuda" data-p="antigravity">Como conectar</button>`;
   if (p.id === "codex" && !p.pronto) return `<button class="btn peq" data-acao="ajuda" data-p="codex">Como conectar</button>`;
   if (p.id === "manual") return `<button class="btn peq" data-acao="ajuda" data-p="manual">Como configurar</button>`;
   if (p.id === "local" && !p.pronto) return `<button class="btn peq" data-acao="ajuda" data-p="local">Como instalar</button>`;
@@ -112,6 +113,10 @@ const AJUDA = {
     <p>O Kuroko chama o <b>programa oficial</b>; ele não lê nem guarda o seu login.</p>
     <p class="mu">Atenção: desde abril de 2026 a Anthropic cobra o uso de ferramentas de terceiros como <b>uso extra</b> do plano Pro/Max. Ative ou limite o uso extra nas configurações da sua conta Claude. Por isso este modo é experimental.</p>`,
   codex: `<h2>ChatGPT pela sua assinatura</h2><p>Instale o Codex CLI e entre com a conta do ChatGPT:</p><p class="mono">npm install -g @openai/codex<br>codex login</p><p>Depois volte aqui e recarregue a página.</p>`,
+  antigravity: `<h2>Gemini pela conta Google (Antigravity)</h2><p>Instale o Antigravity CLI e entre com a sua conta Google:</p>
+    <p class="mono">Windows (PowerShell): irm https://antigravity.google/cli/install.ps1 | iex<br>macOS/Linux: curl -fsSL https://antigravity.google/cli/install.sh | bash<br>agy login</p>
+    <p>O Kuroko chama o <b>programa oficial</b> (permitido pelos termos do Antigravity). Ele nunca usa o seu login fora do programa: isso é proibido e já causou suspensão de contas em outras ferramentas.</p>
+    <p class="mu">Nesse modo o Antigravity não recebe imagens; trechos com OCR duvidoso vão com a 2ª leitura do OCR.</p>`,
   manual: `<h2>Claude Code conduzindo o Kuroko</h2><p>Este é o jeito permitido de usar a sua assinatura Claude (Pro/Max): você abre o Claude Code e ele usa as ferramentas do Kuroko.</p>
     <p>1. Registre o Kuroko no Claude Code (uma vez):</p><p class="mono">claude mcp add kuroko -- python -m kuroko.mcp</p>
     <p>2. Traduza o capítulo aqui com esta opção: os textos são lidos e ficam esperando.</p>

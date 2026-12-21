@@ -11,6 +11,7 @@ Provedores (MANGA_LLM_PROVIDER ou --provider):
   - "claude-code": Claude Code oficial já logado (assinatura Pro/Max; experimental, conta como uso extra).
   - "codex": Codex CLI oficial logado com a conta do ChatGPT.
   - "gemini": chave grátis do Google AI Studio (GEMINI_API_KEY).
+  - "antigravity": Antigravity CLI oficial (`agy`) logado com a conta Google.
   (detalhes em provedores.py)
   - "manual": não chama IA; todos os blocos ficam pendentes para o Claude Code responder via MCP (mcp.py).
   - "file": lê respostas gravadas em work/ (teste sem gastar API).
@@ -342,6 +343,8 @@ def call_llm(content, provider, escalate=False):
         return pv.call_claude_code(content, system_prompt(), SCHEMA, escalate)
     if provider == "codex":
         return pv.call_codex(content, system_prompt(), SCHEMA, escalate)
+    if provider == "antigravity":
+        return pv.call_antigravity(content, system_prompt(), SCHEMA, escalate)
     if provider == "gemini":
         return pv.call_gemini(content, escalate)
     raise ValueError(f"provedor desconhecido: {provider}")

@@ -4,6 +4,9 @@
        a Anthropic cobra uso de ferramentas de terceiros como "uso extra" do plano; o Kuroko avisa
        antes. O Kuroko nunca lê, copia ou guarda o token: só chama o programa oficial.
   - "codex": roda o Codex CLI oficial (`codex exec`) logado com a conta do ChatGPT (`codex login`).
+  - "antigravity": roda o Antigravity CLI oficial (`agy -p`) logado com a conta Google (`agy login`).
+       Os termos do Antigravity permitem chamar a CLI em modo headless; proíbem usar o token dela fora
+       do programa oficial, e o Kuroko não faz isso.
   - "gemini": chave gratuita do Google AI Studio (GEMINI_API_KEY), pela API compatível com OpenAI.
 
 Cada chamada roda numa pasta vazia, sem ferramentas (nada de Bash/arquivos) e sem salvar sessão.
@@ -117,6 +120,51 @@ def call_codex(content, system, schema, escalate=False):
         raise RuntimeError(f"Codex falhou (código {r.returncode}): {(r.stderr or r.stdout)[-300:]}")
     data = _parse_json(saida or r.stdout)
     _uso(0, 0, f"codex:{CODEX_MODEL or 'padrão'}", time.time() - t)   # o Codex não informa tokens aqui
+    return data
+
+
+# ------------------------------------------------------------------ Antigravity (conta Google)
+AGY_MODEL = os.environ.get("MANGA_AGY_MODEL", "")             # vazio = o padrão do Antigravity
+AGY_MODEL_ESC = os.environ.get("MANGA_AGY_MODEL_ESC", "")
+
+
+def call_antigravity(content, system, schema, escalate=False):
+    """`agy -p` sem janela. A CLI não aceita imagem no modo headless: recortes viram a 2ª leitura do OCR.
+    Não há opção para desligar ferramentas, então: pasta vazia, --sandbox e toda ação pede aprovação,
+    que no modo headless é recusada automaticamente (comportamento documentado da CLI)."""
+    from .llm import _uso, _parse_json
+    b = binario("agy")
+    if not b:
+        raise RuntimeError("Antigravity CLI não encontrado: instale (antigravity.google/docs/install) e rode `agy login`")
+    texto = system + "\n\n" + "\n\n".join(
+        x["text"] if x["type"] == "text" else (x.get("_alt") or "(imagem omitida)") for x in content) \
+        + "\n\nNão use ferramentas nem arquivos. Responda só com o JSON pedido."
+    model = (AGY_MODEL_ESC if escalate else AGY_MODEL) or AGY_MODEL
+    cmd = [b, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--json-schema", json.dumps(schema),
+           "--sandbox", "--disable-slash-commands", "--settings", json.dumps({"toolPermission": "request-review"}),
+           "--print-timeout", f"{int(TIMEOUT)}s"]
+    if model:
+        cmd += ["--model", model]
+    t = time.time()
+    with tempfile.TemporaryDirectory(prefix="kuroko-agy-") as cwd:
+        r = subprocess.run(cmd, input=json.dumps({"event": "user", "message": {"content": texto}}) + "\n",
+                           capture_output=True, text=True, timeout=TIMEOUT + 60, cwd=cwd, env=_env_limpo())
+    res = None
+    for linha in r.stdout.splitlines():
+        try:
+            ev = json.loads(linha)
+        except ValueError:
+            continue
+        if ev.get("event") == "result":
+            res = ev.get("result") or ev
+    if not res:
+        raise RuntimeError(f"Antigravity não respondeu (código {r.returncode}): {(r.stderr or r.stdout)[-300:]}")
+    if res.get("status") != "SUCCESS":
+        raise RuntimeError(f"Antigravity: {res.get('status')} {str(res.get('error') or '')[:300]}")
+    data = res.get("structured_output") or _parse_json(res.get("response") or "")
+    u = res.get("usage") or {}
+    _uso(u.get("input_tokens", 0) + u.get("cache_read_tokens", 0), u.get("output_tokens", 0) + u.get("thinking_tokens", 0),
+         f"antigravity:{model or 'padrão'}", time.time() - t)
     return data
 
 

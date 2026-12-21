@@ -1,23 +1,25 @@
-<p align="center"><img src="docs/img/icone.png" width="160" alt="Ícone do Kuroko"></p>
+<p align="center"><img src="docs/img/marca/banner.png" alt="Kuroko 黒子: tradução de mangá com IA, feita para ser revisada"></p>
 
-# Kuroko 黒子
+<h1><img src="docs/img/marca/icone.png" width="40" align="top" alt=""> Kuroko 黒子</h1>
+
+[![testes](https://github.com/Gbmarqss/Kuroko/actions/workflows/testes.yml/badge.svg)](https://github.com/Gbmarqss/Kuroko/actions/workflows/testes.yml)
 
 **Tradutor automático de mangá EN/JA → PT-BR que limpa os balões e diagrama o texto traduzido na página, sem estragar a arte.**
 
 No teatro japonês, os *kuroko* são os ajudantes vestidos de preto que mexem no palco sem o público notar.
 A ideia é essa: uma tradução que parece que sempre esteve ali.
 
-![Original, detecção e tradução lado a lado](docs/img/demo.png)
+![Original, detecção e tradução lado a lado](docs/img/exemplos/demo.png)
 
 <sub>Página de demonstração desenhada do zero por script (`docs/demo/`).</sub>
 
 ### Exemplos reais: japonês → PT-BR
 
-![Diálogo: original em japonês e tradução](docs/img/exemplo-ja-dialogo.jpg)
+![Diálogo: original em japonês e tradução](docs/img/exemplos/exemplo-ja-dialogo.jpg)
 
-![Cena com SFX: o desenho do SFX fica, a tradução vai pequena ao lado](docs/img/exemplo-ja-cena.jpg)
+![Cena com SFX: o desenho do SFX fica, a tradução vai pequena ao lado](docs/img/exemplos/exemplo-ja-cena.jpg)
 
-![Texto sobre a arte: o desenho não é apagado, a tradução vai numa legenda discreta](docs/img/exemplo-ja-texto-sobre-arte.jpg)
+![Texto sobre a arte: o desenho não é apagado, a tradução vai numa legenda discreta](docs/img/exemplos/exemplo-ja-texto-sobre-arte.jpg)
 
 <sub>*Black Jack ni Yoroshiku* (ブラックジャックによろしく) © Shuho Sato (佐藤秀峰). O autor liberou a obra para uso secundário livre, inclusive comercial: [densho810.com/free](https://densho810.com/free/). Tradução feita pelo Kuroko (caps. 1 e 2, revisão por IA).</sub>
 
@@ -53,6 +55,7 @@ python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt     # núcleo, sem torch
 pip install -r requirements-ja.txt  # só se for traduzir de japonês
+pip install -e .                    # opcional: cria o comando `kuroko` (kuroko serve, kuroko batch...)
 ```
 
 Tem placa de vídeo? NVIDIA, AMD, Intel ou Mac: veja qual pacote trocar em [GPU](docs/instalacao.md#gpu). Sem placa, roda em CPU.
@@ -72,9 +75,20 @@ um modo para cada função da equipe (**Tradução**, **Revisão**, **Letreirame
 escuro, e atalhos de teclado. Edite um texto, clique em **Redesenhar** e a página é refeita na hora, sem
 gastar IA de novo. Detalhes: [docs/interface.md](docs/interface.md).
 
-![Editor do Kuroko](docs/img/editor.png)
+![Editor do Kuroko no modo Tradução, tema escuro](docs/img/interface/editor-escuro.png)
 
-**Sem chave de API?** Dá para usar a conta do **ChatGPT** (Codex CLI), a assinatura do **Claude** (Claude Code),
+| | |
+|---|---|
+| ![Início: obras e escolha da IA](docs/img/interface/inicio.png) | ![Obra: capítulos, glossário e fila](docs/img/interface/obra.png) |
+| **Início**: obras e quem traduz (contas de assinatura, chave ou LLM local) | **Obra**: capítulos, glossário e fila de tradução |
+| ![Modo Revisão no tema claro](docs/img/interface/revisao.png) | ![Modo QC com original e tradução lado a lado](docs/img/interface/qc-lado-a-lado.png) |
+| **Revisão**: original, tradução da IA, comentários e histórico | **QC**: lado a lado, apontamentos na página e aprovação |
+| ![Editor no tema claro](docs/img/interface/editor-claro.png) | ![Exportar: checklist e arquivos](docs/img/interface/exportar.png) |
+| **Tema claro** | **Exportar**: o que falta conferir, CBZ, PDF de prova e PNGs |
+
+<sub>Capturas feitas com a página de demonstração (`docs/demo/`) por [`scripts/capturas_interface.js`](scripts/capturas_interface.js).</sub>
+
+**Sem chave de API?** Dá para usar a conta do **ChatGPT** (Codex CLI), a assinatura do **Claude** (Claude Code), a conta **Google** (Antigravity CLI),
 login do **OpenRouter** pelo navegador ou a chave grátis do **Gemini**: [docs/ia-sem-chave.md](docs/ia-sem-chave.md).
 
 ## Uso pela linha de comando
@@ -89,7 +103,7 @@ login do **OpenRouter** pelo navegador ou a chave grátis do **Gemini**: [docs/i
    ant auth login                     # ou: export ANTHROPIC_API_KEY="sua-chave"
    ```
    Prefere rodar no seu PC, sem custo por token? Use `--provider local` com Ollama/llama.cpp ([LLM local](docs/llm-local.md)).
-   Sem chave: `--provider codex` (conta do ChatGPT), `manual` + Claude Code via MCP, `gemini` ou `openrouter` ([IA sem chave](docs/ia-sem-chave.md)).
+   Sem chave: `--provider codex` (conta do ChatGPT), `antigravity` (conta Google), `manual` + Claude Code via MCP, `gemini` ou `openrouter` ([IA sem chave](docs/ia-sem-chave.md)).
 3. Rode:
    ```bash
    python -m kuroko.batch paginas/cap29 paginas/cap29.1 --series "Nome da Obra"            # inglês
@@ -125,6 +139,22 @@ Mais opções, variáveis de ambiente e como revisar: [docs/uso.md](docs/uso.md)
 - [Japonês → PT-BR](docs/japones.md)
 - [LLM local no seu computador (Ollama, llama.cpp)](docs/llm-local.md)
 - [Fontes incluídas e licenças](fonts/FONTES.md)
+
+## Desenvolvimento
+
+```
+kuroko/            código (pipeline, interface web em kuroko/web/, servidor MCP, provedores de IA)
+tests/             testes (pytest); tests/stubs/ imita os programas oficiais, sem chamar IA nenhuma
+scripts/           benchmark de modelos e capturas da interface
+docs/              documentação, imagens (docs/img/{exemplos,interface,marca}) e a página de demonstração
+fonts/             fontes livres usadas na diagramação
+```
+
+```bash
+pip install pytest && python -m pytest -q
+```
+
+Os testes rodam no GitHub Actions (Linux e Windows) a cada push.
 
 ## Limitações conhecidas
 

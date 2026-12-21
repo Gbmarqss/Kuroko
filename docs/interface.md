@@ -10,7 +10,7 @@ O servidor roda **só no seu computador** (escuta em 127.0.0.1 e recusa pedidos 
 A biblioteca é a mesma pasta do `kuroko.batch` (padrão `~/Kuroko`): dá para usar a interface e a linha
 de comando na mesma obra.
 
-![Editor](img/editor.png)
+![Editor](img/interface/editor-escuro.png)
 
 ## Telas
 

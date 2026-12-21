@@ -11,7 +11,7 @@ Com modelos pagos baratos isso fica em **centavos por capítulo**. Para custo ze
 
 ## Histórico: teste dos modelos grátis do OpenRouter (não recomendado)
 
-Teste feito em dezembro de 2026 com o mesmo trecho em todos os modelos: 35 textos de 3 páginas, com OCR ruim de propósito em alguns itens. Rode o seu com `bench/run_bench.py`.
+Teste feito em dezembro de 2026 com o mesmo trecho em todos os modelos: 35 textos de 3 páginas, com OCR ruim de propósito em alguns itens. Rode o seu com `scripts/bench_openrouter.py`.
 
 | Modelo | Resultado | Tempo | Observação |
 |---|---|---|---|
