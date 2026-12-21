@@ -51,8 +51,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("pastas", nargs="+", help="pastas com as páginas de cada capítulo")
     ap.add_argument("--provider", default=os.environ.get("MANGA_LLM_PROVIDER", "anthropic"),
-                    help="anthropic (padrão) | local | openrouter | file")
+                    help="anthropic (padrão) | claude-code | codex | gemini | openrouter | local | manual | file")
     ap.add_argument("--lib", default="biblioteca"); ap.add_argument("--skip-extract", action="store_true")
+    ap.add_argument("--paginas", default=None, help="só redesenha estas páginas (ex.: 001,004); usado pelo editor")
     ap.add_argument("--series", required=True, help="nome da obra (vai no nome dos arquivos e no CBZ)")
     ap.add_argument("--lang", default=None, choices=SRC_LANGS,
                     help="idioma de origem; fica gravado na bíblia da obra (padrão: o da bíblia, ou en)")
@@ -61,6 +62,8 @@ def main():
     ap.add_argument("--leitura", default=None, choices=["rtl", "ltr"],
                     help="ordem de leitura; fica na bíblia (padrão: rtl p/ ja/en, ltr p/ os outros)")
     a = ap.parse_args(); lib = Path(a.lib)
+    from . import config
+    config.aplicar_env()          # chaves guardadas pelo login (cofre do sistema)
     infos = []
     for u in a.pastas:
         m = re.search(r"(\d+(?:\.\d+)?)\s*$", Path(u).name)
@@ -89,7 +92,8 @@ def main():
             for k, f in enumerate(files, 1):
                 Image.open(f).convert("RGB").save(ch / "input" / f"{k:03d}.png")
         print(f"=== {series} — capítulo {num}")
-        pages, review, m = translate_chapter(ch / "input", ch / "work", ch / "output", a.provider, bible, a.skip_extract)
+        pages, review, m = translate_chapter(ch / "input", ch / "work", ch / "output", a.provider, bible, a.skip_extract,
+                                             set(a.paginas.split(",")) if a.paginas else None)
         bp.write_text(json.dumps(bible, ensure_ascii=False, indent=1))
         cbz = package(series, num, pages, review["chapter_summary"], info["url"],
                       root / f"{safe(series)} - Cap. {chap_label(num)} [{dst_label()}].cbz")

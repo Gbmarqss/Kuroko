@@ -8,6 +8,11 @@ Provedores (MANGA_LLM_PROVIDER ou --provider):
      com OpenAI. MANGA_LOCAL_URL (padrão http://localhost:11434/v1), MANGA_LOCAL_MODEL (padrão
      qwen3:14b). Sem chave e sem custo; o escalonamento com imagem vai para o Claude se
      MANGA_ESC_PROVIDER=anthropic (padrão: o próprio modelo local).
+  - "claude-code": Claude Code oficial já logado (assinatura Pro/Max; experimental, conta como uso extra).
+  - "codex": Codex CLI oficial logado com a conta do ChatGPT.
+  - "gemini": chave grátis do Google AI Studio (GEMINI_API_KEY).
+  (detalhes em provedores.py)
+  - "manual": não chama IA; todos os blocos ficam pendentes para o Claude Code responder via MCP (mcp.py).
   - "file": lê respostas gravadas em work/ (teste sem gastar API).
 """
 import base64, io, json, os, re, time
@@ -272,9 +277,12 @@ def _to_openai(content, vision=True):
     return out
 
 
-def _call_openrouter(content, models=None, max_tokens=32000, tries=None, local=False):
+def _call_openrouter(content, models=None, max_tokens=32000, tries=None, local=False, endpoint=None):
+    """API compatível com OpenAI: OpenRouter, LLM local ou endpoint=(url, headers, visão) (ex.: Gemini)."""
     import httpx
-    if local:
+    if endpoint:
+        url, headers, vis = endpoint
+    elif local:
         url = os.environ.get("MANGA_LOCAL_URL", "http://localhost:11434/v1").rstrip("/") + "/chat/completions"
         models = models or [os.environ.get("MANGA_LOCAL_MODEL", "qwen3:14b")]
         headers = {}
@@ -327,7 +335,16 @@ def call_llm(content, provider, escalate=False):
         return _call_openrouter(content, max_tokens=int(os.environ.get("MANGA_LOCAL_MAX_TOKENS", "8192")), local=True)
     if provider == "openrouter":
         return _call_openrouter(content)
-    raise ValueError(provider)
+    if provider == "manual":       # quem responde é uma pessoa ou o Claude Code pelo MCP (kuroko.mcp)
+        raise RuntimeError("aguardando resposta (Claude Code via MCP ou revisão manual)")
+    from . import provedores as pv
+    if provider == "claude-code":
+        return pv.call_claude_code(content, system_prompt(), SCHEMA, escalate)
+    if provider == "codex":
+        return pv.call_codex(content, system_prompt(), SCHEMA, escalate)
+    if provider == "gemini":
+        return pv.call_gemini(content, escalate)
+    raise ValueError(f"provedor desconhecido: {provider}")
 
 
 # ------------------------------------------------------------------ checagem sem IA

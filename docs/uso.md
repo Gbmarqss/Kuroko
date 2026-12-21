@@ -9,7 +9,8 @@ python -m kuroko.batch PASTA [PASTA ...] --series "Nome da Obra" [opções]
 | Opção | Padrão | Para quê |
 |---|---|---|
 | `--series` | obrigatório | nome da obra: vai no nome dos arquivos, no CBZ e na pasta da biblioteca |
-| `--provider` | `anthropic` | `anthropic` (Claude), `local` (Ollama/llama.cpp no seu PC, [detalhes](llm-local.md)), `openrouter` (não recomendado) ou `file` (só lê respostas já gravadas, sem chamar API) |
+| `--provider` | `anthropic` | `anthropic` (Claude), `codex` (conta do ChatGPT), `claude-code` (assinatura Claude, experimental), `manual` (pendentes para o Claude Code via MCP), `gemini`, `openrouter`, `local` (Ollama/llama.cpp no seu PC, [detalhes](llm-local.md)) ou `file` (só lê respostas já gravadas). Sem chave: [IA sem chave](ia-sem-chave.md) |
+| `--paginas` | — | só redesenha estas páginas (ex.: `001,004`), usando OCR e IA já guardados; é o que o botão Redesenhar do editor usa |
 | `--lib` | `biblioteca` | onde ficam as obras traduzidas |
 | `--skip-extract` | desligado | reaproveita a detecção e o OCR da execução anterior (bem mais rápido) |
 | `--lang` | o da bíblia, ou `en` | idioma de origem: `en`, `ja` ([japonês](japones.md)), `pt`, `es`, `fr`, `it` ou `de`. Fica gravado na bíblia da obra |
@@ -49,6 +50,10 @@ python -m kuroko.run PASTA_PAGINAS PASTA_WORK PASTA_SAIDA --provider anthropic [
 | `MANGA_ESC_PROVIDER` | — | `anthropic`: com `--provider local`, só o escalonamento com imagem vai ao Claude |
 | `OPENROUTER_API_KEY` | — | chave do OpenRouter (só com `--provider openrouter`) |
 | `ANTHROPIC_API_KEY` | — | chave da API do Claude (`--provider anthropic`) |
+| `GEMINI_API_KEY` | — | chave grátis do AI Studio (`--provider gemini`) |
+| `MANGA_CODEX_MODEL` / `MANGA_CLAUDE_CODE_MODEL` | padrão do Codex / `sonnet` | modelo usado pelos provedores `codex` e `claude-code` |
+| `MANGA_CLAUDE_CODE_BUDGET` | — | limite em dólares por pedido do `claude-code` (uso extra do plano) |
+| `KUROKO_LIB` | `~/Kuroko` | biblioteca usada pela interface e pelo servidor MCP |
 | `MANGA_LLM_MODELS` | `nvidia/nemotron-3.5-super-vl:free` | modelos do OpenRouter em ordem de preferência, separados por vírgula. O próximo da lista é usado quando o anterior falha |
 | `MANGA_LLM_MODEL` | `claude-sonnet-5-5` | modelo do Claude para `--provider anthropic` (tradução dos blocos) |
 | `MANGA_LLM_MODEL_ESC` | `claude-opus-5-5` | modelo do Claude no escalonamento (poucos itens duvidosos, com recorte da cena) |

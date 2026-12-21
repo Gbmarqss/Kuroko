@@ -61,7 +61,23 @@ Na primeira execução são baixados ~400 MB de modelos do Hugging Face (detecto
 
 Detalhes, GPU e problemas comuns: [docs/instalacao.md](docs/instalacao.md).
 
-## Uso
+## Interface
+
+```bash
+python -m kuroko serve      # abre o editor no navegador: http://localhost:8765
+```
+
+Crie a obra, arraste as páginas (imagens, `.cbz` ou `.zip`), escolha a IA e acompanhe a fila. O editor tem
+um modo para cada função da equipe (**Tradução**, **Revisão**, **Letreiramento**, **QC**), tema claro e
+escuro, e atalhos de teclado. Edite um texto, clique em **Redesenhar** e a página é refeita na hora, sem
+gastar IA de novo. Detalhes: [docs/interface.md](docs/interface.md).
+
+![Editor do Kuroko](docs/img/editor.png)
+
+**Sem chave de API?** Dá para usar a conta do **ChatGPT** (Codex CLI), a assinatura do **Claude** (Claude Code),
+login do **OpenRouter** pelo navegador ou a chave grátis do **Gemini**: [docs/ia-sem-chave.md](docs/ia-sem-chave.md).
+
+## Uso pela linha de comando
 
 1. Coloque as páginas de cada capítulo numa pasta cujo nome **termina no número do capítulo**:
    ```
@@ -73,6 +89,7 @@ Detalhes, GPU e problemas comuns: [docs/instalacao.md](docs/instalacao.md).
    ant auth login                     # ou: export ANTHROPIC_API_KEY="sua-chave"
    ```
    Prefere rodar no seu PC, sem custo por token? Use `--provider local` com Ollama/llama.cpp ([LLM local](docs/llm-local.md)).
+   Sem chave: `--provider codex` (conta do ChatGPT), `manual` + Claude Code via MCP, `gemini` ou `openrouter` ([IA sem chave](docs/ia-sem-chave.md)).
 3. Rode:
    ```bash
    python -m kuroko.batch paginas/cap29 paginas/cap29.1 --series "Nome da Obra"            # inglês
@@ -97,6 +114,8 @@ Mais opções, variáveis de ambiente e como revisar: [docs/uso.md](docs/uso.md)
 ## Documentação
 
 - [Instalação](docs/instalacao.md)
+- [Interface: editor, modos e atalhos](docs/interface.md)
+- [IA sem chave: ChatGPT, Claude Code, OpenRouter, Gemini](docs/ia-sem-chave.md)
 - [Uso e configuração](docs/uso.md)
 - [Revisão humana (ou por IA) dos pendentes](docs/revisao.md)
 - [SFX: por que não traduzir ao pé da letra](docs/sfx.md)
