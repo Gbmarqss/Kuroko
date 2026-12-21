@@ -1,0 +1,358 @@
+"""Etapas 6-7: revisão do OCR + tradução e escalonamento com recorte de imagem.
+
+Provedores (MANGA_LLM_PROVIDER ou --provider):
+  - "anthropic": API do Claude (ANTHROPIC_API_KEY ou `ant auth login`).
+  - "openrouter": qualquer modelo do OpenRouter (OPENROUTER_API_KEY); MANGA_LLM_MODELS = lista
+     separada por vírgula, em ordem de preferência (os seguintes são reserva quando o primeiro falha).
+  - "file": lê respostas gravadas em work/ (teste sem gastar API).
+"""
+import base64, io, json, os, re, time
+from pathlib import Path
+from PIL import Image
+from .ocr import unknown_words, fix_glued, ocr_alt
+
+ANTHROPIC_MODEL = os.environ.get("MANGA_LLM_MODEL", "claude-opus-5-5")
+EFFORT = os.environ.get("MANGA_LLM_EFFORT", "low")
+OR_MODELS = [m for m in os.environ.get("MANGA_LLM_MODELS", "nvidia/nemotron-3.5-super-vl:free").split(",") if m]
+CHUNK_ITEMS = int(os.environ.get("MANGA_CHUNK_ITEMS", "45"))
+
+SYSTEM = """Você é tradutor e revisor de mangá, inglês -> português do Brasil.
+Recebe o texto de um capítulo já extraído por OCR algorítmico (pode ter erros: letras trocadas,
+palavras grudadas, ordem de linhas errada). Para cada item:
+1. Corrija o OCR usando o contexto (ex.: "Bepl" em "STAY IN Bepl" -> "STAY IN BED!").
+2. Decida a ação: "translate" (fala, narração, SFX em inglês) ou "keep" (logos, título da obra,
+   nomes de autor, créditos, texto em japonês, números soltos, lixo de OCR sem sentido).
+3. Traduza para PT-BR natural, no registro do personagem, sem soar como tradução literal.
+   Balões vizinhos podem ser a mesma frase continuada: mantenha a continuidade.
+4. Dê também uma versão curta (até ~70% do tamanho) caso não caiba no balão.
+5. confidence de 0 a 1. Marque needs_image=true SOMENTE quando a tradução depende de ver a cena
+   (quem fala, gênero, objeto referido, tom ambíguo) ou quando o OCR está ilegível demais para corrigir.
+6. Em "glossary" devolva nomes próprios, golpes, lugares e termos recorrentes novos com a forma
+   adotada em PT-BR (mantenha nomes de pessoas como no original).
+Alguns itens vêm com o recorte da imagem do texto original: leia o recorte quando o OCR estiver ruim.
+Regras de qualidade (erros comuns, evite):
+- NADA de inglês na tradução: gagueira também se traduz ("B-BUT" -> "M-MAS", "W-WHAT" -> "O-O QUÊ").
+- Onomatopeia/interjeição: use a forma usada em mangá BR ("ARGH", "UGH" -> "ARGH", "UGH" podem ficar;
+  "OUCH" -> "AI", "HUH?" -> "HÃ?", "WHOA" -> "UOU", "TSK" fica).
+- Concordância de gênero e número ("TODAS AS TESTEMUNHAS") e acentuação correta ("DEPÕE", "VOCÊ", "É").
+- Mantenha a caixa do original: se o OCR está em maiúsculas, a tradução inteira em maiúsculas.
+Siga a bíblia e o glossário da obra quando houver. Em SFX que mistura japonês e uma legenda em
+inglês, traduza só a parte em inglês. Devolva TODOS os itens recebidos, com os mesmos page e id.
+Responda apenas com o JSON pedido."""
+
+ITEM_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "page": {"type": "string"}, "id": {"type": "integer"},
+        "ocr_fixed": {"type": "string"}, "action": {"type": "string", "enum": ["translate", "keep"]},
+        "translation": {"type": "string"}, "short": {"type": "string"},
+        "confidence": {"type": "number"}, "needs_image": {"type": "boolean"}, "note": {"type": "string"},
+    },
+    "required": ["page", "id", "ocr_fixed", "action", "translation", "short", "confidence", "needs_image", "note"],
+    "additionalProperties": False,
+}
+GLOSS_SCHEMA = {"type": "object", "properties": {"term": {"type": "string"}, "pt": {"type": "string"}},
+                "required": ["term", "pt"], "additionalProperties": False}
+SCHEMA = {"type": "object",
+          "properties": {"items": {"type": "array", "items": ITEM_SCHEMA},
+                         "glossary": {"type": "array", "items": GLOSS_SCHEMA},
+                         "chapter_summary": {"type": "string"}},
+          "required": ["items", "glossary", "chapter_summary"], "additionalProperties": False}
+
+
+# ------------------------------------------------------------------ montagem do pedido
+def chapter_payload(pages, bible, prev=None):
+    lines = []
+    for p in pages:
+        for it in p["items"]:
+            lines.append(f'[{p["page"]}#{it["id"]}] ({it["kind"]}, ocr_conf={it["ocr_conf"]}) {fix_glued(it["ocr"])}')
+    head = ""
+    if bible:
+        b = {k: bible[k] for k in ("series", "glossary", "summaries") if bible.get(k)}
+        if "summaries" in b:
+            b["summaries"] = b["summaries"][-3:]          # só os últimos capítulos
+        head += f"Bíblia da obra:\n{json.dumps(b, ensure_ascii=False)}\n\n"
+    if prev:
+        head += "Traduções logo antes deste trecho (continuidade):\n" + "\n".join(prev[-12:]) + "\n\n"
+    return head + "Itens em ordem de leitura:\n" + "\n".join(lines)
+
+
+def _img_block(img: Image.Image, max_side=768):
+    img = img.copy(); img.thumbnail((max_side, max_side))
+    buf = io.BytesIO(); img.save(buf, "JPEG", quality=85)
+    return {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                         "data": base64.standard_b64encode(buf.getvalue()).decode()}}
+
+
+def text_crop(page_img: Image.Image, item, pad=6):
+    """Recorte justo só do texto: ~40-200 tokens. Usado quando o OCR algorítmico veio ruim."""
+    x0, y0, x1, y1 = item["box"]
+    return page_img.crop((max(0, x0 - pad), max(0, y0 - pad), min(page_img.width, x1 + pad), min(page_img.height, y1 + pad)))
+
+
+def context_crop(page_img: Image.Image, item, scale=2.2):
+    """Recorte em volta do balão (não a página toda): mostra o balão + quem está perto dele."""
+    x0, y0, x1, y1 = item["bubble"] or item["box"]
+    cx, cy, w, h = (x0 + x1) / 2, (y0 + y1) / 2, max((x1 - x0) * scale, 400), max((y1 - y0) * scale, 400)
+    return page_img.crop((max(0, int(cx - w / 2)), max(0, int(cy - h / 2)),
+                          min(page_img.width, int(cx + w / 2)), min(page_img.height, int(cy + h / 2))))
+
+
+def image_tokens(img: Image.Image, max_side):
+    w, h = img.size; f = min(1.0, max_side / max(w, h))
+    return round((w * f) * (h * f) / 750)
+
+
+# ------------------------------------------------------------------ provedores
+STATS = {"calls": 0, "in": 0, "out": 0, "seconds": 0.0, "models": {}}
+
+
+def _parse_json(text):
+    text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.M).strip()
+    a, b = text.find("{"), text.rfind("}")
+    return json.loads(text[a:b + 1])
+
+
+def _call_anthropic(content, max_tokens=16000):
+    import anthropic
+    client = anthropic.Anthropic()
+    resp = client.beta.messages.create(
+        model=ANTHROPIC_MODEL, max_tokens=max_tokens, system=SYSTEM,
+        betas=["server-side-fallback-2026-07-01"], fallbacks="default",
+        output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": SCHEMA}},
+        messages=[{"role": "user", "content": [{k: v for k, v in b.items() if k != "_alt"} for b in content]}],
+    )
+    if resp.stop_reason == "refusal":
+        raise RuntimeError(f"modelo recusou: {resp.stop_details}")
+    STATS["in"] += resp.usage.input_tokens; STATS["out"] += resp.usage.output_tokens
+    return json.loads(next(b.text for b in resp.content if b.type == "text"))
+
+
+@__import__("functools").lru_cache(None)
+def vision_models():
+    """Modelos do OpenRouter que aceitam imagem (consulta a API uma vez)."""
+    import httpx
+    try:
+        data = httpx.get("https://openrouter.ai/api/v1/models", timeout=60).json()["data"]
+        return frozenset(m["id"] for m in data if "image" in (m.get("architecture", {}).get("input_modalities") or []))
+    except Exception:
+        return frozenset()
+
+
+def _to_openai(content, vision=True):
+    out = []
+    for b in content:
+        if b["type"] == "text":
+            out.append({"type": "text", "text": b["text"]})
+        elif not vision:          # modelo só-texto: manda a 2ª leitura do OCR no lugar da imagem
+            out.append({"type": "text", "text": b.get("_alt") or "(imagem omitida: modelo sem visão)"})
+        else:
+            s = b["source"]
+            out.append({"type": "image_url", "image_url": {"url": f'data:{s["media_type"]};base64,{s["data"]}'}})
+    return out
+
+
+def _call_openrouter(content, models=None, max_tokens=32000, tries=None):
+    import httpx
+    key = os.environ["OPENROUTER_API_KEY"]
+    errors = []
+    tries = tries or int(os.environ.get("MANGA_TRIES", "2"))
+    for model in (models or OR_MODELS):
+        for attempt in range(tries):
+            t = time.time()
+            try:
+                r = httpx.post("https://openrouter.ai/api/v1/chat/completions", timeout=float(os.environ.get("MANGA_TIMEOUT", "900")),
+                               headers={"Authorization": f"Bearer {key}", "X-Title": "Kuroko"},
+                               json={"model": model, "max_tokens": max_tokens,
+                                     "messages": [{"role": "system", "content": SYSTEM},
+                                                  {"role": "user", "content": _to_openai(content, model in vision_models())}],
+                                     "response_format": {"type": "json_schema", "json_schema":
+                                                         {"name": "traducao", "strict": True, "schema": SCHEMA}}})
+                dt = time.time() - t
+                if r.status_code == 429 or r.status_code >= 500:
+                    errors.append(f"{model}: HTTP {r.status_code}"); print(f"[llm] {model}: HTTP {r.status_code}, nova tentativa", flush=True); time.sleep(float(os.environ.get("MANGA_RETRY_WAIT", "8")) * (attempt + 1)); continue
+                j = r.json()
+                if r.status_code != 200 or "choices" not in j:
+                    errors.append(f"{model}: {str(j)[:200]}"); break
+                msg = j["choices"][0]["message"]
+                data = _parse_json(msg.get("content") or "")
+                u = j.get("usage", {})
+                STATS["calls"] += 1; STATS["seconds"] += dt
+                STATS["in"] += u.get("prompt_tokens", 0); STATS["out"] += u.get("completion_tokens", 0)
+                STATS["models"][model] = STATS["models"].get(model, 0) + 1
+                return data
+            except (ValueError, KeyError) as e:      # JSON quebrado/cortado: tenta de novo
+                errors.append(f"{model}: JSON inválido ({e})"); time.sleep(3)
+            except Exception as e:
+                errors.append(f"{model}: {type(e).__name__} {e}"); print(f"[llm] {model}: {type(e).__name__}", flush=True); time.sleep(5)
+    raise RuntimeError("todos os modelos falharam: " + " | ".join(errors[-6:]))
+
+
+def call_llm(content, provider):
+    if provider == "anthropic":
+        return _call_anthropic(content)
+    if provider == "openrouter":
+        return _call_openrouter(content)
+    raise ValueError(provider)
+
+
+# ------------------------------------------------------------------ checagem sem IA
+EN_WORDS = {"BUT", "THE", "YOU", "WHAT", "WHY", "HOW", "YES", "AND", "IS", "ARE", "I'M", "DON'T",
+            "IT'S", "THIS", "THAT", "WITH", "YOUR", "WE", "THEY", "HE'S", "SHE'S", "CAN'T", "WAIT",
+            "PLEASE", "SORRY", "OKAY", "WHO", "WHERE", "NOT", "STOP", "HELP", "GO"}
+
+
+def lint(r):
+    """Problemas detectáveis por regra numa tradução. Corrige o que é seguro (caixa) e
+    devolve a lista do que precisa de nova revisão."""
+    if r.get("action") != "translate":
+        return []
+    issues = []
+    src = re.sub(r"[^A-Za-z]", "", r.get("ocr_fixed", ""))
+    if src and sum(c.isupper() for c in src) / len(src) > 0.8:
+        for k in ("translation", "short"):
+            if r.get(k) and r[k] != r[k].upper():
+                r[k] = r[k].upper()
+    toks = re.findall(r"[A-Za-z']+", (r.get("translation") or "").upper().replace("-", " "))
+    en = [t for t in toks if t in EN_WORDS]
+    if en:
+        issues.append("inglês na tradução: " + ", ".join(sorted(set(en))))
+    if not (r.get("translation") or "").strip():
+        issues.append("tradução vazia")
+    return issues
+
+
+# ------------------------------------------------------------------ etapas
+def _chunks(pages, size):
+    # SFX da 2ª passada não contam no tamanho: assim os blocos (e o cache) não mudam de fronteira
+    cur, n = [], 0
+    for p in pages:
+        k = sum(1 for it in p["items"] if not it.get("sfx_pass"))
+        if cur and n + k > size:
+            yield cur; cur, n = [], 0
+        cur.append(p); n += k
+    if cur:
+        yield cur
+
+
+def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_img=None):
+    """Capítulo em texto, em blocos de páginas. Itens com OCR ruim levam o recorte do texto."""
+    cache = workdir / f"llm_review.json"
+    if provider == "file":
+        return json.loads(cache.read_text())
+    items, glossary, summaries, prev = [], list((bible or {}).get("glossary", [])), [], []
+    for chunk in _chunks(pages, CHUNK_ITEMS):
+        if not any(p["items"] for p in chunk):
+            continue
+        ck = workdir / f'llm_bloco_{chunk[0]["page"]}-{chunk[-1]["page"]}.json'
+        terms = [g["term"] for g in glossary]
+        bad = [(p, it) for p in chunk for it in p["items"]
+               if it["flags"] or unknown_words(it["ocr"], terms)]   # palavra inexistente = OCR errou
+        b = dict(bible or {}); b["glossary"] = glossary
+        content = [{"type": "text", "text": chapter_payload(chunk, b, prev)}]
+        for p, it in bad:
+            crop = text_crop(pages_img[p["page"]], it)
+            blk = _img_block(crop, max_side=384)
+            blk["_alt"] = f'2ª leitura do OCR (outro pré-processamento): {fix_glued(ocr_alt(crop))}'
+            content += [{"type": "text", "text": f'Recorte do texto original de [{p["page"]}#{it["id"]}] (OCR duvidoso):'}, blk]
+        pend = workdir / f'pendente_{chunk[0]["page"]}-{chunk[-1]["page"]}.json'
+        if ck.exists():                      # bloco já traduzido numa execução anterior: não gasta API
+            out = json.loads(ck.read_text())
+        else:
+            try:
+                out = call_llm(content, provider); ck.write_text(json.dumps(out, ensure_ascii=False))
+                pend.unlink(missing_ok=True)
+            except Exception as e:
+                # API lenta/fora: não trava o lote. O bloco fica para revisão humana/Claude
+                # (quem revisar grava a resposta em llm_bloco_*.json e roda de novo).
+                print(f"[llm] bloco {chunk[0]['page']}-{chunk[-1]['page']} ficou PENDENTE: {str(e)[:120]}", flush=True)
+                pend.write_text(json.dumps({"prompt": content[0]["text"], "arquivo_resposta": ck.name,
+                                            "schema": SCHEMA}, ensure_ascii=False, indent=1))
+                out = {"items": [], "glossary": [], "chapter_summary": ""}
+        want = {(p["page"], it["id"]) for p in chunk for it in p["items"]}
+        got = [r for r in out.get("items", []) if (str(r.get("page")), r.get("id")) in want]
+        for r in got:
+            r["page"] = str(r["page"])
+        missing = want - {(r["page"], r["id"]) for r in got}
+        if missing and got:
+            # itens novos (ex.: SFX da 2ª passada) num bloco já traduzido: pede só eles
+            sub = [dict(p, items=[it for it in p["items"] if (p["page"], it["id"]) in missing]) for p in chunk]
+            sub = [p for p in sub if p["items"]]
+            xk = workdir / f'llm_extra_{chunk[0]["page"]}-{chunk[-1]["page"]}.json'
+            xp = workdir / f'pendente_extra_{chunk[0]["page"]}-{chunk[-1]["page"]}.json'
+            xc = [{"type": "text", "text": chapter_payload(sub, b, prev)}]
+            if xk.exists():
+                xo = json.loads(xk.read_text())
+            else:
+                try:
+                    xo = call_llm(xc, provider); xk.write_text(json.dumps(xo, ensure_ascii=False)); xp.unlink(missing_ok=True)
+                except Exception as e:
+                    print(f"[llm] extra {xk.name} PENDENTE: {str(e)[:120]}", flush=True)
+                    xp.write_text(json.dumps({"prompt": xc[0]["text"], "arquivo_resposta": xk.name,
+                                              "schema": SCHEMA}, ensure_ascii=False, indent=1))
+                    xo = {"items": []}
+            extra = [r for r in xo.get("items", []) if (str(r.get("page")), r.get("id")) in missing]
+            order = [(p["page"], it["id"]) for p in sub for it in p["items"]]
+            if not extra and len(xo.get("items", [])) == len(order):   # modelo errou os ids: casa pela ordem
+                extra = xo["items"]
+                for r, (pg, i) in zip(extra, order):
+                    r["page"], r["id"] = pg, i
+            for r in extra:
+                r["page"] = str(r["page"])
+            got += extra
+            missing -= {(r["page"], r["id"]) for r in extra}
+        if missing and got:
+            print(f"[llm] aviso: {len(missing)} itens sem resposta no bloco (ficam no original)")
+        for r in got:
+            iss = lint(r)
+            if iss:
+                r["note"] = (r.get("note", "") + " | lint: " + "; ".join(iss)).strip(" |")
+                r["confidence"] = min(r.get("confidence", 1), 0.5)   # força o escalonamento
+        items += got
+        known = {g["term"].lower() for g in glossary}
+        glossary += [g for g in out.get("glossary", []) if g.get("term") and g["term"].lower() not in known]
+        summaries.append(out.get("chapter_summary", ""))
+        prev += [f'{r["ocr_fixed"]} => {r["translation"]}' for r in got if r["action"] == "translate"]
+        print(f"[llm] bloco {chunk[0]['page']}-{chunk[-1]['page']}: {len(got)}/{len(want)} itens, {len(bad)} recortes de texto")
+    result = {"items": items, "glossary": glossary, "chapter_summary": " ".join(s for s in summaries if s)}
+    cache.write_text(json.dumps(result, ensure_ascii=False, indent=1))
+    return result
+
+
+def escalate_with_crops(flagged, pages_img, pages, bible, workdir: Path, provider="anthropic"):
+    """Só os itens com needs_image ou confiança baixa vão com recorte de cena (até 512 px)."""
+    empty = {"items": [], "glossary": [], "chapter_summary": ""}
+    if not flagged:
+        return empty
+    if provider == "file":
+        f = workdir / "llm_escalate.json"
+        return json.loads(f.read_text()) if f.exists() else empty
+    ids = sorted(f'{r["page"]}#{r["id"]}' for r in flagged[:20])
+    f = workdir / "llm_escalate.json"
+    if f.exists():                                   # mesmo conjunto já revisado: não gasta API
+        old = json.loads(f.read_text())
+        if old.get("ids") == ids:
+            for r in old.get("items", []):
+                r["page"] = str(r["page"])
+            return old
+    content = [{"type": "text", "text": "Revise estes itens olhando o recorte da cena de cada um. "
+                "Corrija OCR, sentido, gênero e qualquer palavra que tenha ficado em inglês. "
+                "Devolva só os itens listados abaixo, corrigidos."}]
+    est = 0
+    for r in flagged[:20]:
+        page = next(p for p in pages if p["page"] == r["page"]); it = next(i for i in page["items"] if i["id"] == r["id"])
+        crop = context_crop(pages_img[r["page"]], it); est += image_tokens(crop, 512)
+        blk = _img_block(crop, max_side=512)
+        blk["_alt"] = f'(sem imagem) 2ª leitura do OCR: {fix_glued(ocr_alt(text_crop(pages_img[r["page"]], it)))}' \
+                      + (f' | problema detectado: {r["note"]}' if "lint:" in r.get("note", "") else "")
+        content += [{"type": "text", "text": f'[{r["page"]}#{r["id"]}] OCR: {r["ocr_fixed"]} | tradução atual: {r["translation"]}'}, blk]
+    print(f"[llm] escalonamento: {min(20, len(flagged))} itens com recorte de cena (~{est} tokens de imagem)")
+    try:
+        out = call_llm(content, provider)
+    except Exception as e:
+        print("[llm] escalonamento falhou, mantendo tradução só-texto:", e); return empty
+    out["ids"] = ids
+    f.write_text(json.dumps(out, ensure_ascii=False, indent=1))
+    for r in out.get("items", []):
+        r["page"] = str(r["page"])
+    return out

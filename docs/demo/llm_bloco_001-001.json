@@ -1,0 +1,77 @@
+{
+ "items": [
+  {
+   "page": "001",
+   "id": 1,
+   "ocr_fixed": "YOU'RE LATE AGAIN. THE TRAIN LEAVES NOW!",
+   "action": "translate",
+   "translation": "ATRASADO DE NOVO. O TREM JÁ VAI SAIR!",
+   "short": "ATRASADO DE NOVO! O TREM VAI SAIR!",
+   "confidence": 0.95,
+   "needs_image": false,
+   "note": "demo"
+  },
+  {
+   "page": "001",
+   "id": 2,
+   "ocr_fixed": "HEY! WAIT FOR ME, KENJI!",
+   "action": "translate",
+   "translation": "EI! ME ESPERA, KENJI!",
+   "short": "EI! ME ESPERA, KENJI!",
+   "confidence": 0.95,
+   "needs_image": false,
+   "note": "demo"
+  },
+  {
+   "page": "001",
+   "id": 3,
+   "ocr_fixed": "MEANWHILE, AT THE STATION...",
+   "action": "translate",
+   "translation": "ENQUANTO ISSO, NA ESTAÇÃO...",
+   "short": "ENQUANTO ISSO, NA ESTAÇÃO...",
+   "confidence": 0.95,
+   "needs_image": false,
+   "note": "demo"
+  },
+  {
+   "page": "001",
+   "id": 4,
+   "ocr_fixed": "W-WAIT... I FORGOT MY TICKET!",
+   "action": "translate",
+   "translation": "P-PERAÍ... ESQUECI MEU BILHETE!",
+   "short": "P-PERAÍ... ESQUECI MEU BILHETE!",
+   "confidence": 0.95,
+   "needs_image": false,
+   "note": "demo"
+  },
+  {
+   "page": "001",
+   "id": 5,
+   "ocr_fixed": "AAH!",
+   "action": "translate",
+   "translation": "AAH!",
+   "short": "AAH!",
+   "confidence": 0.95,
+   "needs_image": false,
+   "note": "demo"
+  },
+  {
+   "page": "001",
+   "id": 6,
+   "ocr_fixed": "WHOOSH!",
+   "action": "translate",
+   "translation": "VUUSH!",
+   "short": "VUUSH!",
+   "confidence": 0.95,
+   "needs_image": false,
+   "note": "demo"
+  }
+ ],
+ "glossary": [
+  {
+   "term": "Kenji",
+   "pt": "Kenji"
+  }
+ ],
+ "chapter_summary": "Demonstração: dois amigos correm para pegar o trem."
+}

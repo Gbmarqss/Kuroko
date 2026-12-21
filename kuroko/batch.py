@@ -1,0 +1,85 @@
+"""Lote de capítulos: python -m kuroko.batch URL [URL ...] --provider openrouter --lib biblioteca
+
+Para cada link: baixa, traduz e gera
+  biblioteca/<Obra>/<Obra> - Cap. 027 [PT-BR].cbz   (com ComicInfo.xml: obra, capítulo, idioma, resumo)
+Os capítulos são processados em ordem numérica e compartilham a bíblia da obra
+(fontes, glossário de nomes/termos, resumos), então o capítulo 28 já sabe o que aconteceu no 27."""
+import argparse, json, re, time, zipfile
+from pathlib import Path
+from xml.sax.saxutils import escape
+from .run import translate_chapter
+from .proof import proof_pdf
+
+
+def safe(s):
+    return re.sub(r'[\\/:*?"<>|]+', "", s).strip()
+
+
+def chap_label(num: str):
+    a, _, b = num.partition(".")
+    return f"{int(a):03d}" + (f".{b}" if b else "")
+
+
+def comicinfo(series, number, pages, summary, url):
+    return f"""<?xml version="1.0" encoding="utf-8"?>
+<ComicInfo xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <Title>{escape(series)} - Capítulo {escape(number)}</Title>
+  <Series>{escape(series)}</Series>
+  <Number>{escape(number)}</Number>
+  <Summary>{escape(summary)}</Summary>
+  <PageCount>{pages}</PageCount>
+  <LanguageISO>pt-BR</LanguageISO>
+  <Manga>YesAndRightToLeft</Manga>
+  <Web>{escape(url)}</Web>
+  <Notes>Tradução automática EN→PT-BR (Kuroko). Revisar itens marcados no relatório.</Notes>
+</ComicInfo>"""
+
+
+def package(series, number, pages, summary, url, dest: Path):
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tag = chap_label(number)
+    with zipfile.ZipFile(dest, "w") as z:
+        z.writestr("ComicInfo.xml", comicinfo(series, number, len(pages), summary, url))
+        for i, p in enumerate(pages, 1):
+            z.write(p, f"Cap{tag}_p{i:03d}.png")
+    return dest
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("pastas", nargs="+", help="pastas com as páginas de cada capítulo")
+    ap.add_argument("--provider", default="openrouter")
+    ap.add_argument("--lib", default="biblioteca"); ap.add_argument("--skip-extract", action="store_true")
+    ap.add_argument("--series", required=True, help="nome da obra (vai no nome dos arquivos e no CBZ)")
+    a = ap.parse_args(); lib = Path(a.lib)
+    infos = []
+    for u in a.pastas:
+        m = re.search(r"(\d+(?:\.\d+)?)\s*$", Path(u).name)
+        if not (Path(u).is_dir() and m):
+            raise SystemExit(f"{u}: precisa ser uma pasta cujo nome termina no nº do capítulo (ex.: cap29.1)")
+        infos.append({"series": a.series, "chapter": m.group(1), "url": "", "local": Path(u)})
+    infos.sort(key=lambda i: float(i["chapter"]))          # ordem da história, não da linha de comando
+    for info in infos:
+        series, num = info["series"], info["chapter"]
+        root = lib / safe(series); ch = root / "capitulos" / f"cap{chap_label(num)}"
+        bp = root / "biblia.json"
+        bible = json.loads(bp.read_text()) if bp.exists() else {"series": series}
+        t = time.time()
+        if not (ch / "input").exists():
+            from PIL import Image
+            (ch / "input").mkdir(parents=True)
+            files = sorted(f for f in info["local"].iterdir() if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"))
+            for k, f in enumerate(files, 1):
+                Image.open(f).convert("RGB").save(ch / "input" / f"{k:03d}.png")
+        print(f"=== {series} — capítulo {num}")
+        pages, review = translate_chapter(ch / "input", ch / "work", ch / "output", a.provider, bible, a.skip_extract)
+        bp.write_text(json.dumps(bible, ensure_ascii=False, indent=1))
+        cbz = package(series, num, pages, review["chapter_summary"], info["url"],
+                      root / f"{safe(series)} - Cap. {chap_label(num)} [PT-BR].cbz")
+        proof_pdf(ch / "input", ch / "work", ch / "output", ch / "output" / "relatorio.json",
+                  root / f"{safe(series)} - Cap. {chap_label(num)} [PT-BR] - prova.pdf", f"{series} — Cap. {num}")
+        print(f"=== pronto em {time.time() - t:.0f}s: {cbz}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,84 @@
+# Como funciona por dentro
+
+```
+páginas ─► detect ─► sfx (2ª passada) ─► ocr ─► llm (texto) ─► lint ─► escalonamento (recorte) ─►
+           fontmatch ─► render (limpa + diagrama) ─► qa ─► CBZ + PDF de prova + bíblia
+```
+
+| Módulo | Responsabilidade |
+|---|---|
+| `kuroko/detect.py` | detector RT-DETR: `bubble` (balão), `text_bubble` (texto em balão), `text_free` (texto solto/SFX) |
+| `kuroko/extract.py` | junta detecção e OCR por página, coloca em ordem de leitura e grava `work/NNN.json` |
+| `kuroko/sfx.py` | 2ª passada: detector em blocos ampliados 2x, linhas do OCR, leitura em 9 ângulos (normal e invertida) com votação |
+| `kuroko/ocr.py` | RapidOCR, notas de qualidade, separação de palavras grudadas, releitura do que for suspeito |
+| `kuroko/llm.py` | monta os pedidos, chama o provedor, guarda o cache por bloco, marca pendentes, faz a checagem `lint` e o escalonamento |
+| `kuroko/fontmatch.py` | identifica fonte e estilo (cor, contorno) comparando o traço das letras |
+| `kuroko/render.py` | máscara do texto, limpeza (cor lisa ou LaMa), área útil do balão, diagramação |
+| `kuroko/qa.py` | checagens finais: transbordo, letra pequena, sobreposição |
+| `kuroko/proof.py` | PDF de prova original \| tradução com marcações |
+| `kuroko/run.py` | executa um capítulo de ponta a ponta |
+| `kuroko/batch.py` | lote de capítulos, biblioteca por obra, CBZ com `ComicInfo.xml` |
+
+## 1. Detecção
+
+O modelo [`ogkalu/comic-text-and-bubble-detector`](https://huggingface.co/ogkalu/comic-text-and-bubble-detector) roda com limiar 0.2.
+Uma detecção fraca (< 0.4) só fica se o OCR ler uma palavra real nela. Caixas duplicadas são unidas.
+A ordem de leitura é a do mangá: faixas de cima para baixo e, em cada faixa, da direita para a esquerda.
+
+## 2. SFX pequeno (`sfx.py`)
+
+Texto pequeno ou inclinado costuma escapar da detecção na página inteira. A 2ª passada:
+
+1. divide a página em blocos de 600 px (com sobreposição), amplia 2x e roda o detector de novo;
+2. roda a detecção de linhas do OCR em faixas;
+3. descarta o que encosta em texto já encontrado e junta as caixas vizinhas;
+4. lê cada candidato direto; se a leitura falhar, tenta 9 ângulos (−75° a 75°), com a imagem normal e invertida (letra branca contornada), e fica com o texto que mais se repete;
+5. recorta a caixa final **só em volta das letras latinas**, para que o SFX japonês ao lado não seja apagado;
+6. se o detector tem certeza mas nada foi lido, e a região tem "manchas do tamanho de letra", marca como `sfx_suspeitos` para conferir no olho.
+
+## 3. OCR
+
+RapidOCR (modelos do PaddleOCR em ONNX), em recortes ampliados 2x.
+Toda leitura passa pelo `wordfreq`: palavra inexistente em inglês indica erro de OCR. Nesse caso, a leitura é refeita com 4 pré-processamentos (margem e escala) e fica a que tem mais palavras reais.
+Palavras grudadas ("FOUNDIT") são separadas por programação dinâmica sobre a frequência das palavras. Nomes japoneses em romaji não são quebrados.
+
+## 4. IA só em texto
+
+O capítulo vai em **blocos** de páginas (`MANGA_CHUNK_ITEMS` textos por bloco). Cada bloco leva:
+
+- o OCR de cada texto com id, tipo e confiança;
+- a bíblia da obra (glossário, resumos dos últimos capítulos);
+- as traduções do bloco anterior, para manter a continuidade;
+- **o recorte da imagem** só dos textos com OCR duvidoso (no máximo 384 px). Modelo sem visão recebe uma 2ª leitura do OCR no lugar da imagem.
+
+A resposta segue um JSON Schema: correção do OCR, ação (`translate`/`keep`), tradução, versão curta, confiança, `needs_image`, glossário e resumo.
+
+### Checagem automática (`lint`)
+
+Sem IA. Procura inglês que sobrou na tradução, caixa diferente do original e tradução vazia. O que falhar tem a confiança reduzida e vai para o escalonamento.
+
+### Escalonamento
+
+No máximo 20 textos por capítulo vão para uma 2ª consulta, agora com o **recorte da cena** (no máximo 512 px): os de confiança baixa, os que pediram imagem e os reprovados no lint.
+
+## 5. Fonte
+
+As letras do original são recortadas, binarizadas e comparadas com cada fonte da biblioteca (`fonts/`) desenhando o mesmo texto: espessura do traço, proporção e forma.
+Cada tipo de texto (fala, narração, texto contornado) usa **uma fonte por capítulo**, a mais votada. As falas só podem usar fontes de leitura fácil. A escolha é gravada na bíblia e repetida nos capítulos seguintes.
+
+## 6. Limpeza e diagramação
+
+- **Balão:** apaga o retângulo do texto dentro do miolo branco do balão. Traços escuros que saem do retângulo (arte, contorno) ficam.
+- **Texto sobre desenho:** a máscara pega as letras (escuras, ou brancas contornadas) e o [LaMa de mangá](https://huggingface.co/ogkalu/lama-manga-onnx-dynamic) reconstrói a arte por baixo.
+- **Encaixe:** área real do balão (não o retângulo), tamanho da letra igual ao do original e quebra de linha equilibrada. Usa a versão curta se a completa não couber.
+- **Vertical:** uma palavra curta numa caixa alta e estreita ("AAH!") é empilhada uma letra por linha.
+- **SFX repetido** ("BONK BONK BONK" espalhado): cada palavra vai no lugar da sua.
+
+## 7. Bíblia da obra
+
+`biblioteca/<Obra>/biblia.json` acumula de um capítulo para o outro:
+
+```json
+{"series": "...", "glossary": [{"term": "...", "pt": "..."}],
+ "summaries": ["resumo cap 1", "resumo cap 2"], "fonts": {"dialogue": "ComicRelief-Bold.ttf", ...}}
+```

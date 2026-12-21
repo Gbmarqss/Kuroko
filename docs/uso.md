@@ -1,0 +1,73 @@
+# Uso e configuração
+
+## Lote de capítulos (o jeito normal)
+
+```bash
+python -m kuroko.batch PASTA [PASTA ...] --series "Nome da Obra" [opções]
+```
+
+| Opção | Padrão | Para quê |
+|---|---|---|
+| `--series` | obrigatório | nome da obra: vai no nome dos arquivos, no CBZ e na pasta da biblioteca |
+| `--provider` | `openrouter` | `openrouter`, `anthropic` ou `file` (só lê respostas já gravadas, sem chamar API) |
+| `--lib` | `biblioteca` | onde ficam as obras traduzidas |
+| `--skip-extract` | desligado | reaproveita a detecção e o OCR da execução anterior (bem mais rápido) |
+
+**Pastas de entrada:** cada pasta é um capítulo, e o nome dela termina no número do capítulo (`cap29`, `capitulo 29.1`, `30`).
+São aceitas imagens `.png`, `.jpg`, `.jpeg` e `.webp`, em ordem alfabética, então numere as páginas com zeros à esquerda (`001.png`).
+Os capítulos são traduzidos em ordem numérica, não na ordem em que foram passados na linha de comando.
+
+## Um capítulo só, sem empacotar
+
+```bash
+python -m kuroko.run PASTA_PAGINAS PASTA_WORK PASTA_SAIDA --provider openrouter [--bible biblia.json]
+```
+
+## Variáveis de ambiente
+
+| Variável | Padrão | Descrição |
+|---|---|---|
+| `OPENROUTER_API_KEY` | — | chave do OpenRouter |
+| `ANTHROPIC_API_KEY` | — | chave da API do Claude (`--provider anthropic`) |
+| `MANGA_LLM_MODELS` | `nvidia/nemotron-3.5-super-vl:free` | modelos do OpenRouter em ordem de preferência, separados por vírgula. O próximo da lista é usado quando o anterior falha |
+| `MANGA_LLM_MODEL` | `claude-opus-5-5` | modelo do Claude para `--provider anthropic` |
+| `MANGA_LLM_EFFORT` | `low` | esforço de raciocínio do Claude |
+| `MANGA_CHUNK_ITEMS` | `45` | quantos textos vão em cada pedido à IA |
+| `MANGA_TIMEOUT` | `900` | segundos de espera por resposta. Use 60–120 com modelos grátis |
+| `MANGA_TRIES` | `2` | tentativas por modelo antes de passar para o próximo |
+| `MANGA_RETRY_WAIT` | `8` | espera base entre tentativas (cresce a cada tentativa) |
+| `MANGA_SFX_PASS` | `1` | `0` desliga a 2ª passada de SFX: mais rápido, mas pode deixar SFX pequeno sem traduzir |
+| `HF_TOKEN` | — | token do Hugging Face, para baixar os modelos sem limite |
+
+## O que sai
+
+```
+biblioteca/<Obra>/
+  <Obra> - Cap. 029 [PT-BR].cbz           capítulo pronto (ComicInfo.xml: obra, nº, idioma, resumo)
+  <Obra> - Cap. 029 [PT-BR] - prova.pdf   original | tradução; vermelho = revisar, laranja = SFX não lido
+  biblia.json                             personagens, glossário, resumos e fontes da obra
+  capitulos/cap029/
+    input/      páginas originais (001.png...)
+    work/       001.json (detecção + OCR por página), llm_bloco_*.json (respostas da IA), pendente_*.json
+    output/     páginas traduzidas + relatorio.json
+```
+
+### relatorio.json
+
+Para cada texto traduzido o relatório traz: texto original, tradução usada, se coube, tamanho da letra, fonte, origem da fonte (bíblia, voto do capítulo ou padrão), tipo de limpeza (cor lisa ou LaMa), confiança, problemas da checagem automática e se precisa de revisão.
+
+## Cache e reexecução
+
+Tudo que custa caro fica salvo em `work/`:
+
+- `001.json`: detecção e OCR da página. Use `--skip-extract` para reaproveitar.
+- `llm_bloco_<pág>-<pág>.json`: resposta da IA por bloco. Se o arquivo existe, a API não é chamada de novo.
+- `llm_extra_*.json`: textos novos (por exemplo, SFX achados depois) em um bloco que já tinha sido traduzido.
+
+Para refazer a tradução de um bloco, apague o `llm_bloco_*.json` dele e rode de novo.
+
+## Dicas
+
+- **Modelo grátis caindo?** Coloque dois ou três em `MANGA_LLM_MODELS` e use `MANGA_TIMEOUT=90 MANGA_TRIES=1`. O lote não trava esperando.
+- **Mudou a fonte de uma obra?** Edite `"fonts"` na `biblia.json` (nomes dos arquivos em `fonts/`) ou apague essa chave para o Kuroko escolher de novo.
+- **Nome de personagem errado?** Corrija no `"glossary"` da `biblia.json`. Os próximos capítulos seguem a correção.
