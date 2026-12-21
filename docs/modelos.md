@@ -46,4 +46,11 @@ export ANTHROPIC_API_KEY=...
 python -m kuroko.batch paginas/cap29 --series "Obra" --provider anthropic
 ```
 
-Modelo em `MANGA_LLM_MODEL` e esforço em `MANGA_LLM_EFFORT` (`low` costuma bastar).
+Esforço em `MANGA_LLM_EFFORT` (`low` costuma bastar).
+
+| Etapa | Modelo padrão | Variável | Preço (entrada/saída por 1M tokens) |
+|---|---|---|---|
+| Blocos do capítulo (só texto) | Claude Sonnet 5.5 | `MANGA_LLM_MODEL` | US$ 2 / US$ 10 |
+| Escalonamento (até 20 itens duvidosos, com recorte da cena) | Claude Opus 5.5 | `MANGA_LLM_MODEL_ESC` | US$ 4 / US$ 20 |
+
+O Sonnet dá conta de traduzir texto curto em JSON pela metade do preço do Opus. O Opus fica para os poucos casos difíceis: quem está falando, ironia, OCR ruim. Para usar um modelo só, ponha o mesmo nome nas duas variáveis.

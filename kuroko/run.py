@@ -6,7 +6,9 @@ from .extract import process_page, refine_page
 from .llm import review_translate, escalate_with_crops, lint, STATS, reset_stats
 from . import metrics, sfx_br
 from .fontmatch import resolve_fonts
-from .render import clean, typeset, is_caps
+from .render import clean, typeset, typeset_note, is_caps
+from .lang import is_ja
+import os
 from .qa import check_page
 
 
@@ -29,7 +31,7 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
     Grava out/metricas.json e devolve (páginas, review, métricas)."""
     work.mkdir(parents=True, exist_ok=True); out.mkdir(parents=True, exist_ok=True)
     reset_stats(); metrics.ETAPAS.clear(); mon = metrics.Monitor().start()
-    paths = sorted(src.glob("*.png"))
+    paths = sorted(p for p in src.iterdir() if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"))
     pages = []
     with metrics.medir("deteccao_ocr"):
         for p in paths:
@@ -58,6 +60,14 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
     for p in pages:
         for it in p["items"]:
             r = res.get((p["page"], it["id"]))
+            if is_ja():   # dicionário de SFX é de inglês; em japonês vale o is_sfx da IA
+                if r and r.get("action") == "translate" and r.get("is_sfx") and it["kind"] != "text_bubble":
+                    m = os.environ.get("MANGA_SFX_JA", "legenda")
+                    if m == "manter":
+                        r["action"] = "keep"; sfx_stats["mantidos"] += 1
+                    else:
+                        r["sfx_ja"] = m; sfx_stats["ia"] += 1
+                continue
             k = sfx_br.apply(it, r) if r else None
             if k:
                 sfx_stats[{"dicionario": "dicionario", "mantido": "mantidos", "ia": "ia"}[k]] += 1
@@ -69,12 +79,14 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
 
     report, outputs = [], []
     for p in pages:
-        img = imgs[p["page"]]; placed = []
+        img = imgs[p["page"]]; placed = []; notes = []
         for it in p["items"]:
             key = (p["page"], it["id"]); r = res.get(key)
             if not r or r["action"] != "translate" or not r["translation"].strip():
                 continue
             fz = fonts[key]
+            if r.get("sfx_ja") == "legenda":   # SFX desenhado fica; legenda vai por último (nada a apaga)
+                notes.append((it, r)); continue
             img, plain = clean(img, it, fz["style"])
             parts = split_sfx(it, r["translation"])
             if parts:      # "BONK BONK BONK" espalhado: cada palavra vai no lugar da sua
@@ -83,11 +95,23 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
                 info = dict(infos[0], fit=all(i["fit"] for i in infos))
                 placed += [(sub, i) for (sub, _), i in zip(parts, infos)]
             else:
-                info = typeset(img, it, r["translation"], r["short"], fz["font"], fz["style"], caps=is_caps(it["ocr"]))
+                info = typeset(img, it, r["translation"], r["short"], fz["font"], fz["style"], caps=is_caps(it["ocr"]),
+                               allow_vertical=not (is_ja() and it["kind"] == "text_bubble"))
                 placed.append((it, info))
             report.append({"page": p["page"], "id": it["id"], "src": r["ocr_fixed"], **{k: v for k, v in info.items() if k != "rect"},
                            "font_src": fz["font_src"], "clean": "cor lisa" if plain else "LaMa",
                            "confidence": r["confidence"], "lint": r["lint"], "review": r["confidence"] < 0.6 or bool(r["lint"]) or not info["fit"]})
+        # legendas de SFX/placas: depois de tudo, fugindo dos balões e textos já colocados
+        avoid = [i["box"] for i in p["items"]] + [i["bubble"] for i in p["items"] if i.get("bubble")] \
+              + [inf["rect"] for _, inf in placed if inf.get("rect")]
+        for it, r in notes:
+            info = typeset_note(img, it, r["short"] or r["translation"], avoid=[a for a in avoid if a != it["box"]])
+            if info.get("rect"):
+                avoid.append(info["rect"])
+            placed.append((it, info))
+            report.append({"page": p["page"], "id": it["id"], "src": r["ocr_fixed"], **{k: v for k, v in info.items() if k != "rect"},
+                           "font_src": "legenda SFX", "clean": "nenhuma", "confidence": r["confidence"], "lint": r["lint"],
+                           "review": r["confidence"] < 0.6 or bool(r["lint"]) or not info["fit"]})
         qa = check_page(img, placed)
         for q in qa:
             report.append({"page": p["page"], "qa": q})
@@ -115,7 +139,10 @@ def main():
     ap.add_argument("src"); ap.add_argument("work"); ap.add_argument("out")
     ap.add_argument("--provider", default="anthropic"); ap.add_argument("--skip-extract", action="store_true")
     ap.add_argument("--bible", default=None)
+    ap.add_argument("--lang", default=None, choices=["en", "ja"], help="idioma de origem (padrão: en)")
     a = ap.parse_args()
+    if a.lang:
+        os.environ["MANGA_SRC_LANG"] = a.lang
     bp = Path(a.bible) if a.bible else Path(a.work) / "biblia.json"
     bible = json.loads(bp.read_text()) if bp.exists() else {}
     _, _, m = translate_chapter(Path(a.src), Path(a.work), Path(a.out), a.provider, bible, a.skip_extract)

@@ -4,7 +4,7 @@ Para cada link: baixa, traduz e gera
   biblioteca/<Obra>/<Obra> - Cap. 027 [PT-BR].cbz   (com ComicInfo.xml: obra, capítulo, idioma, resumo)
 Os capítulos são processados em ordem numérica e compartilham a bíblia da obra
 (fontes, glossário de nomes/termos, resumos), então o capítulo 28 já sabe o que aconteceu no 27."""
-import argparse, json, re, time, zipfile
+import argparse, os, json, re, time, zipfile
 from pathlib import Path
 from xml.sax.saxutils import escape
 from .run import translate_chapter
@@ -52,6 +52,8 @@ def main():
     ap.add_argument("--provider", default="openrouter")
     ap.add_argument("--lib", default="biblioteca"); ap.add_argument("--skip-extract", action="store_true")
     ap.add_argument("--series", required=True, help="nome da obra (vai no nome dos arquivos e no CBZ)")
+    ap.add_argument("--lang", default=None, choices=["en", "ja"],
+                    help="idioma de origem; fica gravado na bíblia da obra (padrão: o da bíblia, ou en)")
     a = ap.parse_args(); lib = Path(a.lib)
     infos = []
     for u in a.pastas:
@@ -66,6 +68,8 @@ def main():
         root = lib / safe(series); ch = root / "capitulos" / f"cap{chap_label(num)}"
         bp = root / "biblia.json"
         bible = json.loads(bp.read_text()) if bp.exists() else {"series": series}
+        bible["lang"] = a.lang or bible.get("lang", "en")
+        os.environ["MANGA_SRC_LANG"] = bible["lang"]
         t = time.time()
         if not (ch / "input").exists():
             from PIL import Image

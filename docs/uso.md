@@ -12,6 +12,7 @@ python -m kuroko.batch PASTA [PASTA ...] --series "Nome da Obra" [opções]
 | `--provider` | `openrouter` | `openrouter`, `anthropic` ou `file` (só lê respostas já gravadas, sem chamar API) |
 | `--lib` | `biblioteca` | onde ficam as obras traduzidas |
 | `--skip-extract` | desligado | reaproveita a detecção e o OCR da execução anterior (bem mais rápido) |
+| `--lang` | o da bíblia, ou `en` | idioma de origem: `en` ou `ja` ([japonês](japones.md)). Fica gravado na bíblia da obra |
 
 **Pastas de entrada:** cada pasta é um capítulo, e o nome dela termina no número do capítulo (`cap29`, `capitulo 29.1`, `30`).
 São aceitas imagens `.png`, `.jpg`, `.jpeg` e `.webp`, em ordem alfabética, então numere as páginas com zeros à esquerda (`001.png`).
@@ -20,7 +21,7 @@ Os capítulos são traduzidos em ordem numérica, não na ordem em que foram pas
 ## Um capítulo só, sem empacotar
 
 ```bash
-python -m kuroko.run PASTA_PAGINAS PASTA_WORK PASTA_SAIDA --provider openrouter [--bible biblia.json]
+python -m kuroko.run PASTA_PAGINAS PASTA_WORK PASTA_SAIDA --provider openrouter [--bible biblia.json] [--lang ja]
 ```
 
 ## Variáveis de ambiente
@@ -30,7 +31,8 @@ python -m kuroko.run PASTA_PAGINAS PASTA_WORK PASTA_SAIDA --provider openrouter 
 | `OPENROUTER_API_KEY` | — | chave do OpenRouter |
 | `ANTHROPIC_API_KEY` | — | chave da API do Claude (`--provider anthropic`) |
 | `MANGA_LLM_MODELS` | `nvidia/nemotron-3.5-super-vl:free` | modelos do OpenRouter em ordem de preferência, separados por vírgula. O próximo da lista é usado quando o anterior falha |
-| `MANGA_LLM_MODEL` | `claude-opus-5-5` | modelo do Claude para `--provider anthropic` |
+| `MANGA_LLM_MODEL` | `claude-sonnet-5-5` | modelo do Claude para `--provider anthropic` (tradução dos blocos) |
+| `MANGA_LLM_MODEL_ESC` | `claude-opus-5-5` | modelo do Claude no escalonamento (poucos itens duvidosos, com recorte da cena) |
 | `MANGA_LLM_EFFORT` | `low` | esforço de raciocínio do Claude |
 | `MANGA_CHUNK_ITEMS` | `45` | quantos textos vão em cada pedido à IA |
 | `MANGA_TIMEOUT` | `900` | segundos de espera por resposta. Use 60–120 com modelos grátis |
@@ -38,6 +40,9 @@ python -m kuroko.run PASTA_PAGINAS PASTA_WORK PASTA_SAIDA --provider openrouter 
 | `MANGA_RETRY_WAIT` | `8` | espera base entre tentativas (cresce a cada tentativa) |
 | `MANGA_SFX_MODO` | `adaptar` | como tratar SFX: `adaptar`, `som` ou `manter` ([SFX](sfx.md)) |
 | `MANGA_DEVICE` | `auto` | `cuda`, `cpu` ou `auto` ([métricas e GPU](metricas.md#gpu)) |
+| `MANGA_SRC_LANG` | `en` | idioma de origem (o mesmo que `--lang`) |
+| `MANGA_CAIXA` | `alta` | japonês: tradução em MAIÚSCULAS. `normal` mantém a caixa da IA |
+| `MANGA_SFX_JA` | `legenda` | SFX japonês: `legenda`, `substituir` ou `manter` ([japonês](japones.md#sfx-em-japonês-manga_sfx_ja)) |
 | `MANGA_SFX_PASS` | `1` | `0` desliga a 2ª passada de SFX: mais rápido, mas pode deixar SFX pequeno sem traduzir |
 | `HF_TOKEN` | — | token do Hugging Face, para baixar os modelos sem limite |
 

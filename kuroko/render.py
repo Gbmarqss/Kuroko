@@ -4,6 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 import cv2
 import numpy as np
+from .lang import ja_chars
 from PIL import Image, ImageDraw, ImageFont
 
 FONTS = Path(__file__).resolve().parent.parent / "fonts"
@@ -47,6 +48,9 @@ def clean_regions(item):
     """Fala: o texto todo. Texto livre: só palavras latinas lidas pelo OCR (preserva SFX japonês)."""
     if item["kind"] == "text_bubble":
         return [item["box"]]
+    if ja_chars(item.get("ocr")):
+        x0, y0, x1, y1 = item["box"]; mx, my = int(0.04 * (x1 - x0)) + 4, int(0.04 * (y1 - y0)) + 4
+        return [[x0 - mx, y0 - my, x1 + mx, y1 + my]]
     segs = [s["box"] for s in item.get("segments", [])
             if len(re.sub(r"[^A-Za-z]", "", s["text"])) >= 2 and s["conf"] >= 0.3]
     return segs or [item["box"]]
@@ -252,12 +256,19 @@ def typeset(img: Image.Image, item, text_full, text_short, font_name, style, cap
     if vertical:   # SFX empilhado: uma letra por linha, como no original
         n = max(1, len(re.sub(r"[^A-Za-zÀ-ÿ]", "", text_full)))
         caps_est = [min(0.8 * bw, 0.85 * bh / n)]
-    orig_cap = float(np.median(caps_est)) if caps_est else (item["box"][3] - item["box"][1]) * 0.5
+    if caps_est:
+        orig_cap = float(np.median(caps_est))
+    elif ja_chars(item.get("ocr")):
+        # japonês: tamanho do ideograma ~ raiz(área / nº de caracteres); letra latina ~60% dele
+        orig_cap = 0.6 * (bw * bh / ja_chars(item["ocr"])) ** 0.5
+    else:
+        orig_cap = (item["box"][3] - item["box"][1]) * 0.5
     max_size = max(MIN_SIZE, int(orig_cap / cap_ratio(font_path)))
     texts = [text_full] + ([text_short] if text_short and text_short != text_full else [])
     floor = max(MIN_SIZE, int(max_size * 0.7))
     # 1º: completa até 70% do tamanho original; 2º: curta até 70%; depois as duas até o mínimo
-    orig_lines = 99 if vertical or item["kind"] == "text_bubble" else _orig_lines(item)
+    # japonês: o OCR lê o bloco inteiro (sem linhas), então não há nº de linhas original a respeitar
+    orig_lines = 99 if vertical or item["kind"] == "text_bubble" or ja_chars(item.get("ocr")) else _orig_lines(item)
     plan = [(t, max_size, floor, orig_lines) for t in texts] + [(t, floor - 1, MIN_SIZE, orig_lines) for t in texts] \
          + [(t, max_size, MIN_SIZE, 99) for t in texts]
     for text, hi, lo, ml in plan:
@@ -292,6 +303,35 @@ def typeset(img: Image.Image, item, text_full, text_short, font_name, style, cap
     if vertical:   # empilhado não coube: tenta na horizontal
         return typeset(img, item, text_full, text_short, font_name, style, caps, allow_vertical=False)
     return {"fit": False, "used": text_full, "font": font_name}
+
+
+def _overlap(a, b):
+    return not (a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1])
+
+
+def typeset_note(img: Image.Image, item, text, font_name="Anton-Regular.ttf", avoid=()):
+    """Legenda de SFX japonês: a arte original fica intacta e a tradução vai pequena ao lado,
+    como nas edições BR. Tenta embaixo, em cima, à esquerda e à direita da onomatopeia."""
+    draw = ImageDraw.Draw(img); W, H = img.size
+    x0, y0, x1, y1 = item["box"]; bw = x1 - x0
+    size = int(min(max(18, 0.32 * min(bw, y1 - y0)), 40))
+    t = text.upper()
+    while size >= 14:
+        f = ImageFont.truetype(str(FONTS / font_name), size)
+        tw = draw.textlength(t, font=f); bb = f.getbbox(t); th = bb[3] - bb[1]
+        cx = (x0 + x1) / 2
+        for x, y in ((cx - tw / 2, y1 + 4), (cx - tw / 2, y0 - th - 8), (x0 - tw - 6, (y0 + y1) / 2 - th / 2),
+                     (x1 + 6, (y0 + y1) / 2 - th / 2)):
+            r0 = [x - 4, y - 4, x + tw + 4, y + th + bb[1] + 4]
+            if x >= 2 and y >= 2 and x + tw <= W - 2 and y + th + bb[1] <= H - 2 and not any(_overlap(r0, a) for a in avoid):
+                sw = max(2, size // 8)
+                draw.text((x, y), t, font=f, fill="black", stroke_width=sw, stroke_fill="white")
+                r = draw.textbbox((x, y), t, font=f, stroke_width=sw)
+                return {"fit": True, "used": t, "size": size, "max_size": size, "font": font_name, "rect": list(r)}
+        size -= 2
+    if avoid:      # não achou lugar livre: aceita sobrepor a arte (melhor que não traduzir)
+        return typeset_note(img, item, text, font_name)
+    return {"fit": False, "used": t, "font": font_name}
 
 
 def _latin_segs(item):

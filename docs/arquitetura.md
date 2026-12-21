@@ -44,6 +44,10 @@ RapidOCR (modelos do PaddleOCR em ONNX), em recortes ampliados 2x.
 Toda leitura passa pelo `wordfreq`: palavra inexistente em inglês indica erro de OCR. Nesse caso, a leitura é refeita com 4 pré-processamentos (margem e escala) e fica a que tem mais palavras reais.
 Palavras grudadas ("FOUNDIT") são separadas por programação dinâmica sobre a frequência das palavras. Nomes japoneses em romaji não são quebrados.
 
+### Japonês
+
+Com `--lang ja`, o OCR é o [manga-ocr](https://github.com/kha-white/manga-ocr), um modelo treinado em mangá. Ele lê o bloco inteiro de uma vez (colunas verticais, furigana) e não devolve caixa por linha nem confiança. A confiança é estimada pela quantidade de caracteres japoneses lidos. A 2ª passada de SFX e a releitura por dicionário não se aplicam ([japonês](japones.md)).
+
 ## 4. IA só em texto
 
 O capítulo vai em **blocos** de páginas (`MANGA_CHUNK_ITEMS` textos por bloco). Cada bloco leva:

@@ -11,8 +11,11 @@ from pathlib import Path
 from PIL import Image
 from .ocr import unknown_words, fix_glued, ocr_alt
 from .sfx_br import PROMPT_REGRA
+from .lang import is_ja, ja_chars, caixa_alta
 
-ANTHROPIC_MODEL = os.environ.get("MANGA_LLM_MODEL", "claude-opus-5-5")
+# Sonnet traduz o capítulo (texto curto em JSON); o Opus entra só no escalonamento com imagem
+ANTHROPIC_MODEL = os.environ.get("MANGA_LLM_MODEL", "claude-sonnet-5-5")
+ANTHROPIC_MODEL_ESC = os.environ.get("MANGA_LLM_MODEL_ESC", "claude-opus-5-5")
 EFFORT = os.environ.get("MANGA_LLM_EFFORT", "low")
 OR_MODELS = [m for m in os.environ.get("MANGA_LLM_MODELS", "nvidia/nemotron-3.5-super-vl:free").split(",") if m]
 CHUNK_ITEMS = int(os.environ.get("MANGA_CHUNK_ITEMS", "45"))
@@ -42,6 +45,44 @@ inglês, traduza só a parte em inglês. Devolva TODOS os itens recebidos, com o
 Responda apenas com o JSON pedido.
 """ + PROMPT_REGRA
 
+SYSTEM_JA = """Você é tradutor e revisor de mangá, japonês -> português do Brasil, no padrão das edições
+brasileiras publicadas (JBC, Panini, NewPOP).
+Recebe o texto de um capítulo já extraído por OCR algorítmico (manga-ocr). O OCR costuma ser bom, mas pode:
+juntar furigana (leitura pequena ao lado do kanji) ao texto, trocar kanji parecido, ler arte como texto.
+Para cada item:
+1. ocr_fixed: o japonês corrigido pelo contexto (sem furigana duplicado).
+2. action: "translate" para fala, pensamento, narração, placas e onomatopeias que importam;
+   "keep" para logo, título da obra, créditos, números soltos e lixo de OCR (arte lida como letra).
+3. translation: PT-BR natural, no registro do personagem (formal/informal, grosseiro, infantil,
+   jeito de falar do Kansai etc.), sem soar literal. O japonês omite sujeito: deduza pelo contexto
+   dos balões vizinhos. Balões seguidos podem ser a mesma frase continuada.
+4. short: versão curta (~70%) para balão estreito. Balões japoneses são altos e estreitos e o texto
+   em português vai na horizontal: prefira frases enxutas.
+5. is_sfx: true se o item é onomatopeia/efeito sonoro (ドン, ガシャ, ちゅるるっ, シーン...).
+   Onomatopeia: use a forma de mangá BR (ドキドキ -> TUM TUM, ゴゴゴ -> GOGOGO pode ficar,
+   シーン -> SILÊNCIO..., バタン -> BAM, ニヤ -> sorriso); nunca uma frase.
+6. confidence 0-1; needs_image=true SÓ se a tradução depende de ver a cena (quem fala, gênero,
+   objeto referido) ou se o OCR parece arte lida como texto.
+7. glossary: nomes de pessoas (romanização Hepburn, ordem do original: 斉藤英二郎 -> Eijirou Saitou
+   só se o texto usar assim; em geral sobrenome como chamado no balão), lugares, termos técnicos
+   recorrentes e a forma adotada em PT-BR.
+Regras:
+- Honoríficos: mantenha -san, -kun, -chan, -sama, -senpai, -sensei como nas edições BR
+  (斉藤先生 -> SAITOU-SENSEI); 先生 sozinho dirigido a médico/professor -> DOUTOR/PROFESSOR conforme a cena.
+- Termos técnicos (medicina, direito, esporte...) com o termo correto usado no Brasil
+  (研修医 -> MÉDICO RESIDENTE, 医師国家試験 -> EXAME NACIONAL DE MEDICINA).
+- Reticências e pontuação: "…" -> "...", "!!" mantém, "?!" mantém. Gagueira japonesa (あ、あの) -> "A-AH..."/"É-É QUE...".
+- Datas e unidades no formato BR (10月20日(土) -> 20 DE OUTUBRO (SÁB.)).
+- NENHUM caractere japonês na tradução. Concordância e acentuação corretas.
+""" + ("- Tradução inteira em MAIÚSCULAS (padrão das edições BR).\n" if caixa_alta() else "") + """
+Siga a bíblia e o glossário da obra quando houver. Devolva TODOS os itens recebidos, com os mesmos
+page e id. Responda apenas com o JSON pedido.
+"""
+
+
+def system_prompt():
+    return SYSTEM_JA if is_ja() else SYSTEM
+
 ITEM_SCHEMA = {
     "type": "object",
     "properties": {
@@ -49,8 +90,9 @@ ITEM_SCHEMA = {
         "ocr_fixed": {"type": "string"}, "action": {"type": "string", "enum": ["translate", "keep"]},
         "translation": {"type": "string"}, "short": {"type": "string"},
         "confidence": {"type": "number"}, "needs_image": {"type": "boolean"}, "note": {"type": "string"},
+        "is_sfx": {"type": "boolean"},
     },
-    "required": ["page", "id", "ocr_fixed", "action", "translation", "short", "confidence", "needs_image", "note"],
+    "required": ["page", "id", "ocr_fixed", "action", "translation", "short", "confidence", "needs_image", "note", "is_sfx"],
     "additionalProperties": False,
 }
 GLOSS_SCHEMA = {"type": "object", "properties": {"term": {"type": "string"}, "pt": {"type": "string"}},
@@ -149,18 +191,19 @@ def _parse_json(text):
     return json.loads(text[a:b + 1])
 
 
-def _call_anthropic(content, max_tokens=16000):
+def _call_anthropic(content, max_tokens=16000, model=None):
     import anthropic
+    model = model or ANTHROPIC_MODEL
     client = anthropic.Anthropic()
     resp = client.beta.messages.create(
-        model=ANTHROPIC_MODEL, max_tokens=max_tokens, system=SYSTEM,
+        model=model, max_tokens=max_tokens, system=system_prompt(),
         betas=["server-side-fallback-2026-07-01"], fallbacks="default",
         output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": SCHEMA}},
         messages=[{"role": "user", "content": [{k: v for k, v in b.items() if k != "_alt"} for b in content]}],
     )
     if resp.stop_reason == "refusal":
         raise RuntimeError(f"modelo recusou: {resp.stop_details}")
-    _uso(resp.usage.input_tokens, resp.usage.output_tokens, ANTHROPIC_MODEL)
+    _uso(resp.usage.input_tokens, resp.usage.output_tokens, model)
     return json.loads(next(b.text for b in resp.content if b.type == "text"))
 
 
@@ -200,7 +243,7 @@ def _call_openrouter(content, models=None, max_tokens=32000, tries=None):
                 r = httpx.post("https://openrouter.ai/api/v1/chat/completions", timeout=float(os.environ.get("MANGA_TIMEOUT", "900")),
                                headers={"Authorization": f"Bearer {key}", "X-Title": "Kuroko"},
                                json={"model": model, "max_tokens": max_tokens,
-                                     "messages": [{"role": "system", "content": SYSTEM},
+                                     "messages": [{"role": "system", "content": system_prompt()},
                                                   {"role": "user", "content": _to_openai(content, model in vision_models())}],
                                      "response_format": {"type": "json_schema", "json_schema":
                                                          {"name": "traducao", "strict": True, "schema": SCHEMA}}})
@@ -227,9 +270,9 @@ def _call_openrouter(content, models=None, max_tokens=32000, tries=None):
     raise RuntimeError("todos os modelos falharam: " + " | ".join(errors[-6:]))
 
 
-def call_llm(content, provider):
+def call_llm(content, provider, escalate=False):
     if provider == "anthropic":
-        return _call_anthropic(content)
+        return _call_anthropic(content, model=ANTHROPIC_MODEL_ESC if escalate else None)
     if provider == "openrouter":
         return _call_openrouter(content)
     raise ValueError(provider)
@@ -247,6 +290,16 @@ def lint(r):
     if r.get("action") != "translate":
         return []
     issues = []
+    if is_ja():
+        if caixa_alta():
+            for k in ("translation", "short"):
+                if r.get(k):
+                    r[k] = r[k].upper()
+        if ja_chars(r.get("translation")):
+            issues.append("japonês na tradução")
+        if not (r.get("translation") or "").strip():
+            issues.append("tradução vazia")
+        return issues
     src = re.sub(r"[^A-Za-z]", "", r.get("ocr_fixed", ""))
     if src and sum(c.isupper() for c in src) / len(src) > 0.8:
         for k in ("translation", "short"):
@@ -294,13 +347,14 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
         ck = workdir / f'llm_bloco_{chunk[0]["page"]}-{chunk[-1]["page"]}.json'
         terms = [g["term"] for g in glossary]
         bad = [(p, it) for p in chunk for it in p["items"]
-               if it["flags"] or unknown_words(it["ocr"], terms)]   # palavra inexistente = OCR errou
+               if it["flags"] or (not is_ja() and unknown_words(it["ocr"], terms))]   # palavra inexistente = OCR errou
         b = dict(bible or {}); b["glossary"] = glossary
         content = [{"type": "text", "text": chapter_payload(chunk, b, prev)}]
         for p, it in bad:
             crop = text_crop(pages_img[p["page"]], it)
             blk = _img_block(crop, max_side=384)
-            blk["_alt"] = f'2ª leitura do OCR (outro pré-processamento): {fix_glued(ocr_alt(crop))}'
+            blk["_alt"] = (f'(sem imagem) OCR: {it["ocr"]}' if is_ja() else
+                           f'2ª leitura do OCR (outro pré-processamento): {fix_glued(ocr_alt(crop))}')
             content += [{"type": "text", "text": f'Recorte do texto original de [{p["page"]}#{it["id"]}] (OCR duvidoso):'}, blk]
         pend = workdir / f'pendente_{chunk[0]["page"]}-{chunk[-1]["page"]}.json'
         want_ids = [(p["page"], it["id"]) for p in chunk for it in p["items"]]
@@ -391,20 +445,21 @@ def escalate_with_crops(flagged, pages_img, pages, bible, workdir: Path, provide
                 r["page"] = str(r["page"])
             return old
     content = [{"type": "text", "text": "Revise estes itens olhando o recorte da cena de cada um. "
-                "Corrija OCR, sentido, gênero e qualquer palavra que tenha ficado em inglês. "
+                "Corrija OCR, sentido, gênero e qualquer palavra que tenha ficado no idioma original. "
                 "Devolva só os itens listados abaixo, corrigidos."}]
     est = 0
     for r in flagged[:20]:
         page = next(p for p in pages if p["page"] == r["page"]); it = next(i for i in page["items"] if i["id"] == r["id"])
         crop = context_crop(pages_img[r["page"]], it); est += image_tokens(crop, 512)
         blk = _img_block(crop, max_side=512)
-        blk["_alt"] = f'(sem imagem) 2ª leitura do OCR: {fix_glued(ocr_alt(text_crop(pages_img[r["page"]], it)))}' \
+        alt = it["ocr"] if is_ja() else fix_glued(ocr_alt(text_crop(pages_img[r["page"]], it)))
+        blk["_alt"] = f'(sem imagem) 2ª leitura do OCR: {alt}' \
                       + (f' | problema detectado: {r["note"]}' if "lint:" in r.get("note", "") else "")
         content += [{"type": "text", "text": f'[{r["page"]}#{r["id"]}] OCR: {r["ocr_fixed"]} | tradução atual: {r["translation"]}'}, blk]
     print(f"[llm] escalonamento: {min(20, len(flagged))} itens com recorte de cena (~{est} tokens de imagem)")
     try:
         STATS["recortes_imagem"] += _n_imgs(content)
-        out = call_llm(content, provider)
+        out = call_llm(content, provider, escalate=True)
     except Exception as e:
         print("[llm] escalonamento falhou, mantendo tradução só-texto:", e); return empty
     out["ids"] = ids

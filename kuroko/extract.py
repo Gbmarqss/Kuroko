@@ -5,6 +5,8 @@ from PIL import Image
 from .detect import detect
 from .ocr import ocr_crop, ocr_best, suspicious
 from .sfx import find_small_sfx
+from .ocr_ja import ocr_crop_ja
+from .lang import is_ja, ja_chars
 import os
 
 SFX_PASS = os.environ.get("MANGA_SFX_PASS", "1") != "0"
@@ -42,6 +44,8 @@ def reading_order(items, page_w, rtl=True):
 def _verified(r):
     """Confirma detecção fraca: o OCR precisa ler palavra real (>=3 letras, confiança boa)."""
     import re
+    if is_ja():
+        return ja_chars(r["text"]) >= 2
     good = [s for s in r["segments"] if s["conf"] >= 0.6 and len(re.sub(r"[^A-Za-z]", "", s["text"])) >= 3]
     return bool(good)
 
@@ -56,15 +60,18 @@ def process_page(path: Path, workdir: Path):
         x0, y0, x1, y1 = d["box"]; pad = 4
         cx0, cy0 = max(0, x0-pad), max(0, y0-pad)
         crop = img.crop((cx0, cy0, min(img.width, x1+pad), min(img.height, y1+pad)))
-        r = ocr_crop(crop, (cx0, cy0))
-        if suspicious(r):
+        if is_ja():
+            r = ocr_crop_ja(crop, (cx0, cy0))
+        else:
+            r = ocr_crop(crop, (cx0, cy0))
+        if not is_ja() and suspicious(r):
             r = ocr_best(crop, (cx0, cy0), first=r)
         if d["score"] < 0.4 and not _verified(r):
             continue  # detecção fraca que o OCR não confirmou = ruído
         bub = next((b["box"] for b in bubbles if inside(d["box"], b["box"])), None)
         items.append({"id": len(items) + 1, "kind": d["label"], "box": d["box"], "bubble": bub,
                       "det_score": d["score"], **{"ocr": r["text"], "ocr_conf": r["conf"], "flags": r["flags"], "segments": r["segments"]}, "refined": True})
-    data = {"page": path.stem, "size": img.size, "items": items, "n_bubbles": len(bubbles)}
+    data = {"page": path.stem, "size": img.size, "lang": "ja" if is_ja() else "en", "items": items, "n_bubbles": len(bubbles)}
     sfx_pass(data, img)
     (workdir / f"{path.stem}.json").write_text(json.dumps(data, ensure_ascii=False, indent=1))
     return data
@@ -82,7 +89,8 @@ def sfx_pass(data, img, extra_boxes=()):
     para não invalidar traduções já feitas. O que o detector vê mas o OCR não lê vira
     'sfx_suspeitos' (sai em laranja no PDF de prova, sem gastar IA)."""
     data["sfx_checked"] = True
-    if not SFX_PASS:
+    if not SFX_PASS or is_ja():     # 2ª passada procura letras latinas; em japonês não se aplica
+        data.setdefault("sfx_suspeitos", [])
         return 0
     found = find_small_sfx(img, [it["box"] for it in data["items"]] + list(extra_boxes))
     nid = max([it["id"] for it in data["items"]], default=0)
@@ -105,7 +113,7 @@ def refine_page(data, img, workdir: Path):
     if not data.get("sfx_checked"):
         sfx_pass(data, img); changed = True
     for it in data["items"]:
-        if it.get("refined"):
+        if it.get("refined") or is_ja():
             continue
         it["refined"] = True; changed = True
         r = {"text": it["ocr"], "conf": it["ocr_conf"], "flags": it["flags"], "segments": it["segments"]}

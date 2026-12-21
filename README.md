@@ -18,7 +18,7 @@ A ideia é essa: uma tradução que parece que sempre esteve ali.
 | Acha balões, falas e textos soltos | detector [`ogkalu/comic-text-and-bubble-detector`](https://huggingface.co/ogkalu/comic-text-and-bubble-detector) (RT-DETR) | não (modelo local) |
 | Acha SFX pequeno, inclinado ou contornado | 2ª passada em blocos ampliados + OCR em 9 ângulos com votação | não |
 | Adapta SFX ao padrão BR (não ao pé da letra) | dicionário de ~140 onomatopeias + regra no prompt ([detalhes](docs/sfx.md)) | não |
-| Lê o texto | RapidOCR (PaddleOCR em ONNX) + dicionário para conferir as palavras e reler o que for suspeito | não |
+| Lê o texto | inglês: RapidOCR (PaddleOCR em ONNX) + dicionário para conferir e reler o suspeito; japonês: [manga-ocr](https://github.com/kha-white/manga-ocr) (vertical, furigana) | não |
 | Corrige o OCR e traduz | LLM só com **texto**, em blocos; recorte da imagem só para trechos duvidosos | **sim** (barato) |
 | Confere a tradução | regras: inglês que sobrou ("B-BUT"), caixa alta, tradução vazia | não |
 | Escolhe a fonte | compara o traço das letras com 41 fontes livres; no máximo 3 fontes por capítulo, iguais em toda a obra | não |
@@ -85,11 +85,12 @@ Mais opções, variáveis de ambiente e como revisar: [docs/uso.md](docs/uso.md)
 - [Métricas: tokens, GPU e quanto a IA corrigiu](docs/metricas.md)
 - [Como funciona por dentro](docs/arquitetura.md)
 - [Modelos de IA: custo, qualidade e comparativo dos gratuitos](docs/modelos.md)
+- [Japonês → PT-BR](docs/japones.md)
 - [Fontes incluídas e licenças](fonts/FONTES.md)
 
 ## Limitações conhecidas
 
-- Por enquanto só traduz de **inglês**. Japonês → PT-BR está no roteiro.
+- Traduz de **inglês** e de **japonês** (`--lang ja`, [detalhes](docs/japones.md)). O japonês ainda é recente: SFX desenhado sai como legenda ao lado, não redesenhado.
 - SFX desenhado à mão, com retícula dentro das letras, às vezes não é lido. Ele sai em laranja no PDF de prova ("SFX? não lido").
 - Os modelos grátis do OpenRouter caem com frequência (erros 429/503). O lote não trava: o bloco vira `pendente_*.json` para revisar depois.
 
