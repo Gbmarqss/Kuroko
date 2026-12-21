@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Saídas e páginas (nunca suba conteúdo de terceiros)
+biblioteca/
+paginas/
+entrega/
+input/
+output/
+work/
+*.cbz
+*.pdf
+docs/demo/paginas/
+docs/demo/lib/
+
+# Segredos
+.env
+*.key
+.openrouter_key

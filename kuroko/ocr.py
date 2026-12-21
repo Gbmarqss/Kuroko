@@ -1,0 +1,192 @@
+"""Etapa 5: OCR algorítmico por recorte (RapidOCR = modelos do PaddleOCR em ONNX), com nota de
+confiança e sinais de 'leitura ruim'. Benchmark interno (cap. 27, pág. 11): bem melhor que o EasyOCR
+em letreiramento de quadrinho (caixa alta, reticências, texto curto)."""
+import re
+import numpy as np
+from PIL import Image
+
+_eng = None
+
+
+def _get():
+    global _eng
+    if _eng is None:
+        from rapidocr_onnxruntime import RapidOCR
+        _eng = RapidOCR()
+    return _eng
+
+
+def _reading_order(res):
+    """Agrupa caixas em linhas pela sobreposição vertical e lê cada linha da esquerda p/ direita."""
+    items = sorted(res, key=lambda r: sum(p[1] for p in r[0]) / 4)
+    lines = []
+    for r in items:
+        ys = [p[1] for p in r[0]]; cy = sum(ys) / 4; h = max(ys) - min(ys)
+        for ln in lines:
+            if abs(ln["cy"] - cy) < 0.5 * max(h, ln["h"]):
+                ln["items"].append(r); break
+        else:
+            lines.append({"cy": cy, "h": h, "items": [r]})
+    out = []
+    for ln in sorted(lines, key=lambda l: l["cy"]):
+        out += sorted(ln["items"], key=lambda r: min(p[0] for p in r[0]))
+    return out
+
+
+def _caps(text):
+    """Letreiramento de quadrinho é caixa alta: se a maioria for maiúscula, normaliza tudo."""
+    letters = re.sub(r"[^A-Za-z]", "", text)
+    if letters and sum(c.isupper() for c in letters) / len(letters) >= 0.5:
+        return text.upper()
+    return text
+
+
+def ocr_crop(crop: Image.Image, offset=(0, 0)):
+    """offset = posição do recorte na página; os segmentos voltam em coordenadas da página."""
+    f = 2.0 if crop.height < 400 else 1.0
+    big = crop.convert("RGB").resize((int(crop.width * f), int(crop.height * f)), Image.LANCZOS)
+    res, _ = _get()(np.array(big))
+    res = [(pts, txt, float(cf)) for pts, txt, cf in (res or [])]
+    segs = []
+    for pts, txt, cf in res:
+        xs = [p[0] / f + offset[0] for p in pts]; ys = [p[1] / f + offset[1] for p in pts]
+        segs.append({"text": _caps(txt), "conf": round(cf, 3),
+                     "box": [int(min(xs)), int(min(ys)), int(max(xs)), int(max(ys))]})
+    text = _caps(" ".join(r[1] for r in _reading_order(res)).strip())
+    conf = float(np.mean([r[2] for r in res])) if res else 0.0
+    return {"text": text, "conf": round(conf, 3), "flags": quality_flags(text, conf), "segments": segs}
+
+
+def quality_flags(text, conf):
+    """Sinais de que a leitura algorítmica saiu ruim (vai com recorte do texto para a IA)."""
+    flags = []
+    if not text:
+        flags.append("vazio")
+    if conf < 0.6:
+        flags.append("confianca_baixa")
+    letters = re.sub(r"[^A-Za-z]", "", text)
+    body = re.sub(r"[\s.…!?,'\"~-]", "", text)
+    if body and len(letters) / len(body) < 0.6:
+        flags.append("muitos_simbolos")
+    if text.strip() and unknown_words(text):
+        flags.append("palavra_desconhecida")
+    return flags
+
+
+
+ROMAJI = re.compile(r"^(?:(?:ky|gy|sh|ch|ny|hy|my|ry|by|py|ts|[kgsztdnhbpmyrwfj])?[aeiou]|n)+$")
+
+
+def _zipf(w):
+    try:
+        from wordfreq import zipf_frequency
+    except ImportError:
+        return 9.0
+    return zipf_frequency(w.lower().strip("'"), "en")
+
+
+TWO = {"am", "an", "as", "at", "be", "by", "do", "go", "he", "if", "in", "is", "it", "me", "my",
+       "no", "of", "on", "or", "so", "to", "up", "us", "we"}
+
+
+def _split(w):
+    """Divide palavra grudada em palavras conhecidas (FOUNDIT -> FOUND IT).
+    Maximiza a soma de log-frequência: poucas palavras e frequentes vencem."""
+    lw = w.lower(); n = len(lw); best = {0: (0.0, [])}
+    for i in range(n):
+        if i not in best:
+            continue
+        for j in range(i + 1, min(n, i + 20) + 1):
+            part = lw[i:j]
+            if len(part) == 1 and part not in ("a", "i"):
+                continue
+            if len(part) == 2 and part not in TWO:
+                continue
+            z = _zipf(part)
+            if z < 3.0:
+                continue
+            sc = best[i][0] + (z - 8.0)
+            if j not in best or sc > best[j][0]:
+                best[j] = (sc, best[i][1] + [w[i:j]])
+    parts = best.get(n, (0, []))[1]
+    return parts if 2 <= len(parts) <= 6 else None
+
+
+def fix_glued(text):
+    """Sem IA: junta hifenização ("ACQUAIN- TANCE") e separa palavras grudadas do OCR."""
+    text = re.sub(r"([A-Za-z]{2,})- ([A-Za-z]{2,})", lambda m: m.group(1) + m.group(2)
+                  if _zipf(m.group(1) + m.group(2)) >= 2.5 else m.group(0), text)
+    def rep(m):
+        w = m.group(0)
+        if len(w) < 5 or _zipf(w) >= 2.3 or ROMAJI.match(w.lower()):
+            return w          # palavra real ou nome japonês (UNOHANA) não se divide
+        parts = _split(w)
+        return " ".join(parts) if parts else w
+    return re.sub(r"[A-Za-z][A-Za-z']{4,}", rep, text)
+
+
+def unknown_words(text, extra=()):
+    """Palavras que não existem em inglês (OCR provavelmente errou). Grito, nome japonês
+    e palavra grudada passam (o modelo resolve no texto)."""
+    out, extra = [], {e.lower() for e in extra}
+    for w in re.findall(r"[A-Za-z']{3,}", fix_glued(text)):
+        lw = w.lower().strip("'").removesuffix("'s")
+        if lw in extra or len(set(lw)) <= 2 or re.fullmatch(r"(.)\1*(.)\2*(.)?\3*", lw):
+            continue   # AAAH, HMMM, GRRR
+        if ROMAJI.match(lw) or _zipf(lw) >= 2.3:
+            continue
+        out.append(w)
+    return out
+
+
+def ocr_alt(crop: Image.Image):
+    """Segunda leitura com outro pré-processamento (3x + binarização Otsu). Serve de
+    'segunda opinião' em texto para modelos que não aceitam imagem."""
+    import cv2
+    g = np.array(crop.convert("L").resize((crop.width * 3, crop.height * 3), Image.LANCZOS))
+    _, b = cv2.threshold(g, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    res, _ = _get()(cv2.cvtColor(b, cv2.COLOR_GRAY2RGB))
+    return _caps(" ".join(r[1] for r in _reading_order(res or [])).strip())
+
+
+VARIANTS = [(0, 2.0), (20, 1.0), (20, 3.0), (40, 2.0)]   # (margem branca, escala)
+
+
+def reading_score(text):
+    """Quanto da leitura são palavras reais: letras em palavras conhecidas - 2x desconhecidas."""
+    if not re.search(r"[A-Za-z0-9?!]", text):
+        return -1000            # leitura vazia nunca vence uma não vazia
+    good = bad = 0
+    for w in re.findall(r"[A-Za-z']+", fix_glued(text)):
+        if len(w) < 3 or not unknown_words(w):
+            good += len(w)
+        else:
+            bad += len(w)
+    return good - 2 * bad
+
+
+def ocr_variant(crop: Image.Image, offset, pad, f):
+    from PIL import ImageOps
+    big = ImageOps.expand(crop.convert("RGB"), pad, fill="white")
+    big = big.resize((int(big.width * f), int(big.height * f)), Image.LANCZOS)
+    res, _ = _get()(np.array(big))
+    res = [(pts, txt, float(cf)) for pts, txt, cf in (res or [])]
+    segs = []
+    for pts, txt, cf in res:
+        xs = [p[0] / f - pad + offset[0] for p in pts]; ys = [p[1] / f - pad + offset[1] for p in pts]
+        segs.append({"text": _caps(txt), "conf": round(cf, 3),
+                     "box": [int(min(xs)), int(min(ys)), int(max(xs)), int(max(ys))]})
+    text = _caps(" ".join(r[1] for r in _reading_order(res)).strip())
+    conf = float(np.mean([r[2] for r in res])) if res else 0.0
+    return {"text": text, "conf": round(conf, 3), "flags": quality_flags(text, conf), "segments": segs}
+
+
+def ocr_best(crop: Image.Image, offset=(0, 0), first=None):
+    """Leitura suspeita: tenta 4 pré-processamentos e fica com a que tem mais palavras reais.
+    Custa só CPU (~4 OCRs a mais), e evita mandar imagem para a IA."""
+    cands = ([first] if first else []) + [ocr_variant(crop, offset, p, f) for p, f in VARIANTS]
+    return max(cands, key=lambda r: (reading_score(r["text"]), r["conf"]))
+
+
+def suspicious(r):
+    return bool(r["flags"]) or bool(unknown_words(r["text"]))
