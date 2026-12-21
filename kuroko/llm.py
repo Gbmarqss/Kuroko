@@ -10,6 +10,7 @@ import base64, io, json, os, re, time
 from pathlib import Path
 from PIL import Image
 from .ocr import unknown_words, fix_glued, ocr_alt
+from .sfx_br import PROMPT_REGRA
 
 ANTHROPIC_MODEL = os.environ.get("MANGA_LLM_MODEL", "claude-opus-5-5")
 EFFORT = os.environ.get("MANGA_LLM_EFFORT", "low")
@@ -38,7 +39,8 @@ Regras de qualidade (erros comuns, evite):
 - Mantenha a caixa do original: se o OCR está em maiúsculas, a tradução inteira em maiúsculas.
 Siga a bíblia e o glossário da obra quando houver. Em SFX que mistura japonês e uma legenda em
 inglês, traduza só a parte em inglês. Devolva TODOS os itens recebidos, com os mesmos page e id.
-Responda apenas com o JSON pedido."""
+Responda apenas com o JSON pedido.
+""" + PROMPT_REGRA
 
 ITEM_SCHEMA = {
     "type": "object",
@@ -104,7 +106,41 @@ def image_tokens(img: Image.Image, max_side):
 
 
 # ------------------------------------------------------------------ provedores
-STATS = {"calls": 0, "in": 0, "out": 0, "seconds": 0.0, "models": {}}
+STATS = {}
+
+
+def reset_stats():
+    """Zera as métricas (uma vez por capítulo). in/out = gasto agora; *_total = agora + o que veio do cache."""
+    STATS.clear()
+    STATS.update({"calls": 0, "in": 0, "out": 0, "seconds": 0.0, "models": {}, "in_total": 0, "out_total": 0,
+                  "blocos_cache": 0, "blocos_pendentes": 0, "recortes_imagem": 0, "last": {},
+                  "falhas": 0, "in_falhas": 0, "out_falhas": 0})
+
+
+reset_stats()
+
+
+def _uso(u_in, u_out, model, dt=0.0):
+    STATS["calls"] += 1; STATS["seconds"] += dt
+    STATS["in"] += u_in; STATS["out"] += u_out; STATS["in_total"] += u_in; STATS["out_total"] += u_out
+    STATS["models"][model] = STATS["models"].get(model, 0) + 1
+    STATS["last"] = {"in": u_in, "out": u_out, "model": model}
+
+
+def _from_cache(out):
+    """Bloco lido do cache: soma no total o que ele custou quando foi gerado."""
+    u = out.get("_uso") or {}
+    STATS["blocos_cache"] += 1
+    STATS["in_total"] += u.get("in", 0); STATS["out_total"] += u.get("out", 0)
+
+
+def _save(path, out):
+    out = dict(out, _uso=STATS.get("last", {}))
+    path.write_text(json.dumps(out, ensure_ascii=False, indent=1))
+
+
+def _n_imgs(content):
+    return sum(1 for b in content if b.get("type") == "image")
 
 
 def _parse_json(text):
@@ -124,7 +160,7 @@ def _call_anthropic(content, max_tokens=16000):
     )
     if resp.stop_reason == "refusal":
         raise RuntimeError(f"modelo recusou: {resp.stop_details}")
-    STATS["in"] += resp.usage.input_tokens; STATS["out"] += resp.usage.output_tokens
+    _uso(resp.usage.input_tokens, resp.usage.output_tokens, ANTHROPIC_MODEL)
     return json.loads(next(b.text for b in resp.content if b.type == "text"))
 
 
@@ -175,11 +211,14 @@ def _call_openrouter(content, models=None, max_tokens=32000, tries=None):
                 if r.status_code != 200 or "choices" not in j:
                     errors.append(f"{model}: {str(j)[:200]}"); break
                 msg = j["choices"][0]["message"]
-                data = _parse_json(msg.get("content") or "")
                 u = j.get("usage", {})
-                STATS["calls"] += 1; STATS["seconds"] += dt
-                STATS["in"] += u.get("prompt_tokens", 0); STATS["out"] += u.get("completion_tokens", 0)
-                STATS["models"][model] = STATS["models"].get(model, 0) + 1
+                try:
+                    data = _parse_json(msg.get("content") or "")
+                except ValueError:       # resposta veio, mas inútil: os tokens foram gastos mesmo assim
+                    STATS["falhas"] += 1
+                    STATS["in_falhas"] += u.get("prompt_tokens", 0); STATS["out_falhas"] += u.get("completion_tokens", 0)
+                    raise
+                _uso(u.get("prompt_tokens", 0), u.get("completion_tokens", 0), model, dt)
                 return data
             except (ValueError, KeyError) as e:      # JSON quebrado/cortado: tenta de novo
                 errors.append(f"{model}: JSON inválido ({e})"); time.sleep(3)
@@ -241,6 +280,14 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
     if provider == "file":
         return json.loads(cache.read_text())
     items, glossary, summaries, prev = [], list((bible or {}).get("glossary", [])), [], []
+    # cache por texto: respostas de execuções anteriores valem mesmo se o tamanho dos blocos mudou
+    old = {}
+    for f in sorted(workdir.glob("llm_bloco_*.json")) + sorted(workdir.glob("llm_extra_*.json")):
+        try:
+            for r in json.loads(f.read_text()).get("items", []):
+                old[(str(r.get("page")), r.get("id"))] = r
+        except Exception:
+            pass
     for chunk in _chunks(pages, CHUNK_ITEMS):
         if not any(p["items"] for p in chunk):
             continue
@@ -256,16 +303,22 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
             blk["_alt"] = f'2ª leitura do OCR (outro pré-processamento): {fix_glued(ocr_alt(crop))}'
             content += [{"type": "text", "text": f'Recorte do texto original de [{p["page"]}#{it["id"]}] (OCR duvidoso):'}, blk]
         pend = workdir / f'pendente_{chunk[0]["page"]}-{chunk[-1]["page"]}.json'
+        want_ids = [(p["page"], it["id"]) for p in chunk for it in p["items"]]
         if ck.exists():                      # bloco já traduzido numa execução anterior: não gasta API
-            out = json.loads(ck.read_text())
+            out = json.loads(ck.read_text()); _from_cache(out)
+        elif want_ids and all(k in old for k in want_ids):   # mesmos textos, blocos de outro tamanho
+            out = {"items": [dict(old[k], page=k[0]) for k in want_ids], "glossary": [], "chapter_summary": ""}
+            STATS["blocos_cache"] += 1
         else:
             try:
-                out = call_llm(content, provider); ck.write_text(json.dumps(out, ensure_ascii=False))
+                STATS["recortes_imagem"] += _n_imgs(content)
+                out = call_llm(content, provider); _save(ck, out)
                 pend.unlink(missing_ok=True)
             except Exception as e:
                 # API lenta/fora: não trava o lote. O bloco fica para revisão humana/Claude
                 # (quem revisar grava a resposta em llm_bloco_*.json e roda de novo).
                 print(f"[llm] bloco {chunk[0]['page']}-{chunk[-1]['page']} ficou PENDENTE: {str(e)[:120]}", flush=True)
+                STATS["blocos_pendentes"] += 1
                 pend.write_text(json.dumps({"prompt": content[0]["text"], "arquivo_resposta": ck.name,
                                             "schema": SCHEMA}, ensure_ascii=False, indent=1))
                 out = {"items": [], "glossary": [], "chapter_summary": ""}
@@ -282,12 +335,13 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
             xp = workdir / f'pendente_extra_{chunk[0]["page"]}-{chunk[-1]["page"]}.json'
             xc = [{"type": "text", "text": chapter_payload(sub, b, prev)}]
             if xk.exists():
-                xo = json.loads(xk.read_text())
+                xo = json.loads(xk.read_text()); _from_cache(xo)
             else:
                 try:
-                    xo = call_llm(xc, provider); xk.write_text(json.dumps(xo, ensure_ascii=False)); xp.unlink(missing_ok=True)
+                    xo = call_llm(xc, provider); _save(xk, xo); xp.unlink(missing_ok=True)
                 except Exception as e:
                     print(f"[llm] extra {xk.name} PENDENTE: {str(e)[:120]}", flush=True)
+                    STATS["blocos_pendentes"] += 1
                     xp.write_text(json.dumps({"prompt": xc[0]["text"], "arquivo_resposta": xk.name,
                                               "schema": SCHEMA}, ensure_ascii=False, indent=1))
                     xo = {"items": []}
@@ -332,6 +386,7 @@ def escalate_with_crops(flagged, pages_img, pages, bible, workdir: Path, provide
     if f.exists():                                   # mesmo conjunto já revisado: não gasta API
         old = json.loads(f.read_text())
         if old.get("ids") == ids:
+            _from_cache(old)
             for r in old.get("items", []):
                 r["page"] = str(r["page"])
             return old
@@ -348,11 +403,12 @@ def escalate_with_crops(flagged, pages_img, pages, bible, workdir: Path, provide
         content += [{"type": "text", "text": f'[{r["page"]}#{r["id"]}] OCR: {r["ocr_fixed"]} | tradução atual: {r["translation"]}'}, blk]
     print(f"[llm] escalonamento: {min(20, len(flagged))} itens com recorte de cena (~{est} tokens de imagem)")
     try:
+        STATS["recortes_imagem"] += _n_imgs(content)
         out = call_llm(content, provider)
     except Exception as e:
         print("[llm] escalonamento falhou, mantendo tradução só-texto:", e); return empty
     out["ids"] = ids
-    f.write_text(json.dumps(out, ensure_ascii=False, indent=1))
+    _save(f, out); out["_uso"] = STATS.get("last", {})
     for r in out.get("items", []):
         r["page"] = str(r["page"])
     return out

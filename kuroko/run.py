@@ -3,7 +3,8 @@ import argparse, json
 from pathlib import Path
 from PIL import Image
 from .extract import process_page, refine_page
-from .llm import review_translate, escalate_with_crops, lint, STATS
+from .llm import review_translate, escalate_with_crops, lint, STATS, reset_stats
+from . import metrics, sfx_br
 from .fontmatch import resolve_fonts
 from .render import clean, typeset, is_caps
 from .qa import check_page
@@ -24,19 +25,23 @@ def split_sfx(it, translation):
 
 
 def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: dict, skip_extract=False):
-    """Traduz as páginas de src. Atualiza o dicionário bible (fontes, glossário, resumos) no lugar."""
+    """Traduz as páginas de src. Atualiza o dicionário bible (fontes, glossário, resumos) no lugar.
+    Grava out/metricas.json e devolve (páginas, review, métricas)."""
     work.mkdir(parents=True, exist_ok=True); out.mkdir(parents=True, exist_ok=True)
+    reset_stats(); metrics.ETAPAS.clear(); mon = metrics.Monitor().start()
     paths = sorted(src.glob("*.png"))
     pages = []
-    for p in paths:
-        j = work / f"{p.stem}.json"
-        if skip_extract and j.exists():
-            pages.append(refine_page(json.loads(j.read_text()), Image.open(p).convert("RGB"), work))
-        else:
-            pages.append(process_page(p, work))
+    with metrics.medir("deteccao_ocr"):
+        for p in paths:
+            j = work / f"{p.stem}.json"
+            if skip_extract and j.exists():
+                pages.append(refine_page(json.loads(j.read_text()), Image.open(p).convert("RGB"), work))
+            else:
+                pages.append(process_page(p, work))
     imgs = {p.stem: Image.open(p).convert("RGB") for p in paths}
 
     # 6-7: IA (texto, em blocos) + escalonamento com recorte só para os duvidosos
+    _ia = metrics.medir("ia"); _ia.__enter__()
     review = review_translate(pages, bible, work, provider, imgs)
     res = {(r["page"], r["id"]): r for r in review["items"]}
     flagged = [r for r in review["items"] if r["action"] == "translate" and (r["needs_image"] or r["confidence"] < 0.6)]
@@ -46,9 +51,21 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
             res[(r["page"], r["id"])] = r
     for r in res.values():
         r.setdefault("lint", lint(r))
+    _ia.__exit__(None, None, None)
+
+    # SFX: dicionário PT-BR (mesma escolha em todos os capítulos, sem IA) conforme MANGA_SFX_MODO
+    sfx_stats = {"dicionario": 0, "mantidos": 0, "ia": 0}
+    for p in pages:
+        for it in p["items"]:
+            r = res.get((p["page"], it["id"]))
+            k = sfx_br.apply(it, r) if r else None
+            if k:
+                sfx_stats[{"dicionario": "dicionario", "mantido": "mantidos", "ia": "ia"}[k]] += 1
 
     # fonte e estilo por visão computacional (sem IA), com voto por capítulo + bíblia
-    fonts, learned = resolve_fonts(pages, imgs, res, bible)
+    with metrics.medir("fontes"):
+        fonts, learned = resolve_fonts(pages, imgs, res, bible)
+    _rd = metrics.medir("limpeza_diagramacao"); _rd.__enter__()
 
     report, outputs = [], []
     for p in pages:
@@ -76,17 +93,21 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
             report.append({"page": p["page"], "qa": q})
         img.save(out / f'{p["page"]}.png'); outputs.append(out / f'{p["page"]}.png')
 
+    _rd.__exit__(None, None, None)
     bible["fonts"] = learned
     known = {g["term"].lower() for g in bible.get("glossary", [])}
     bible.setdefault("glossary", []).extend(g for g in review.get("glossary", []) if g["term"].lower() not in known)
     bible.setdefault("summaries", []).append(review["chapter_summary"])
     (out / "relatorio.json").write_text(json.dumps({"summary": review["chapter_summary"], "fonts": learned,
-                                                    "llm": STATS, "escalated": len(flagged), "items": report},
+                                                    "llm": {k: v for k, v in STATS.items() if k != "last"},
+                                                    "escalated": len(flagged), "items": report},
                                                    ensure_ascii=False, indent=1))
+    m = metrics.chapter_metrics(pages, list(res.values()), report, flagged,
+                                {k: v for k, v in STATS.items() if k != "last"}, mon.stop(), sfx_stats)
     n_tr = sum(1 for r in report if "id" in r)
     n_rev = sum(1 for r in report if r.get("review") or "qa" in r)
     print(f"[ok] {len(outputs)} páginas, {n_tr} textos traduzidos, {n_rev} marcados para revisão, escalados: {len(flagged)}")
-    return outputs, review
+    return outputs, review, m
 
 
 def main():
@@ -97,7 +118,9 @@ def main():
     a = ap.parse_args()
     bp = Path(a.bible) if a.bible else Path(a.work) / "biblia.json"
     bible = json.loads(bp.read_text()) if bp.exists() else {}
-    translate_chapter(Path(a.src), Path(a.work), Path(a.out), a.provider, bible, a.skip_extract)
+    _, _, m = translate_chapter(Path(a.src), Path(a.work), Path(a.out), a.provider, bible, a.skip_extract)
+    print(metrics.resumo_texto(m))
+    metrics.salvar(m, Path(a.out), Path(a.out) / "metricas.csv")
     bp.write_text(json.dumps(bible, ensure_ascii=False, indent=1))
 
 

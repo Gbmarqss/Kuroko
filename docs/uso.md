@@ -36,6 +36,8 @@ python -m kuroko.run PASTA_PAGINAS PASTA_WORK PASTA_SAIDA --provider openrouter 
 | `MANGA_TIMEOUT` | `900` | segundos de espera por resposta. Use 60–120 com modelos grátis |
 | `MANGA_TRIES` | `2` | tentativas por modelo antes de passar para o próximo |
 | `MANGA_RETRY_WAIT` | `8` | espera base entre tentativas (cresce a cada tentativa) |
+| `MANGA_SFX_MODO` | `adaptar` | como tratar SFX: `adaptar`, `som` ou `manter` ([SFX](sfx.md)) |
+| `MANGA_DEVICE` | `auto` | `cuda`, `cpu` ou `auto` ([métricas e GPU](metricas.md#gpu)) |
 | `MANGA_SFX_PASS` | `1` | `0` desliga a 2ª passada de SFX: mais rápido, mas pode deixar SFX pequeno sem traduzir |
 | `HF_TOKEN` | — | token do Hugging Face, para baixar os modelos sem limite |
 
@@ -46,10 +48,11 @@ biblioteca/<Obra>/
   <Obra> - Cap. 029 [PT-BR].cbz           capítulo pronto (ComicInfo.xml: obra, nº, idioma, resumo)
   <Obra> - Cap. 029 [PT-BR] - prova.pdf   original | tradução; vermelho = revisar, laranja = SFX não lido
   biblia.json                             personagens, glossário, resumos e fontes da obra
+  ../metricas.csv                         histórico de métricas (uma linha por capítulo)
   capitulos/cap029/
     input/      páginas originais (001.png...)
     work/       001.json (detecção + OCR por página), llm_bloco_*.json (respostas da IA), pendente_*.json
-    output/     páginas traduzidas + relatorio.json
+    output/     páginas traduzidas + relatorio.json + metricas.json
 ```
 
 ### relatorio.json
@@ -64,6 +67,7 @@ Tudo que custa caro fica salvo em `work/`:
 - `llm_bloco_<pág>-<pág>.json`: resposta da IA por bloco. Se o arquivo existe, a API não é chamada de novo.
 - `llm_extra_*.json`: textos novos (por exemplo, SFX achados depois) em um bloco que já tinha sido traduzido.
 
+O cache também vale **texto por texto**: se você mudar `MANGA_CHUNK_ITEMS`, os textos que já têm resposta em algum `llm_bloco_*.json` não são pedidos de novo.
 Para refazer a tradução de um bloco, apague o `llm_bloco_*.json` dele e rode de novo.
 
 ## Dicas

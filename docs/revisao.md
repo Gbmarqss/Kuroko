@@ -55,7 +55,7 @@ Quem responde pode ser você, outra IA (cole o `prompt` no ChatGPT/Claude e peç
 As mesmas regras valem para a IA e para quem revisa:
 
 - Gagueira se traduz junto: "B-BUT" vira "M-MAS", e "W-WAIT" vira "P-PERAÍ".
-- Onomatopeia se adapta ao padrão BR: "WHOOSH" vira "VUUSH", "BONK" vira "POF", "SLAM" vira "BAM".
+- Onomatopeia se adapta ao padrão BR, sem tradução ao pé da letra: "WHOOSH" vira "VUUSH", "BONK" vira "POF", "SLAM" vira "BAM" ([SFX](sfx.md)).
 - Concordância de gênero e número conforme a bíblia, por exemplo personagem feminina recebe "ELA" e "CANSADA".
 - Acentos sempre, e caixa alta se o original estiver em caixa alta.
 - Nomes próprios e honoríficos como estão na bíblia.

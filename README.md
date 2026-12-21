@@ -17,6 +17,7 @@ A ideia é essa: uma tradução que parece que sempre esteve ali.
 |---|---|---|
 | Acha balões, falas e textos soltos | detector [`ogkalu/comic-text-and-bubble-detector`](https://huggingface.co/ogkalu/comic-text-and-bubble-detector) (RT-DETR) | não (modelo local) |
 | Acha SFX pequeno, inclinado ou contornado | 2ª passada em blocos ampliados + OCR em 9 ângulos com votação | não |
+| Adapta SFX ao padrão BR (não ao pé da letra) | dicionário de ~140 onomatopeias + regra no prompt ([detalhes](docs/sfx.md)) | não |
 | Lê o texto | RapidOCR (PaddleOCR em ONNX) + dicionário para conferir as palavras e reler o que for suspeito | não |
 | Corrige o OCR e traduz | LLM só com **texto**, em blocos; recorte da imagem só para trechos duvidosos | **sim** (barato) |
 | Confere a tradução | regras: inglês que sobrou ("B-BUT"), caixa alta, tradução vazia | não |
@@ -24,6 +25,7 @@ A ideia é essa: uma tradução que parece que sempre esteve ali.
 | Apaga o original | cor lisa no balão; [LaMa](https://huggingface.co/ogkalu/lama-manga-onnx-dynamic) no texto sobre desenho (o SFX japonês fica) | não (modelo local) |
 | Diagrama | encaixa na área real do balão, empilha texto vertical ("AAH!"), usa a versão curta se não couber | não |
 | Entrega | CBZ com `ComicInfo.xml` + PDF de prova (original \| tradução, pendências circuladas) | não |
+| Métricas | resumo por capítulo: balões, textos, quanto a IA corrigiu, tokens, tempo, CPU/RAM/GPU ([detalhes](docs/metricas.md)) | não |
 
 A IA entra só onde precisa: corrigir o OCR e traduzir. Todo o resto roda no seu computador.
 
@@ -66,6 +68,7 @@ Saída em `biblioteca/Nome da Obra/`:
 Nome da Obra - Cap. 029 [PT-BR].cbz          ← abre no Mihon/Tachiyomi, Komga, Kavita, CDisplayEx...
 Nome da Obra - Cap. 029 [PT-BR] - prova.pdf  ← original | tradução, com o que revisar circulado
 biblia.json                                  ← nomes, gênero, glossário e fontes da obra
+../metricas.csv                              ← histórico: uma linha por capítulo (tokens, tempo, GPU...)
 capitulos/cap029/{input,work,output}/        ← páginas, leituras do OCR e páginas traduzidas
 ```
 
@@ -78,6 +81,8 @@ Mais opções, variáveis de ambiente e como revisar: [docs/uso.md](docs/uso.md)
 - [Instalação](docs/instalacao.md)
 - [Uso e configuração](docs/uso.md)
 - [Revisão humana (ou por IA) dos pendentes](docs/revisao.md)
+- [SFX: por que não traduzir ao pé da letra](docs/sfx.md)
+- [Métricas: tokens, GPU e quanto a IA corrigiu](docs/metricas.md)
 - [Como funciona por dentro](docs/arquitetura.md)
 - [Modelos de IA: custo, qualidade e comparativo dos gratuitos](docs/modelos.md)
 - [Fontes incluídas e licenças](fonts/FONTES.md)

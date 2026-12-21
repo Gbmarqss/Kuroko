@@ -9,6 +9,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 from .run import translate_chapter
 from .proof import proof_pdf
+from . import metrics
 
 
 def safe(s):
@@ -59,6 +60,7 @@ def main():
             raise SystemExit(f"{u}: precisa ser uma pasta cujo nome termina no nº do capítulo (ex.: cap29.1)")
         infos.append({"series": a.series, "chapter": m.group(1), "url": "", "local": Path(u)})
     infos.sort(key=lambda i: float(i["chapter"]))          # ordem da história, não da linha de comando
+    todos = []
     for info in infos:
         series, num = info["series"], info["chapter"]
         root = lib / safe(series); ch = root / "capitulos" / f"cap{chap_label(num)}"
@@ -72,13 +74,24 @@ def main():
             for k, f in enumerate(files, 1):
                 Image.open(f).convert("RGB").save(ch / "input" / f"{k:03d}.png")
         print(f"=== {series} — capítulo {num}")
-        pages, review = translate_chapter(ch / "input", ch / "work", ch / "output", a.provider, bible, a.skip_extract)
+        pages, review, m = translate_chapter(ch / "input", ch / "work", ch / "output", a.provider, bible, a.skip_extract)
         bp.write_text(json.dumps(bible, ensure_ascii=False, indent=1))
         cbz = package(series, num, pages, review["chapter_summary"], info["url"],
                       root / f"{safe(series)} - Cap. {chap_label(num)} [PT-BR].cbz")
         proof_pdf(ch / "input", ch / "work", ch / "output", ch / "output" / "relatorio.json",
                   root / f"{safe(series)} - Cap. {chap_label(num)} [PT-BR] - prova.pdf", f"{series} — Cap. {num}")
         print(f"=== pronto em {time.time() - t:.0f}s: {cbz}")
+        print(metrics.resumo_texto(m, f"{series} — Cap. {num}"))
+        metrics.salvar(m, ch / "output", lib / "metricas.csv", series, num)
+        todos.append(m)
+    if len(todos) > 1:
+        soma = lambda f: sum(f(m) for m in todos)
+        print(f"=== Lote: {len(todos)} capítulos · {soma(lambda m: m['paginas'])} páginas · "
+              f"{soma(lambda m: m['textos']['total'])} textos · {soma(lambda m: m['ia']['calls'])} pedidos à IA · "
+              f"tokens agora {soma(lambda m: m['ia']['in']):,}/{soma(lambda m: m['ia']['out']):,} · "
+              f"tokens totais {soma(lambda m: m['ia']['in_total']):,}/{soma(lambda m: m['ia']['out_total']):,} · "
+              f"{soma(lambda m: m['sistema']['segundos']):.0f}s")
+    print(f"Histórico de métricas: {lib / 'metricas.csv'}")
 
 
 if __name__ == "__main__":

@@ -16,7 +16,10 @@ def _lama():
     import onnxruntime as ort
     from huggingface_hub import hf_hub_download
     p = hf_hub_download("ogkalu/lama-manga-onnx-dynamic", "lama-manga-dynamic.onnx")
-    return ort.InferenceSession(p, providers=["CPUExecutionProvider"])
+    from .metrics import device
+    prov = ["CUDAExecutionProvider", "CPUExecutionProvider"] if device() == "cuda" and \
+        "CUDAExecutionProvider" in ort.get_available_providers() else ["CPUExecutionProvider"]
+    return ort.InferenceSession(p, providers=prov)
 
 
 def lama_inpaint(arr, mask, ctx=48):

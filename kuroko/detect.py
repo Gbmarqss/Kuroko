@@ -10,12 +10,13 @@ def _load():
     global _proc, _model
     if _model is None:
         _proc = AutoImageProcessor.from_pretrained(MODEL)
-        _model = AutoModelForObjectDetection.from_pretrained(MODEL).eval()
+        from .metrics import device
+        _model = AutoModelForObjectDetection.from_pretrained(MODEL).eval().to(device())
     return _proc, _model
 
 def detect(img: Image.Image, threshold=0.4):
     proc, model = _load()
-    inputs = proc(images=img, return_tensors="pt")
+    inputs = proc(images=img, return_tensors="pt").to(model.device)
     with torch.no_grad():
         out = model(**inputs)
     res = proc.post_process_object_detection(out, target_sizes=[img.size[::-1]], threshold=threshold)[0]

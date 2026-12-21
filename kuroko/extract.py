@@ -64,7 +64,7 @@ def process_page(path: Path, workdir: Path):
         bub = next((b["box"] for b in bubbles if inside(d["box"], b["box"])), None)
         items.append({"id": len(items) + 1, "kind": d["label"], "box": d["box"], "bubble": bub,
                       "det_score": d["score"], **{"ocr": r["text"], "ocr_conf": r["conf"], "flags": r["flags"], "segments": r["segments"]}, "refined": True})
-    data = {"page": path.stem, "size": img.size, "items": items}
+    data = {"page": path.stem, "size": img.size, "items": items, "n_bubbles": len(bubbles)}
     sfx_pass(data, img)
     (workdir / f"{path.stem}.json").write_text(json.dumps(data, ensure_ascii=False, indent=1))
     return data

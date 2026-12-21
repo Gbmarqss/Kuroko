@@ -18,6 +18,8 @@ páginas ─► detect ─► sfx (2ª passada) ─► ocr ─► llm (texto) �
 | `kuroko/proof.py` | PDF de prova original \| tradução com marcações |
 | `kuroko/run.py` | executa um capítulo de ponta a ponta |
 | `kuroko/batch.py` | lote de capítulos, biblioteca por obra, CBZ com `ComicInfo.xml` |
+| `kuroko/sfx_br.py` | política de SFX: dicionário som/descritivo PT-BR e modos ([SFX](sfx.md)) |
+| `kuroko/metrics.py` | tempo por etapa, tokens, CPU/RAM/GPU, contagens, resumo e histórico CSV ([métricas](metricas.md)) |
 
 ## 1. Detecção
 
