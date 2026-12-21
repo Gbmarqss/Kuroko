@@ -27,7 +27,7 @@ A ideia é essa: uma tradução que parece que sempre esteve ali.
 
 | Etapa | Como | Usa IA? |
 |---|---|---|
-| Acha balões, falas e textos soltos | detector [`ogkalu/comic-text-and-bubble-detector`](https://huggingface.co/ogkalu/comic-text-and-bubble-detector) (RT-DETR) | não (modelo local) |
+| Acha balões, falas e textos soltos | detector [`ogkalu/comic-text-and-bubble-detector`](https://huggingface.co/ogkalu/comic-text-and-bubble-detector) (RT-DETR, em ONNX: usa GPU NVIDIA, AMD, Intel ou Mac se houver, senão CPU) | não (modelo local) |
 | Acha SFX pequeno, inclinado ou contornado | 2ª passada em blocos ampliados + OCR em 9 ângulos com votação | não |
 | Adapta SFX ao padrão BR (não ao pé da letra) | dicionário de ~140 onomatopeias + regra no prompt ([detalhes](docs/sfx.md)) | não |
 | Lê o texto | inglês: RapidOCR (PaddleOCR em ONNX) + dicionário para conferir e reler o suspeito; japonês: [manga-ocr](https://github.com/kha-white/manga-ocr) (vertical, furigana); português, espanhol, francês etc.: RapidOCR 3 (PP-OCRv6, com acentos) | não |
@@ -51,8 +51,11 @@ git clone https://github.com/Gbmarqss/kuroko.git
 cd kuroko
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements.txt     # núcleo, sem torch
+pip install -r requirements-ja.txt  # só se for traduzir de japonês
 ```
+
+Tem placa de vídeo? NVIDIA, AMD, Intel ou Mac: veja qual pacote trocar em [GPU](docs/instalacao.md#gpu). Sem placa, roda em CPU.
 
 Na primeira execução são baixados ~400 MB de modelos do Hugging Face (detector, LaMa e OCR). Depois ficam em cache.
 

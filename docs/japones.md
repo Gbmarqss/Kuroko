@@ -39,7 +39,7 @@ Para o comportamento antigo (apagar com LaMa e redesenhar no lugar): `MANGA_TEXT
 
 ## Instalação
 
-O `manga-ocr` está no `requirements.txt`. Na primeira execução ele baixa o modelo (~450 MB) do Hugging Face.
+O `manga-ocr` está no `requirements-ja.txt` (`pip install -r requirements-ja.txt`), porque usa PyTorch. Na primeira execução ele baixa o modelo (~450 MB) do Hugging Face.
 
 ## Obra de teste com licença livre
 

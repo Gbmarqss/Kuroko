@@ -21,10 +21,11 @@ def medir(nome):
 
 
 def device():
-    """'cuda' se o torch enxergar GPU (e MANGA_DEVICE não mandar o contrário), senão 'cpu'."""
+    """Só para quem ainda usa torch (manga-ocr, MANGA_DETECTOR=torch): 'cuda' se o torch enxergar uma
+    NVIDIA e MANGA_DEVICE não mandar o contrário, senão 'cpu'. Os modelos ONNX usam device.py."""
     want = os.environ.get("MANGA_DEVICE", "auto")
-    if want != "auto":
-        return want
+    if want == "cpu" or want not in ("auto", "cuda"):
+        return "cpu"
     try:
         import torch
         return "cuda" if torch.cuda.is_available() else "cpu"
@@ -64,7 +65,9 @@ class Monitor:
     def stop(self):
         self._fim.set()
         c = os.times()
-        r = {"device": device(), "segundos": round(time.time() - self.t0, 1),
+        from . import device as dv
+        r = {"device": dv.principal(), "onde_roda": dv.resumo(), "avisos_dispositivo": list(dv.AVISOS),
+             "segundos": round(time.time() - self.t0, 1),
              "cpu_segundos": round((c.user - self.cpu0.user) + (c.system - self.cpu0.system), 1),
              "ram_pico_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 0)}
         try:
@@ -146,8 +149,9 @@ def chapter_metrics(pages, review_items, report, flagged, llm_stats, sistema, sf
 
 def resumo_texto(m, titulo=""):
     t, ia, r, s, o = m["textos"], m["ia"], m["resultado"], m["sistema"], m["ocr"]
-    gpu = (f'{s.get("gpu", "GPU")} · uso médio {s.get("gpu_uso_medio_pct", "?")}% (pico {s.get("gpu_uso_pico_pct", "?")}%) · '
-           f'VRAM pico {s.get("vram_pico_mb", s.get("torch_vram_pico_mb", "?"))} MB') if s["device"] == "cuda" else "não usada (CPU)"
+    gpu = (f'GPU {s.get("gpu", "")} · {s.get("onde_roda", "")} · uso médio {s.get("gpu_uso_medio_pct", "?")}% (pico {s.get("gpu_uso_pico_pct", "?")}%) · '
+           f'VRAM pico {s.get("vram_pico_mb", s.get("torch_vram_pico_mb", "?"))} MB') if s["device"] == "cuda" and s.get("gpu_uso_medio_pct") is not None \
+        else "roda em: " + s.get("onde_roda", "CPU")
     et = " · ".join(f"{k} {v}s" for k, v in m["tempo_etapas_s"].items())
     linhas = [
         f"┌─ Resumo {titulo}",
@@ -166,7 +170,8 @@ def resumo_texto(m, titulo=""):
         f"{m['sfx'].get('ia', 0)} adaptados pela IA",
         f"│ Resultado: {r['traduzidos']} traduzidos · {r['couberam']} couberam · {r['versao_curta']} com versão curta · "
         f"{r['para_revisar']} para revisar",
-        f"│ Máquina: {s['segundos']}s ({et}) · CPU {s['cpu_segundos']}s · RAM pico {s['ram_pico_mb']:.0f} MB · GPU {gpu}",
+        f"│ Máquina: {s['segundos']}s ({et}) · CPU {s['cpu_segundos']}s · RAM pico {s['ram_pico_mb']:.0f} MB · {gpu}",
+        *[f"│ ⚠ {a}" for a in s.get("avisos_dispositivo", [])],
         "└─",
     ]
     return "\n".join(linhas)

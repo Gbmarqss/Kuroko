@@ -8,7 +8,7 @@
   - `ogkalu/comic-text-and-bubble-detector`: detecção de balões e texto
   - `ogkalu/lama-manga-onnx-dynamic`: apagar o texto que está sobre o desenho
   - os modelos de OCR do RapidOCR, que já vêm no pacote pip
-- GPU é opcional. Tudo roda em CPU; um capítulo de ~25 páginas leva de 5 a 10 minutos na primeira vez e ~30 s nas execuções seguintes, que usam o cache.
+- GPU é opcional ([como usar](#gpu)). Tudo roda em CPU; um capítulo de ~25 páginas leva de 5 a 10 minutos na primeira vez e ~30 s nas execuções seguintes, que usam o cache.
 
 ## Passo a passo
 
@@ -21,19 +21,44 @@ pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-### Só CPU, instalação menor
+### Japonês (`--lang ja`)
 
-O `torch` padrão do pip pode vir com CUDA (~2 GB). Para a versão só de CPU, instale o torch antes do resto:
+O OCR de japonês (manga-ocr) usa PyTorch, que fica fora do núcleo. Instale o extra:
 
 ```bash
-pip install torch --index-url https://download.pytorch.org/whl/cpu
-pip install -r requirements.txt
+pip install torch --index-url https://download.pytorch.org/whl/cpu   # opcional: torch só CPU, bem menor
+pip install -r requirements-ja.txt
 ```
 
-### Com GPU (NVIDIA)
+### GPU
 
-Instale o `torch` com CUDA seguindo <https://pytorch.org/get-started/locally/> e depois o `requirements.txt`.
-O detector usa a GPU automaticamente se o torch enxergar uma.
+GPU é opcional, mas quem tiver uma pode usar. O detector de balões e a limpeza (LaMa) rodam em
+[ONNX Runtime](https://onnxruntime.ai), que aceita várias marcas de placa. Instale o núcleo e depois troque o
+`onnxruntime` pelo da sua placa:
+
+| Sua máquina | Comando depois do `pip install -r requirements.txt` | `MANGA_DEVICE` |
+|---|---|---|
+| NVIDIA (Windows ou Linux) | `pip uninstall -y onnxruntime && pip install onnxruntime-gpu` | `cuda` |
+| Windows com AMD, Intel ou placa integrada (Radeon Vega, Intel Iris...) | `pip uninstall -y onnxruntime && pip install onnxruntime-directml` | `dml` |
+| Mac com M1/M2/M3... | nada: o `onnxruntime` do Mac já traz CoreML | `coreml` |
+| AMD no Linux | `onnxruntime-rocm`, seguindo a [documentação do ROCm](https://onnxruntime.ai/docs/execution-providers/ROCm-ExecutionProvider.html) | `rocm` |
+| Sem placa | nada | `cpu` |
+
+Não deixe dois pacotes `onnxruntime*` instalados juntos: eles brigam e o último instalado vence. Por isso o `uninstall` antes.
+
+Com `MANGA_DEVICE=auto` (padrão), o Kuroko usa a melhor aceleração instalada. **Se a GPU falhar** (driver velho, falta
+de memória, placa desconectada), ele avisa e continua na CPU, sem perder o lote. O aviso aparece no terminal e no
+resumo do capítulo.
+
+Para ver o que a sua máquina tem e quanto cada opção leva por página:
+
+```bash
+python -m kuroko.device
+```
+
+O OCR continua em CPU (os modelos são pequenos). No japonês, o manga-ocr usa a GPU NVIDIA se o torch instalado
+for o com CUDA. A IA de tradução local (`--provider local`) usa a GPU por conta do Ollama/llama.cpp
+([LLM local](llm-local.md)).
 
 ## Chaves de API
 
@@ -73,4 +98,5 @@ Deve terminar com `[ok] 1 páginas, 6 textos traduzidos` e criar o CBZ em `docs/
 | `KeyError: 'OPENROUTER_API_KEY'` | a variável não foi exportada no terminal atual |
 | Download do Hugging Face lento ou com limite | crie um token grátis em huggingface.co e `export HF_TOKEN=...` |
 | `HTTP 429` / `503` no OpenRouter | modelo grátis sem vaga. O bloco vira `pendente_*.json`; tente outro modelo ou mais tarde ([revisão](revisao.md)) |
+| `[dispositivo] ... falhou ... usando CPU` | a GPU não ativou ou caiu; o capítulo continua na CPU. Rode `python -m kuroko.device` e confira o pacote `onnxruntime*` e o driver |
 | `libGL.so.1` não encontrada (Linux) | use `opencv-python-headless`, como no `requirements.txt`, e desinstale `opencv-python` |

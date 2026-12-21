@@ -14,13 +14,9 @@ MIN_SIZE = 10
 # ---------------------------------------------------------------- limpeza
 @lru_cache(None)
 def _lama():
-    import onnxruntime as ort
     from huggingface_hub import hf_hub_download
-    p = hf_hub_download("ogkalu/lama-manga-onnx-dynamic", "lama-manga-dynamic.onnx")
-    from .metrics import device
-    prov = ["CUDAExecutionProvider", "CPUExecutionProvider"] if device() == "cuda" and \
-        "CUDAExecutionProvider" in ort.get_available_providers() else ["CPUExecutionProvider"]
-    return ort.InferenceSession(p, providers=prov)
+    from .device import Sessao
+    return Sessao(hf_hub_download("ogkalu/lama-manga-onnx-dynamic", "lama-manga-dynamic.onnx"), "limpeza")
 
 
 def lama_inpaint(arr, mask, ctx=48):

@@ -7,7 +7,8 @@ páginas ─► detect ─► sfx (2ª passada) ─► ocr ─► llm (texto) �
 
 | Módulo | Responsabilidade |
 |---|---|
-| `kuroko/detect.py` | detector RT-DETR: `bubble` (balão), `text_bubble` (texto em balão), `text_free` (texto solto/SFX) |
+| `kuroko/detect.py` | detector RT-DETR em ONNX: `bubble` (balão), `text_bubble` (texto em balão), `text_free` (texto solto/SFX) |
+| `kuroko/device.py` | escolhe onde cada modelo ONNX roda (CUDA, DirectML, CoreML, ROCm ou CPU) e cai para a CPU se a GPU falhar |
 | `kuroko/extract.py` | junta detecção e OCR por página, coloca em ordem de leitura e grava `work/NNN.json` |
 | `kuroko/sfx.py` | 2ª passada: detector em blocos ampliados 2x, linhas do OCR, leitura em 9 ângulos (normal e invertida) com votação |
 | `kuroko/ocr.py` | RapidOCR, notas de qualidade, separação de palavras grudadas, releitura do que for suspeito |

@@ -1,0 +1,4 @@
+# Extra para japonês (--lang ja): o manga-ocr usa PyTorch (~130 MB só CPU; com CUDA, bem mais).
+# Só CPU, menor:  pip install torch --index-url https://download.pytorch.org/whl/cpu
+-r requirements.txt
+manga-ocr>=0.1.14

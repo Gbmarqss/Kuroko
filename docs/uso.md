@@ -58,7 +58,8 @@ python -m kuroko.run PASTA_PAGINAS PASTA_WORK PASTA_SAIDA --provider anthropic [
 | `MANGA_TRIES` | `2` | tentativas por modelo antes de passar para o próximo |
 | `MANGA_RETRY_WAIT` | `8` | espera base entre tentativas (cresce a cada tentativa) |
 | `MANGA_SFX_MODO` | `adaptar` | como tratar SFX: `adaptar`, `som` ou `manter` ([SFX](sfx.md)) |
-| `MANGA_DEVICE` | `auto` | `cuda`, `cpu` ou `auto` ([métricas e GPU](metricas.md#gpu)) |
+| `MANGA_DEVICE` | `auto` | `auto`, `cuda` (NVIDIA), `dml` (DirectML: AMD/Intel/integrada no Windows), `coreml` (Mac), `rocm` ou `cpu`. Se a GPU falhar, cai para a CPU com aviso ([GPU](instalacao.md#gpu)) |
+| `MANGA_DETECTOR` | `onnx` | `torch` usa o detector antigo em PyTorch (precisa de torch e transformers) |
 | `MANGA_SRC_LANG` | `en` | idioma de origem (o mesmo que `--lang`) |
 | `MANGA_DST_LANG` | `pt-br` | idioma de destino (o mesmo que `--to`) |
 | `MANGA_LEITURA` | automático | `rtl` ou `ltr` (o mesmo que `--leitura`) |
