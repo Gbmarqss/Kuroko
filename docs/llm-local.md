@@ -24,6 +24,18 @@ O que mais pesa é a **VRAM da placa de vídeo**. Valores aproximados com quanti
 
 Sem GPU funciona, mas um bloco de ~40 falas leva minutos em vez de segundos.
 
+### Notebook sem placa de vídeo (ex.: Ryzen 7 5700U, 16 GB RAM)
+
+A placa integrada (Vega 8) usa a própria RAM e não acelera muito. A velocidade fica limitada pela memória (DDR4):
+
+| Modelo Q4 | RAM usada | Velocidade aprox. | Capítulo de ~350 falas |
+|---|---|---|---|
+| Qwen3 4B | ~3 GB | 12–15 tokens/s | ~15–20 min |
+| Qwen3 8B | ~5–6 GB | 6–9 tokens/s | ~30–40 min |
+| Qwen3 14B | ~9–10 GB | 3–4 tokens/s | 1h+ (e aperta os 16 GB com o Windows aberto) |
+
+Nessa máquina, o Claude Haiku 5.5 (`MANGA_LLM_MODEL=claude-haiku-5-5`) sai por cerca de US$ 0,01 por capítulo em inglês e responde em segundos. O modelo local só compensa para uso offline ou para testar.
+
 **Recomendação:** modo híbrido. O modelo local faz o grosso (OCR + tradução) e o Claude só entra no escalonamento dos trechos duvidosos, com imagem. O custo cai para quase zero e a qualidade dos casos difíceis se mantém.
 
 ## Como usar (Ollama)
