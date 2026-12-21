@@ -3,6 +3,7 @@ circulados em vermelho (o revisor vai direto ao que importa)."""
 import json
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
+from .lang import dst_label
 
 
 def proof_pdf(input_dir: Path, work_dir: Path, output_dir: Path, report_path: Path, dest: Path, title=""):
@@ -34,7 +35,7 @@ def proof_pdf(input_dir: Path, work_dir: Path, output_dir: Path, report_path: Pa
         W = a.width + b.width + 30; H = max(a.height, b.height) + 60
         s = Image.new("RGB", (W, H), "white"); s.paste(a, (0, 60)); s.paste(b, (a.width + 30, 60))
         hd = ImageDraw.Draw(s)
-        hd.text((10, 15), f"{title}  ·  página {page}  ·  original | PT-BR  ·  "
+        hd.text((10, 15), f"{title}  ·  página {page}  ·  original | {dst_label()}  ·  "
                 f"{len(flagged.get(page, []))} p/ revisar, {len(pj.get('sfx_suspeitos', []))} SFX não lidos", fill="black", font=font)
         for k, q in enumerate(qa.get(page, [])[:3]):
             hd.text((W // 2, 10 + k * 16), f"QA: {q}"[:90], fill=(230, 30, 30), font=ImageFont.load_default(size=14))

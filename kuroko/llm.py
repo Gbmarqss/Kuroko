@@ -8,6 +8,12 @@ Provedores (MANGA_LLM_PROVIDER ou --provider):
      com OpenAI. MANGA_LOCAL_URL (padrão http://localhost:11434/v1), MANGA_LOCAL_MODEL (padrão
      qwen3:14b). Sem chave e sem custo; o escalonamento com imagem vai para o Claude se
      MANGA_ESC_PROVIDER=anthropic (padrão: o próprio modelo local).
+  - "claude-code": Claude Code oficial já logado (assinatura Pro/Max; experimental, conta como uso extra).
+  - "codex": Codex CLI oficial logado com a conta do ChatGPT.
+  - "gemini": chave grátis do Google AI Studio (GEMINI_API_KEY).
+  - "antigravity": Antigravity CLI oficial (`agy`) logado com a conta Google.
+  (detalhes em provedores.py)
+  - "manual": não chama IA; todos os blocos ficam pendentes para o Claude Code responder via MCP (mcp.py).
   - "file": lê respostas gravadas em work/ (teste sem gastar API).
 """
 import base64, io, json, os, re, time
@@ -15,7 +21,7 @@ from pathlib import Path
 from PIL import Image
 from .ocr import unknown_words, fix_glued, ocr_alt
 from .sfx_br import PROMPT_REGRA
-from .lang import is_ja, ja_chars, caixa_alta
+from .lang import is_ja, ja_chars, caixa_alta, src, dst, base, classic, NOMES, LAT
 
 # Sonnet traduz o capítulo (texto curto em JSON); o Opus entra só no escalonamento com imagem
 ANTHROPIC_MODEL = os.environ.get("MANGA_LLM_MODEL", "claude-sonnet-5-5")
@@ -84,8 +90,45 @@ page e id. Responda apenas com o JSON pedido.
 """
 
 
+def system_generic():
+    """Qualquer outro par de idiomas (ex.: PT-BR -> EN para autor brasileiro publicar lá fora)."""
+    o, d = NOMES.get(src(), src()), NOMES.get(dst(), dst())
+    sfx = {"en": "a forma usada em quadrinhos/mangá em inglês (BAM, WHOOSH, THUD; batida de coração BA-DUMP)",
+           "pt-br": "a forma usada em mangá no Brasil (BAM, VUUSH, TUM; coração TUM TUM)",
+           "es": "a forma usada em quadrinhos em espanhol (¡PUM!, ¡ZAS!, BUM)"}.get(dst(), "a forma usual de quadrinhos no idioma de destino")
+    ja = ("O OCR (manga-ocr) pode juntar furigana ao texto, trocar kanji parecido e ler arte como texto.\n"
+          "Honoríficos (-san, -kun, -chan, -sensei) ficam como nas edições oficiais do idioma de destino.\n") if is_ja() else ""
+    return f"""Você é tradutor e revisor profissional de quadrinhos/mangá, {o} -> {d}.
+Recebe o texto de um capítulo extraído por OCR algorítmico (pode ter erros: letra trocada, acento
+perdido, palavras grudadas, ordem de linhas errada). {ja}Para cada item:
+1. ocr_fixed: o texto original corrigido pelo contexto (acentos, letras trocadas).
+2. action: "translate" para fala, pensamento, narração, placas e onomatopeias; "keep" para logo,
+   título da obra, créditos, assinatura do autor, números soltos e lixo de OCR.
+3. translation: {d} natural, no registro do personagem (gíria, formalidade, sotaque), como uma
+   edição oficial publicada no idioma de destino. Nada de tradução literal. Balões vizinhos podem
+   ser a mesma frase continuada: mantenha a continuidade. Expressões e gírias locais viram o
+   equivalente cultural (não explique, adapte). Nomes de pessoas não se traduzem.
+4. short: versão curta (~70%) para balão estreito.
+5. is_sfx: true se é onomatopeia/efeito sonoro. Use {sfx}; nunca uma frase.
+6. confidence 0-1; needs_image=true SÓ se a tradução depende de ver a cena (quem fala, gênero,
+   objeto referido) ou se o OCR está ilegível.
+7. glossary: nomes próprios, lugares e termos recorrentes novos, com a forma adotada em {d}
+   (campo "pt" = forma no idioma de destino).
+Regras:
+- NENHUMA palavra em {o} na tradução (gagueira também se adapta: "M-MAS" -> "B-BUT").
+- Mantenha a caixa do original: OCR em maiúsculas -> tradução inteira em maiúsculas.
+- Ortografia, concordância e pontuação corretas do idioma de destino.
+Siga a bíblia e o glossário da obra quando houver. Devolva TODOS os itens recebidos, com os mesmos
+page e id. Responda apenas com o JSON pedido.
+"""
+
+
 def system_prompt():
-    return SYSTEM_JA if is_ja() else SYSTEM
+    if classic():
+        return SYSTEM
+    if is_ja() and dst() == "pt-br":
+        return SYSTEM_JA
+    return system_generic()
 
 ITEM_SCHEMA = {
     "type": "object",
@@ -235,9 +278,12 @@ def _to_openai(content, vision=True):
     return out
 
 
-def _call_openrouter(content, models=None, max_tokens=32000, tries=None, local=False):
+def _call_openrouter(content, models=None, max_tokens=32000, tries=None, local=False, endpoint=None):
+    """API compatível com OpenAI: OpenRouter, LLM local ou endpoint=(url, headers, visão) (ex.: Gemini)."""
     import httpx
-    if local:
+    if endpoint:
+        url, headers, vis = endpoint
+    elif local:
         url = os.environ.get("MANGA_LOCAL_URL", "http://localhost:11434/v1").rstrip("/") + "/chat/completions"
         models = models or [os.environ.get("MANGA_LOCAL_MODEL", "qwen3:14b")]
         headers = {}
@@ -290,7 +336,18 @@ def call_llm(content, provider, escalate=False):
         return _call_openrouter(content, max_tokens=int(os.environ.get("MANGA_LOCAL_MAX_TOKENS", "8192")), local=True)
     if provider == "openrouter":
         return _call_openrouter(content)
-    raise ValueError(provider)
+    if provider == "manual":       # quem responde é uma pessoa ou o Claude Code pelo MCP (kuroko.mcp)
+        raise RuntimeError("aguardando resposta (Claude Code via MCP ou revisão manual)")
+    from . import provedores as pv
+    if provider == "claude-code":
+        return pv.call_claude_code(content, system_prompt(), SCHEMA, escalate)
+    if provider == "codex":
+        return pv.call_codex(content, system_prompt(), SCHEMA, escalate)
+    if provider == "antigravity":
+        return pv.call_antigravity(content, system_prompt(), SCHEMA, escalate)
+    if provider == "gemini":
+        return pv.call_gemini(content, escalate)
+    raise ValueError(f"provedor desconhecido: {provider}")
 
 
 # ------------------------------------------------------------------ checagem sem IA
@@ -305,6 +362,8 @@ def lint(r):
     if r.get("action") != "translate":
         return []
     issues = []
+    if not classic() and not (is_ja() and dst() == "pt-br"):
+        return _lint_generic(r)
     if is_ja():
         if caixa_alta():
             for k in ("translation", "short"):
@@ -325,6 +384,33 @@ def lint(r):
     if en:
         issues.append("inglês na tradução: " + ", ".join(sorted(set(en))))
     if not (r.get("translation") or "").strip():
+        issues.append("tradução vazia")
+    return issues
+
+
+def _lint_generic(r):
+    """Qualquer par: caixa alta como no original e palavras do idioma de origem que sobraram."""
+    issues = []
+    o = r.get("ocr_fixed", "")
+    letters = re.sub(rf"[^{LAT}]", "", o)
+    if (is_ja() and caixa_alta()) or (letters and sum(c.isupper() for c in letters) / len(letters) > 0.8):
+        for k in ("translation", "short"):
+            if r.get(k):
+                r[k] = r[k].upper()
+    t = r.get("translation") or ""
+    if is_ja() and ja_chars(t):
+        issues.append("japonês na tradução")
+    elif not is_ja():
+        try:
+            from wordfreq import zipf_frequency as z
+            so, de = base(src()), base(dst())
+            sobra = sorted({w for w in re.findall(rf"[{LAT}]{{3,}}", t)
+                            if z(w.lower(), so) >= 4.5 and z(w.lower(), de) < 2.0})
+            if sobra:
+                issues.append(f"{NOMES.get(src(), src())} na tradução: " + ", ".join(sobra))
+        except ImportError:
+            pass
+    if not t.strip():
         issues.append("tradução vazia")
     return issues
 

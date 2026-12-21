@@ -1,21 +1,25 @@
-# Kuroko 黒子
+<p align="center"><img src="docs/img/marca/banner.png" alt="Kuroko 黒子: tradução de mangá com IA, feita para ser revisada"></p>
+
+<h1><img src="docs/img/marca/icone.png" width="40" align="top" alt=""> Kuroko 黒子</h1>
+
+[![testes](https://github.com/Gbmarqss/Kuroko/actions/workflows/testes.yml/badge.svg)](https://github.com/Gbmarqss/Kuroko/actions/workflows/testes.yml)
 
 **Tradutor automático de mangá EN/JA → PT-BR que limpa os balões e diagrama o texto traduzido na página, sem estragar a arte.**
 
 No teatro japonês, os *kuroko* são os ajudantes vestidos de preto que mexem no palco sem o público notar.
 A ideia é essa: uma tradução que parece que sempre esteve ali.
 
-![Original, detecção e tradução lado a lado](docs/img/demo.png)
+![Original, detecção e tradução lado a lado](docs/img/exemplos/demo.png)
 
 <sub>Página de demonstração desenhada do zero por script (`docs/demo/`).</sub>
 
 ### Exemplos reais: japonês → PT-BR
 
-![Diálogo: original em japonês e tradução](docs/img/exemplo-ja-dialogo.jpg)
+![Diálogo: original em japonês e tradução](docs/img/exemplos/exemplo-ja-dialogo.jpg)
 
-![Cena com SFX: o desenho do SFX fica, a tradução vai pequena ao lado](docs/img/exemplo-ja-cena.jpg)
+![Cena com SFX: o desenho do SFX fica, a tradução vai pequena ao lado](docs/img/exemplos/exemplo-ja-cena.jpg)
 
-![Texto sobre a arte: o desenho não é apagado, a tradução vai numa legenda discreta](docs/img/exemplo-ja-texto-sobre-arte.jpg)
+![Texto sobre a arte: o desenho não é apagado, a tradução vai numa legenda discreta](docs/img/exemplos/exemplo-ja-texto-sobre-arte.jpg)
 
 <sub>*Black Jack ni Yoroshiku* (ブラックジャックによろしく) © Shuho Sato (佐藤秀峰). O autor liberou a obra para uso secundário livre, inclusive comercial: [densho810.com/free](https://densho810.com/free/). Tradução feita pelo Kuroko (caps. 1 e 2, revisão por IA).</sub>
 
@@ -25,10 +29,10 @@ A ideia é essa: uma tradução que parece que sempre esteve ali.
 
 | Etapa | Como | Usa IA? |
 |---|---|---|
-| Acha balões, falas e textos soltos | detector [`ogkalu/comic-text-and-bubble-detector`](https://huggingface.co/ogkalu/comic-text-and-bubble-detector) (RT-DETR) | não (modelo local) |
+| Acha balões, falas e textos soltos | detector [`ogkalu/comic-text-and-bubble-detector`](https://huggingface.co/ogkalu/comic-text-and-bubble-detector) (RT-DETR, em ONNX: usa GPU NVIDIA, AMD, Intel ou Mac se houver, senão CPU) | não (modelo local) |
 | Acha SFX pequeno, inclinado ou contornado | 2ª passada em blocos ampliados + OCR em 9 ângulos com votação | não |
 | Adapta SFX ao padrão BR (não ao pé da letra) | dicionário de ~140 onomatopeias + regra no prompt ([detalhes](docs/sfx.md)) | não |
-| Lê o texto | inglês: RapidOCR (PaddleOCR em ONNX) + dicionário para conferir e reler o suspeito; japonês: [manga-ocr](https://github.com/kha-white/manga-ocr) (vertical, furigana) | não |
+| Lê o texto | inglês: RapidOCR (PaddleOCR em ONNX) + dicionário para conferir e reler o suspeito; japonês: [manga-ocr](https://github.com/kha-white/manga-ocr) (vertical, furigana); português, espanhol, francês etc.: RapidOCR 3 (PP-OCRv6, com acentos) | não |
 | Corrige o OCR e traduz | LLM só com **texto**, em blocos; recorte da imagem só para trechos duvidosos | **sim** (barato) |
 | Confere a tradução | regras: inglês que sobrou ("B-BUT"), caixa alta, tradução vazia | não |
 | Escolhe a fonte | compara o traço das letras com 41 fontes livres; no máximo 3 fontes por capítulo, iguais em toda a obra | não |
@@ -49,14 +53,45 @@ git clone https://github.com/Gbmarqss/kuroko.git
 cd kuroko
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements.txt     # núcleo, sem torch
+pip install -r requirements-ja.txt  # só se for traduzir de japonês
+pip install -e .                    # opcional: cria o comando `kuroko` (kuroko serve, kuroko batch...)
 ```
+
+Tem placa de vídeo? NVIDIA, AMD, Intel ou Mac: veja qual pacote trocar em [GPU](docs/instalacao.md#gpu). Sem placa, roda em CPU.
 
 Na primeira execução são baixados ~400 MB de modelos do Hugging Face (detector, LaMa e OCR). Depois ficam em cache.
 
 Detalhes, GPU e problemas comuns: [docs/instalacao.md](docs/instalacao.md).
 
-## Uso
+## Interface
+
+```bash
+python -m kuroko serve      # abre o editor no navegador: http://localhost:8765
+```
+
+Crie a obra, arraste as páginas (imagens, `.cbz` ou `.zip`), escolha a IA e acompanhe a fila. O editor tem
+um modo para cada função da equipe (**Tradução**, **Revisão**, **Letreiramento**, **QC**), tema claro e
+escuro, e atalhos de teclado. Edite um texto, clique em **Redesenhar** e a página é refeita na hora, sem
+gastar IA de novo. Detalhes: [docs/interface.md](docs/interface.md).
+
+![Editor do Kuroko no modo Tradução, tema escuro](docs/img/interface/editor-escuro.png)
+
+| | |
+|---|---|
+| ![Início: obras e escolha da IA](docs/img/interface/inicio.png) | ![Obra: capítulos, glossário e fila](docs/img/interface/obra.png) |
+| **Início**: obras e quem traduz (contas de assinatura, chave ou LLM local) | **Obra**: capítulos, glossário e fila de tradução |
+| ![Modo Revisão no tema claro](docs/img/interface/revisao.png) | ![Modo QC com original e tradução lado a lado](docs/img/interface/qc-lado-a-lado.png) |
+| **Revisão**: original, tradução da IA, comentários e histórico | **QC**: lado a lado, apontamentos na página e aprovação |
+| ![Editor no tema claro](docs/img/interface/editor-claro.png) | ![Exportar: checklist e arquivos](docs/img/interface/exportar.png) |
+| **Tema claro** | **Exportar**: o que falta conferir, CBZ, PDF de prova e PNGs |
+
+<sub>Capturas feitas com a página de demonstração (`docs/demo/`) por [`scripts/capturas_interface.js`](scripts/capturas_interface.js).</sub>
+
+**Sem chave de API?** Dá para usar a conta do **ChatGPT** (Codex CLI), a assinatura do **Claude** (Claude Code), a conta **Google** (Antigravity CLI),
+login do **OpenRouter** pelo navegador ou a chave grátis do **Gemini**: [docs/ia-sem-chave.md](docs/ia-sem-chave.md).
+
+## Uso pela linha de comando
 
 1. Coloque as páginas de cada capítulo numa pasta cujo nome **termina no número do capítulo**:
    ```
@@ -68,10 +103,12 @@ Detalhes, GPU e problemas comuns: [docs/instalacao.md](docs/instalacao.md).
    ant auth login                     # ou: export ANTHROPIC_API_KEY="sua-chave"
    ```
    Prefere rodar no seu PC, sem custo por token? Use `--provider local` com Ollama/llama.cpp ([LLM local](docs/llm-local.md)).
+   Sem chave: `--provider codex` (conta do ChatGPT), `antigravity` (conta Google), `manual` + Claude Code via MCP, `gemini` ou `openrouter` ([IA sem chave](docs/ia-sem-chave.md)).
 3. Rode:
    ```bash
    python -m kuroko.batch paginas/cap29 paginas/cap29.1 --series "Nome da Obra"            # inglês
    python -m kuroko.batch raw/cap01 --series "Nome da Obra" --lang ja                      # japonês
+   python -m kuroko.batch hq/cap01 --series "Minha HQ" --lang pt --to en --leitura ltr     # PT-BR → inglês
    ```
 
 Saída em `biblioteca/Nome da Obra/`:
@@ -91,6 +128,8 @@ Mais opções, variáveis de ambiente e como revisar: [docs/uso.md](docs/uso.md)
 ## Documentação
 
 - [Instalação](docs/instalacao.md)
+- [Interface: editor, modos e atalhos](docs/interface.md)
+- [IA sem chave: ChatGPT, Claude Code, OpenRouter, Gemini](docs/ia-sem-chave.md)
 - [Uso e configuração](docs/uso.md)
 - [Revisão humana (ou por IA) dos pendentes](docs/revisao.md)
 - [SFX: por que não traduzir ao pé da letra](docs/sfx.md)
@@ -101,9 +140,26 @@ Mais opções, variáveis de ambiente e como revisar: [docs/uso.md](docs/uso.md)
 - [LLM local no seu computador (Ollama, llama.cpp)](docs/llm-local.md)
 - [Fontes incluídas e licenças](fonts/FONTES.md)
 
+## Desenvolvimento
+
+```
+kuroko/            código (pipeline, interface web em kuroko/web/, servidor MCP, provedores de IA)
+tests/             testes (pytest); tests/stubs/ imita os programas oficiais, sem chamar IA nenhuma
+scripts/           benchmark de modelos e capturas da interface
+docs/              documentação, imagens (docs/img/{exemplos,interface,marca}) e a página de demonstração
+fonts/             fontes livres usadas na diagramação
+```
+
+```bash
+pip install pytest && python -m pytest -q
+```
+
+Os testes rodam no GitHub Actions (Linux e Windows) a cada push.
+
 ## Limitações conhecidas
 
-- Traduz de **inglês** e de **japonês** (`--lang ja`, [detalhes](docs/japones.md)). O japonês ainda é recente: SFX desenhado sai como legenda ao lado, não redesenhado.
+- O caminho mais testado é **inglês → PT-BR**. **Japonês** (`--lang ja`, [detalhes](docs/japones.md)) ainda é recente: SFX desenhado sai como legenda ao lado, não redesenhado.
+- Outros pares (ex.: **PT-BR → inglês** para quem publica HQ brasileira lá fora; também ES, FR, IT, DE) funcionam, mas só foram testados em página de demonstração ([como usar](docs/uso.md#traduzir-para-outros-idiomas-ex-pt-br--en)).
 - SFX desenhado à mão, com retícula dentro das letras, às vezes não é lido. Ele sai em laranja no PDF de prova ("SFX? não lido").
 - O OCR de japonês (manga-ocr) às vezes "lê" texto em desenhos (prédios, retícula). A IA marca isso como `keep`, mas vale conferir no PDF de prova.
 - Os modelos grátis do OpenRouter foram testados e não deram conta (lentos, caem com 429/503, erram nomes). O provedor continua disponível (`--provider openrouter`), mas não é recomendado.

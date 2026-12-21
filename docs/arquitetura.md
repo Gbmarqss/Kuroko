@@ -7,7 +7,8 @@ páginas ─► detect ─► sfx (2ª passada) ─► ocr ─► llm (texto) �
 
 | Módulo | Responsabilidade |
 |---|---|
-| `kuroko/detect.py` | detector RT-DETR: `bubble` (balão), `text_bubble` (texto em balão), `text_free` (texto solto/SFX) |
+| `kuroko/detect.py` | detector RT-DETR em ONNX: `bubble` (balão), `text_bubble` (texto em balão), `text_free` (texto solto/SFX) |
+| `kuroko/device.py` | escolhe onde cada modelo ONNX roda (CUDA, DirectML, CoreML, ROCm ou CPU) e cai para a CPU se a GPU falhar |
 | `kuroko/extract.py` | junta detecção e OCR por página, coloca em ordem de leitura e grava `work/NNN.json` |
 | `kuroko/sfx.py` | 2ª passada: detector em blocos ampliados 2x, linhas do OCR, leitura em 9 ângulos (normal e invertida) com votação |
 | `kuroko/ocr.py` | RapidOCR, notas de qualidade, separação de palavras grudadas, releitura do que for suspeito |
@@ -18,6 +19,12 @@ páginas ─► detect ─► sfx (2ª passada) ─► ocr ─► llm (texto) �
 | `kuroko/proof.py` | PDF de prova original \| tradução com marcações |
 | `kuroko/run.py` | executa um capítulo de ponta a ponta |
 | `kuroko/batch.py` | lote de capítulos, biblioteca por obra, CBZ com `ComicInfo.xml` |
+| `kuroko/provedores.py` | provedores sem chave do Kuroko: Claude Code e Codex CLI oficiais (subprocesso sem ferramentas), Gemini ([IA sem chave](ia-sem-chave.md)) |
+| `kuroko/revisao.py` | edições humanas (`work/revisao.json`): texto, fonte, estado, comentários, QC, histórico; aplicadas por cima da IA |
+| `kuroko/config.py` | pasta da biblioteca e chaves no cofre do sistema (ou arquivo 0600) |
+| `kuroko/login.py` | login do OpenRouter pelo navegador (OAuth PKCE) |
+| `kuroko/mcp.py` | servidor MCP: o Claude Code do usuário lista, responde e redesenha os blocos pendentes |
+| `kuroko/app.py`, `kuroko/web/` | interface: API local (FastAPI, só 127.0.0.1), fila de tarefas e editor no navegador ([interface](interface.md)) |
 | `kuroko/sfx_br.py` | política de SFX: dicionário som/descritivo PT-BR e modos ([SFX](sfx.md)) |
 | `kuroko/metrics.py` | tempo por etapa, tokens, CPU/RAM/GPU, contagens, resumo e histórico CSV ([métricas](metricas.md)) |
 

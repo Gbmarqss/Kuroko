@@ -1,17 +1,25 @@
-# Núcleo (CPU). Para GPU, instale o torch da sua plataforma antes: https://pytorch.org
-torch>=2.4
-transformers>=4.45
+# Núcleo: roda em CPU e não precisa de torch (o detector e a limpeza são ONNX).
+# GPU: depois de instalar, troque o onnxruntime pelo da sua placa (veja docs/instalacao.md#gpu):
+#   NVIDIA ............................ onnxruntime-gpu
+#   Windows: AMD, Intel ou integrada .. onnxruntime-directml
+#   Mac (M1/M2...) .................... já usa CoreML com o onnxruntime normal
 huggingface_hub>=0.25
-rapidocr-onnxruntime>=1.2
 onnxruntime>=1.18
+rapidocr-onnxruntime>=1.2
+# OCR com acentos (pt, es, fr, it, de): PP-OCRv6
+rapidocr>=3.0
 opencv-python-headless>=4.9
 pillow>=10.4
 numpy>=1.26
 wordfreq>=3.1
 fonttools>=4.50
 httpx>=0.27
-# OCR de japonês (--lang ja)
-manga-ocr>=0.1.14
+# Interface (python -m kuroko serve)
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart>=0.0.9
+# Cofre do sistema para guardar as chaves (Windows Credential Manager, Keychain, Secret Service)
+keyring>=25
 
 # Opcional: só para --provider anthropic
 anthropic>=0.40

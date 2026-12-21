@@ -55,10 +55,12 @@ Colunas do CSV: `data, obra, capitulo, paginas, baloes, textos, sfx_2a_passada, 
 
 ## GPU
 
-- O detector (PyTorch) e o LaMa (ONNX Runtime) usam a GPU quando ela existe. O OCR roda em CPU.
-- `MANGA_DEVICE=auto` (padrão), `cuda` ou `cpu` (força a CPU, útil para comparar).
+- O detector e o LaMa (ambos ONNX Runtime) usam a GPU quando ela existe: NVIDIA (CUDA), qualquer placa DirectX 12 no Windows (DirectML), Mac (CoreML) ou AMD no Linux (ROCm). O OCR roda em CPU.
+- `MANGA_DEVICE=auto` (padrão), `cuda`, `dml`, `coreml`, `rocm` ou `cpu` (força a CPU, útil para comparar).
+- A linha "Máquina" do resumo diz onde cada etapa rodou de fato (`roda em: deteccao GPU (DirectML) · limpeza CPU...`) e mostra com ⚠ se alguma GPU falhou e caiu para a CPU. O uso e a VRAM medidos só aparecem em NVIDIA (via `nvidia-smi`).
+- Diagnóstico rápido: `python -m kuroko.device`.
 - Uso e VRAM vêm do `nvidia-smi`, lido a cada 0,5 s em segundo plano. Sem `nvidia-smi`, aparece só o pico de VRAM do PyTorch.
-- Para o LaMa usar a GPU, instale `onnxruntime-gpu` no lugar de `onnxruntime`.
+- Qual pacote instalar para cada placa: [instalação → GPU](instalacao.md#gpu).
 
 ## Como estimar custo
 

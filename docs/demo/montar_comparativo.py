@@ -1,6 +1,6 @@
 """Monta a imagem do README: original | o que o Kuroko detectou | tradução.
 
-    python docs/demo/montar_comparativo.py <input/001.png> <work/001.json> <output/001.png> docs/img/demo.png
+    python docs/demo/montar_comparativo.py <input/001.png> <work/001.json> <output/001.png> docs/img/exemplos/demo.png
 """
 import json, sys
 from pathlib import Path

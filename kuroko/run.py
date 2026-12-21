@@ -7,9 +7,10 @@ from .llm import review_translate, escalate_with_crops, lint, STATS, reset_stats
 from . import metrics, sfx_br
 from .fontmatch import resolve_fonts
 from .render import clean, typeset, typeset_note, typeset_caption, over_art, is_caps
-from .lang import is_ja
+from .lang import is_ja, classic, SRC_LANGS, DST_LANGS
 import os
 from .qa import check_page
+from . import revisao
 
 
 def _katakana_only(t):
@@ -33,9 +34,10 @@ def split_sfx(it, translation):
     return [(dict(it, box=s["box"], segments=[s]), w) for s, w in zip(segs, words)]
 
 
-def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: dict, skip_extract=False):
+def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: dict, skip_extract=False, only=None):
     """Traduz as páginas de src. Atualiza o dicionário bible (fontes, glossário, resumos) no lugar.
-    Grava out/metricas.json e devolve (páginas, review, métricas)."""
+    Grava out/metricas.json e devolve (páginas, review, métricas).
+    only = conjunto de páginas a redesenhar (as outras ficam como estão; usado pelo editor)."""
     work.mkdir(parents=True, exist_ok=True); out.mkdir(parents=True, exist_ok=True)
     reset_stats(); metrics.ETAPAS.clear(); mon = metrics.Monitor().start()
     paths = sorted(p for p in src.iterdir() if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"))
@@ -60,6 +62,9 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
             res[(r["page"], r["id"])] = r
     for r in res.values():
         r.setdefault("lint", lint(r))
+    n_hum = revisao.aplicar(res, pages, work, lint)      # edições feitas no editor valem mais que a IA
+    if n_hum:
+        print(f"[revisão] {n_hum} textos editados à mão aplicados")
     _ia.__exit__(None, None, None)
 
     # SFX: dicionário PT-BR (mesma escolha em todos os capítulos, sem IA) conforme MANGA_SFX_MODO
@@ -78,7 +83,7 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
                         r["sfx_ja"] = m; sfx_stats["ia"] += 1
                     sfx_keys.add((p["page"], it["id"]))
                 continue
-            k = sfx_br.apply(it, r) if r else None
+            k = sfx_br.apply(it, r) if r and classic() and not r.get("humano") else None   # dicionário é EN -> PT-BR
             if k or (r and r.get("is_sfx")) or it.get("sfx_pass"):
                 sfx_keys.add((p["page"], it["id"]))
             if k:
@@ -87,11 +92,17 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
     # fonte e estilo por visão computacional (sem IA), com voto por capítulo + bíblia
     with metrics.medir("fontes"):
         fonts, learned = resolve_fonts(pages, imgs, res, bible)
+        revisao.fontes(fonts, work)
     _rd = metrics.medir("limpeza_diagramacao"); _rd.__enter__()
 
     report, outputs = [], []
     arte = os.environ.get("MANGA_TEXTO_ARTE", "discreto")
+    old_rep = []
+    if only and (out / "relatorio.json").exists():
+        old_rep = [r for r in json.loads((out / "relatorio.json").read_text()).get("items", []) if r.get("page") not in only]
     for p in pages:
+        if only and p["page"] not in only and (out / f'{p["page"]}.png').exists():
+            outputs.append(out / f'{p["page"]}.png'); continue
         img = imgs[p["page"]]; placed = []; notes = []
         for it in p["items"]:
             key = (p["page"], it["id"]); r = res.get(key)
@@ -141,6 +152,11 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
         img.save(out / f'{p["page"]}.png'); outputs.append(out / f'{p["page"]}.png')
 
     _rd.__exit__(None, None, None)
+    report = sorted(old_rep + report, key=lambda r: (r["page"], r.get("id", 9999)))
+    outputs.sort()
+    (work / "traducao.json").write_text(json.dumps(
+        [dict(r, page=k[0], id=k[1], font=fonts.get(k, {}).get("font")) for k, r in sorted(res.items())],
+        ensure_ascii=False, indent=1))
     bible["fonts"] = learned
     known = {g["term"].lower() for g in bible.get("glossary", [])}
     bible.setdefault("glossary", []).extend(g for g in review.get("glossary", []) if g["term"].lower() not in known)
@@ -162,13 +178,23 @@ def main():
     ap.add_argument("src"); ap.add_argument("work"); ap.add_argument("out")
     ap.add_argument("--provider", default="anthropic"); ap.add_argument("--skip-extract", action="store_true")
     ap.add_argument("--bible", default=None)
-    ap.add_argument("--lang", default=None, choices=["en", "ja"], help="idioma de origem (padrão: en)")
+    ap.add_argument("--paginas", default=None, help="só redesenha estas páginas (ex.: 001,004)")
+    ap.add_argument("--lang", default=None, choices=SRC_LANGS, help="idioma de origem (padrão: en)")
+    ap.add_argument("--to", default=None, choices=DST_LANGS, help="idioma de destino (padrão: pt-br)")
+    ap.add_argument("--leitura", default=None, choices=["rtl", "ltr"], help="ordem de leitura (padrão: rtl p/ ja/en, ltr p/ os outros)")
     a = ap.parse_args()
+    from . import config
+    config.aplicar_env()
     if a.lang:
         os.environ["MANGA_SRC_LANG"] = a.lang
+    if a.to:
+        os.environ["MANGA_DST_LANG"] = a.to
+    if a.leitura:
+        os.environ["MANGA_LEITURA"] = a.leitura
     bp = Path(a.bible) if a.bible else Path(a.work) / "biblia.json"
     bible = json.loads(bp.read_text()) if bp.exists() else {}
-    _, _, m = translate_chapter(Path(a.src), Path(a.work), Path(a.out), a.provider, bible, a.skip_extract)
+    _, _, m = translate_chapter(Path(a.src), Path(a.work), Path(a.out), a.provider, bible, a.skip_extract,
+                                set(a.paginas.split(",")) if a.paginas else None)
     print(metrics.resumo_texto(m))
     metrics.salvar(m, Path(a.out), Path(a.out) / "metricas.csv")
     bp.write_text(json.dumps(bible, ensure_ascii=False, indent=1))

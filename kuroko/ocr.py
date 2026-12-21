@@ -4,16 +4,37 @@ em letreiramento de quadrinho (caixa alta, reticências, texto curto)."""
 import re
 import numpy as np
 from PIL import Image
+from .lang import src, base, LAT
 
-_eng = None
+_eng = {}
 
 
 def _get():
-    global _eng
-    if _eng is None:
-        from rapidocr_onnxruntime import RapidOCR
-        _eng = RapidOCR()
-    return _eng
+    """Inglês: RapidOCR 1.x (modelo testado no projeto). Outros idiomas latinos (pt, es, fr...):
+    RapidOCR 3 com o modelo de reconhecimento do idioma, que lê acentos (VOCÊ, AÇÃO, MÃE)."""
+    lang = base(src())
+    if lang not in _eng:
+        if lang in ("en", "ja"):
+            from rapidocr_onnxruntime import RapidOCR
+            _eng[lang] = RapidOCR()
+        else:
+            _eng[lang] = _V3(lang)
+    return _eng[lang]
+
+
+class _V3:
+    """Adapta o RapidOCR 3 à saída do 1.x: ([(pts, texto, conf)], tempos)."""
+    def __init__(self, lang):
+        import logging
+        from rapidocr import RapidOCR
+        logging.getLogger("RapidOCR").setLevel(logging.WARNING)
+        self.eng = RapidOCR(params={"Rec.lang_type": lang, "Global.log_level": "warning"})
+
+    def __call__(self, img):
+        r = self.eng(img)
+        if r.boxes is None or r.txts is None:
+            return [], None
+        return [(b.tolist(), t, float(c)) for b, t, c in zip(r.boxes, r.txts, r.scores)], None
 
 
 def _reading_order(res):
@@ -35,7 +56,7 @@ def _reading_order(res):
 
 def _caps(text):
     """Letreiramento de quadrinho é caixa alta: se a maioria for maiúscula, normaliza tudo."""
-    letters = re.sub(r"[^A-Za-z]", "", text)
+    letters = re.sub(rf"[^{LAT}]", "", text)
     if letters and sum(c.isupper() for c in letters) / len(letters) >= 0.5:
         return text.upper()
     return text
@@ -64,7 +85,7 @@ def quality_flags(text, conf):
         flags.append("vazio")
     if conf < 0.6:
         flags.append("confianca_baixa")
-    letters = re.sub(r"[^A-Za-z]", "", text)
+    letters = re.sub(rf"[^{LAT}]", "", text)
     body = re.sub(r"[\s.…!?,'\"~-]", "", text)
     if body and len(letters) / len(body) < 0.6:
         flags.append("muitos_simbolos")
@@ -82,7 +103,7 @@ def _zipf(w):
         from wordfreq import zipf_frequency
     except ImportError:
         return 9.0
-    return zipf_frequency(w.lower().strip("'"), "en")
+    return zipf_frequency(w.lower().strip("'"), base(src()))
 
 
 TWO = {"am", "an", "as", "at", "be", "by", "do", "go", "he", "if", "in", "is", "it", "me", "my",
@@ -114,8 +135,10 @@ def _split(w):
 
 def fix_glued(text):
     """Sem IA: junta hifenização ("ACQUAIN- TANCE") e separa palavras grudadas do OCR."""
-    text = re.sub(r"([A-Za-z]{2,})- ([A-Za-z]{2,})", lambda m: m.group(1) + m.group(2)
+    text = re.sub(rf"([{LAT}]{{2,}})- ([{LAT}]{{2,}})", lambda m: m.group(1) + m.group(2)
                   if _zipf(m.group(1) + m.group(2)) >= 2.5 else m.group(0), text)
+    if base(src()) != "en":
+        return text           # separar palavra grudada usa a lista de palavras curtas do inglês
     def rep(m):
         w = m.group(0)
         if len(w) < 5 or _zipf(w) >= 2.3 or ROMAJI.match(w.lower()):
@@ -129,7 +152,7 @@ def unknown_words(text, extra=()):
     """Palavras que não existem em inglês (OCR provavelmente errou). Grito, nome japonês
     e palavra grudada passam (o modelo resolve no texto)."""
     out, extra = [], {e.lower() for e in extra}
-    for w in re.findall(r"[A-Za-z']{3,}", fix_glued(text)):
+    for w in re.findall(rf"[{LAT}']{{3,}}", fix_glued(text)):
         lw = w.lower().strip("'").removesuffix("'s")
         if lw in extra or len(set(lw)) <= 2 or re.fullmatch(r"(.)\1*(.)\2*(.)?\3*", lw):
             continue   # AAAH, HMMM, GRRR
@@ -154,10 +177,10 @@ VARIANTS = [(0, 2.0), (20, 1.0), (20, 3.0), (40, 2.0)]   # (margem branca, escal
 
 def reading_score(text):
     """Quanto da leitura são palavras reais: letras em palavras conhecidas - 2x desconhecidas."""
-    if not re.search(r"[A-Za-z0-9?!]", text):
+    if not re.search(rf"[{LAT}0-9?!]", text):
         return -1000            # leitura vazia nunca vence uma não vazia
     good = bad = 0
-    for w in re.findall(r"[A-Za-z']+", fix_glued(text)):
+    for w in re.findall(rf"[{LAT}']+", fix_glued(text)):
         if len(w) < 3 or not unknown_words(w):
             good += len(w)
         else:

@@ -1,0 +1,51 @@
+import json
+import pytest
+from kuroko import llm
+
+PEDIDO = [{"type": "text", "text": "[001#1] (text_bubble, ocr_conf=0.9) HELLO\n[001#2] (text_free, ocr_conf=0.5) BAM"},
+          {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}, "_alt": "2ª leitura: BAM"}]
+
+
+def _chamadas(log):
+    return [json.loads(l) for l in log.read_text().splitlines()]
+
+
+@pytest.mark.parametrize("prov,cli", [("claude-code", "claude"), ("codex", "codex"), ("antigravity", "agy")])
+def test_cli_oficial(cli_falsa, monkeypatch, prov, cli):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "dummy-sem-chave")
+    llm.reset_stats()
+    out = llm.call_llm(PEDIDO, prov)
+    assert [r["translation"] for r in out["items"]] == [f"{cli} 1", f"{cli} 2"]
+    c = _chamadas(cli_falsa)[-1]
+    assert "kuroko-" in c["cwd"], "deve rodar numa pasta temporária própria"
+    assert c["vazia"] or cli == "codex", "pasta vazia (o codex só recebe o schema e a resposta)"
+    assert c["chave"] is None, "chave falsa não pode ir para o programa oficial"
+    a = c["argv"]
+    if cli == "claude":
+        assert a[a.index("--tools") + 1] == "" and "--no-session-persistence" in a and "--strict-mcp-config" in a
+    if cli == "codex":
+        assert a[a.index("--sandbox") + 1] == "read-only" and "--image" in a
+    if cli == "agy":
+        assert "--sandbox" in a and json.loads(a[a.index("--settings") + 1]) == {"toolPermission": "request-review"}
+
+
+def test_manual_fica_pendente():
+    with pytest.raises(RuntimeError):
+        llm.call_llm(PEDIDO, "manual")
+
+
+def test_gemini_usa_endpoint_do_google(monkeypatch):
+    import httpx
+    visto = {}
+
+    class R:
+        status_code = 200
+        def json(self):
+            return {"choices": [{"message": {"content": '{"items": [], "glossary": [], "chapter_summary": "ok"}'}}], "usage": {}}
+
+    def post(url, **kw):
+        visto.update(url=url, auth=kw["headers"]["Authorization"]); return R()
+    monkeypatch.setattr(httpx, "post", post)
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    assert llm.call_llm(PEDIDO, "gemini")["chapter_summary"] == "ok"
+    assert visto["url"].startswith("https://generativelanguage.googleapis.com/") and visto["auth"] == "Bearer k"

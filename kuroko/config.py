@@ -1,0 +1,119 @@
+"""Configuração local do Kuroko: pasta da biblioteca e credenciais.
+
+Credenciais (chave do OpenRouter vinda do login, chave do Gemini, chave da Anthropic) ficam no
+cofre do sistema (pacote `keyring`: Windows Credential Manager, Keychain do macOS, Secret Service
+no Linux) quando ele existe; senão num arquivo só seu (permissão 0600) em ~/.config/kuroko/.
+Nada disso vai para o repositório, para o CBZ ou para os relatórios.
+
+Logins de assinatura (Claude Code, Codex/ChatGPT) NÃO passam por aqui: quem guarda esses tokens é
+o programa oficial de cada empresa. O Kuroko só chama o programa.
+"""
+import json, os, stat
+from pathlib import Path
+
+SERVICO = "kuroko"
+CHAVES = {"openrouter": "OPENROUTER_API_KEY", "gemini": "GEMINI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
+
+
+def pasta_config() -> Path:
+    base = os.environ.get("APPDATA") if os.name == "nt" else os.environ.get("XDG_CONFIG_HOME")
+    d = Path(base or Path.home() / ".config") / "kuroko"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def biblioteca() -> Path:
+    """Onde ficam as obras (mesmo formato do kuroko.batch --lib)."""
+    cfg = ler_cfg()
+    p = Path(os.environ.get("KUROKO_LIB") or cfg.get("biblioteca") or Path.home() / "Kuroko")
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def ler_cfg() -> dict:
+    f = pasta_config() / "config.json"
+    try:
+        return json.loads(f.read_text())
+    except Exception:
+        return {}
+
+
+def salvar_cfg(**kw):
+    cfg = ler_cfg(); cfg.update(kw)
+    (pasta_config() / "config.json").write_text(json.dumps(cfg, ensure_ascii=False, indent=1))
+    return cfg
+
+
+def _keyring():
+    if os.environ.get("KUROKO_SEM_KEYRING") == "1":
+        return None
+    try:
+        import keyring
+        keyring.get_password(SERVICO, "_teste")      # cofre sem backend lança erro aqui
+        return keyring
+    except Exception:
+        return None
+
+
+def _arq() -> Path:
+    return pasta_config() / "credenciais.json"
+
+
+def _ler_arq() -> dict:
+    try:
+        return json.loads(_arq().read_text())
+    except Exception:
+        return {}
+
+
+def guardar(nome: str, valor: str):
+    kr = _keyring()
+    if kr:
+        kr.set_password(SERVICO, nome, valor); return "cofre do sistema"
+    d = _ler_arq(); d[nome] = valor
+    _gravar_privado(d)
+    return str(_arq())
+
+
+def _gravar_privado(d):
+    """Arquivo nasce já com permissão 0600 (sem janela em que outros usuários poderiam ler)."""
+    f = _arq()
+    fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, stat.S_IRUSR | stat.S_IWUSR)
+    with os.fdopen(fd, "w") as h:
+        h.write(json.dumps(d))
+    os.chmod(f, stat.S_IRUSR | stat.S_IWUSR)
+
+
+def ler(nome: str):
+    kr = _keyring()
+    if kr:
+        try:
+            v = kr.get_password(SERVICO, nome)
+            if v:
+                return v
+        except Exception:
+            pass
+    return _ler_arq().get(nome)
+
+
+def apagar(nome: str):
+    kr = _keyring()
+    if kr:
+        try:
+            kr.delete_password(SERVICO, nome)
+        except Exception:
+            pass
+    d = _ler_arq()
+    if d.pop(nome, None) is not None:
+        _gravar_privado(d)
+
+
+def aplicar_env(env=None):
+    """Põe no ambiente as chaves guardadas (sem sobrescrever o que já veio do sistema)."""
+    env = os.environ if env is None else env
+    for nome, var in CHAVES.items():
+        if not env.get(var):
+            v = ler(nome)
+            if v:
+                env[var] = v
+    return env
