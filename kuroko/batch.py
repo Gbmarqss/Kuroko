@@ -1,4 +1,4 @@
-"""Lote de capítulos: python -m kuroko.batch URL [URL ...] --provider openrouter --lib biblioteca
+"""Lote de capítulos: python -m kuroko.batch URL [URL ...] --provider anthropic --lib biblioteca
 
 Para cada link: baixa, traduz e gera
   biblioteca/<Obra>/<Obra> - Cap. 027 [PT-BR].cbz   (com ComicInfo.xml: obra, capítulo, idioma, resumo)
@@ -49,7 +49,8 @@ def package(series, number, pages, summary, url, dest: Path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("pastas", nargs="+", help="pastas com as páginas de cada capítulo")
-    ap.add_argument("--provider", default="openrouter")
+    ap.add_argument("--provider", default=os.environ.get("MANGA_LLM_PROVIDER", "anthropic"),
+                    help="anthropic (padrão) | local | openrouter | file")
     ap.add_argument("--lib", default="biblioteca"); ap.add_argument("--skip-extract", action="store_true")
     ap.add_argument("--series", required=True, help="nome da obra (vai no nome dos arquivos e no CBZ)")
     ap.add_argument("--lang", default=None, choices=["en", "ja"],

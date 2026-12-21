@@ -41,7 +41,8 @@ A tradução precisa de um provedor de LLM. Escolha um:
 
 | Provedor | Variável | Observação |
 |---|---|---|
-| OpenRouter | `OPENROUTER_API_KEY` | tem modelos grátis (50 pedidos/dia; 1000/dia com US$ 10 de crédito) |
+| LLM local | — | Ollama/llama.cpp no seu PC, sem custo ([detalhes](llm-local.md)) |
+| OpenRouter | `OPENROUTER_API_KEY` | não recomendado: os grátis foram testados e não deram conta |
 | Anthropic (Claude) | `ANTHROPIC_API_KEY` | `--provider anthropic`; melhor qualidade |
 
 Copie `.env.example` para `.env`, preencha e carregue no terminal:

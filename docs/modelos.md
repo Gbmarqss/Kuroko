@@ -7,9 +7,9 @@ A IA recebe **texto**, e imagem só quando o OCR está duvidoso. Um capítulo de
 - 4 a 6 pedidos (blocos), mais 1 de escalonamento quando houver;
 - ~15–30 mil tokens de entrada e ~10–20 mil de saída.
 
-Com modelos pagos baratos isso fica em **centavos por capítulo**. Com modelos grátis do OpenRouter o custo é zero, mas a disponibilidade é instável.
+Com modelos pagos baratos isso fica em **centavos por capítulo**. Para custo zero, rode um modelo no seu computador ([LLM local](llm-local.md)). Os grátis do OpenRouter foram testados abaixo e **não são recomendados**: lentos, instáveis e com erros de tradução.
 
-## Comparativo dos modelos grátis do OpenRouter
+## Histórico: teste dos modelos grátis do OpenRouter (não recomendado)
 
 Teste feito em dezembro de 2026 com o mesmo trecho em todos os modelos: 35 textos de 3 páginas, com OCR ruim de propósito em alguns itens. Rode o seu com `bench/run_bench.py`.
 

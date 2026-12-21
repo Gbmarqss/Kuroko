@@ -4,6 +4,10 @@ Provedores (MANGA_LLM_PROVIDER ou --provider):
   - "anthropic": API do Claude (ANTHROPIC_API_KEY ou `ant auth login`).
   - "openrouter": qualquer modelo do OpenRouter (OPENROUTER_API_KEY); MANGA_LLM_MODELS = lista
      separada por vírgula, em ordem de preferência (os seguintes são reserva quando o primeiro falha).
+  - "local": LLM rodando no seu computador (Ollama, llama.cpp, LM Studio...) pela API compatível
+     com OpenAI. MANGA_LOCAL_URL (padrão http://localhost:11434/v1), MANGA_LOCAL_MODEL (padrão
+     qwen3:14b). Sem chave e sem custo; o escalonamento com imagem vai para o Claude se
+     MANGA_ESC_PROVIDER=anthropic (padrão: o próprio modelo local).
   - "file": lê respostas gravadas em work/ (teste sem gastar API).
 """
 import base64, io, json, os, re, time
@@ -231,20 +235,27 @@ def _to_openai(content, vision=True):
     return out
 
 
-def _call_openrouter(content, models=None, max_tokens=32000, tries=None):
+def _call_openrouter(content, models=None, max_tokens=32000, tries=None, local=False):
     import httpx
-    key = os.environ["OPENROUTER_API_KEY"]
+    if local:
+        url = os.environ.get("MANGA_LOCAL_URL", "http://localhost:11434/v1").rstrip("/") + "/chat/completions"
+        models = models or [os.environ.get("MANGA_LOCAL_MODEL", "qwen3:14b")]
+        headers = {}
+        vis = os.environ.get("MANGA_LOCAL_VISION", "0") == "1"      # modelo local que enxerga imagem?
+    else:
+        url = "https://openrouter.ai/api/v1/chat/completions"
+        headers = {"Authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}", "X-Title": "Kuroko"}
+        vis = None
     errors = []
     tries = tries or int(os.environ.get("MANGA_TRIES", "2"))
     for model in (models or OR_MODELS):
         for attempt in range(tries):
             t = time.time()
             try:
-                r = httpx.post("https://openrouter.ai/api/v1/chat/completions", timeout=float(os.environ.get("MANGA_TIMEOUT", "900")),
-                               headers={"Authorization": f"Bearer {key}", "X-Title": "Kuroko"},
+                r = httpx.post(url, timeout=float(os.environ.get("MANGA_TIMEOUT", "900")), headers=headers,
                                json={"model": model, "max_tokens": max_tokens,
                                      "messages": [{"role": "system", "content": system_prompt()},
-                                                  {"role": "user", "content": _to_openai(content, model in vision_models())}],
+                                                  {"role": "user", "content": _to_openai(content, vis if vis is not None else model in vision_models())}],
                                      "response_format": {"type": "json_schema", "json_schema":
                                                          {"name": "traducao", "strict": True, "schema": SCHEMA}}})
                 dt = time.time() - t
@@ -273,6 +284,10 @@ def _call_openrouter(content, models=None, max_tokens=32000, tries=None):
 def call_llm(content, provider, escalate=False):
     if provider == "anthropic":
         return _call_anthropic(content, model=ANTHROPIC_MODEL_ESC if escalate else None)
+    if provider == "local":
+        if escalate and os.environ.get("MANGA_ESC_PROVIDER") == "anthropic":
+            return _call_anthropic(content, model=ANTHROPIC_MODEL_ESC)
+        return _call_openrouter(content, max_tokens=int(os.environ.get("MANGA_LOCAL_MAX_TOKENS", "8192")), local=True)
     if provider == "openrouter":
         return _call_openrouter(content)
     raise ValueError(provider)

@@ -334,6 +334,60 @@ def typeset_note(img: Image.Image, item, text, font_name="Anton-Regular.ttf", av
     return {"fit": False, "used": t, "font": font_name}
 
 
+def over_art(img: Image.Image, item, pad=12):
+    """Texto livre sobre desenho (fundo em volta não é liso e claro)? Nesse caso a tradução vai
+    numa legenda discreta e a arte original fica intacta (MANGA_TEXTO_ARTE=discreto)."""
+    g = np.array(img.convert("L")); H, W = g.shape
+    regs = clean_regions(item)
+    x0 = max(0, min(r[0] for r in regs) - pad); y0 = max(0, min(r[1] for r in regs) - pad)
+    x1 = min(W, max(r[2] for r in regs) + pad); y1 = min(H, max(r[3] for r in regs) + pad)
+    ring = np.ones((y1 - y0, x1 - x0), bool)
+    ring[pad:-pad or None, pad:-pad or None] = False
+    bg = g[y0:y1, x0:x1][ring]
+    return not (len(bg) and bg.std() < 12 and np.median(bg) > 200)
+
+
+def _wrap(draw, text, font, maxw):
+    lines, cur = [], ""
+    for w in text.split():
+        t = (cur + " " + w).strip()
+        if cur and draw.textlength(t, font=font) > maxw:
+            lines.append(cur); cur = w
+        else:
+            cur = t
+    return lines + ([cur] if cur else [])
+
+
+def typeset_caption(img: Image.Image, item, text, font_name, avoid=(), caps=True):
+    """Tradução discreta de texto sobre a arte: caixinha branca com letra pequena, ao lado do
+    original (embaixo, em cima, à esquerda, à direita) ou, se não houver espaço, no canto dele.
+    O desenho não é apagado nem borrado."""
+    W, H = img.size; draw = ImageDraw.Draw(img, "RGBA")
+    t = text.upper() if caps else text
+    x0, y0, x1, y1 = item["box"]; bw = x1 - x0
+    maxw = int(min(max(bw, 0.24 * W), 0.42 * W))
+    size = int(min(max(18, 0.02 * W), 34))
+    while size >= 12:
+        f = ImageFont.truetype(str(FONTS / font_name), size); pad = max(5, size // 3); lh = int(size * 1.18)
+        lines = _wrap(draw, t, f, maxw - 2 * pad)
+        bwid = int(max(draw.textlength(l, font=f) for l in lines)) + 2 * pad; bhei = lh * len(lines) + 2 * pad
+        cx = (x0 + x1) / 2
+        cands = [(cx - bwid / 2, y1 + 6), (cx - bwid / 2, y0 - bhei - 6), (x0 - bwid - 6, y0), (x1 + 6, y0),
+                 (x0 + 4, y0 + 4), (x1 - bwid - 4, y0 + 4)]
+        for bx, by in cands:
+            bx, by = int(bx), int(by); r = [bx, by, bx + bwid, by + bhei]
+            if bx >= 2 and by >= 2 and r[2] <= W - 2 and r[3] <= H - 2 and not any(_overlap(r, a) for a in avoid):
+                draw.rounded_rectangle(r, radius=max(4, size // 3), fill=(255, 255, 255, 235), outline=(0, 0, 0, 255), width=2)
+                for k, l in enumerate(lines):
+                    lx = bx + (bwid - draw.textlength(l, font=f)) / 2
+                    draw.text((lx, by + pad + k * lh), l, font=f, fill="black")
+                return {"fit": True, "used": t, "size": size, "max_size": size, "font": font_name, "rect": r}
+        size -= 2
+    if avoid:      # sem lugar livre: aceita encostar em outro texto
+        return typeset_caption(img, item, text, font_name, (), caps)
+    return {"fit": False, "used": t, "font": font_name}
+
+
 def _latin_segs(item):
     return [s for s in item.get("segments", []) if len(re.sub(r"[^A-Za-z]", "", s["text"])) >= 2]
 

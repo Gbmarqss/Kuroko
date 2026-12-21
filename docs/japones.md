@@ -29,7 +29,13 @@ Onomatopeia japonesa costuma ser parte do desenho: grande, com traço de pincel 
 | `substituir` | apaga e redesenha como texto solto (igual ao fluxo em inglês) |
 | `manter` | não traduz SFX |
 
-A IA marca o que é SFX no campo `is_sfx` da resposta. Só texto fora de balão vira legenda: uma onomatopeia dentro de balão é fala e é traduzida normalmente.
+A IA marca o que é SFX no campo `is_sfx` da resposta. Só texto fora de balão vira legenda: uma onomatopeia dentro de balão é fala e é traduzida normalmente. A exceção é SFX desenhado em forma de balão e escrito só em katakana (ex.: o プルルル do telefone): esse também fica intacto, com legenda.
+
+## Texto sobre a arte (`MANGA_TEXTO_ARTE`)
+
+Narração ou fala solta escrita **por cima do desenho** (cidade à noite, close de personagem) não é apagada no modo padrão `discreto`: a arte fica como está e a tradução vai numa caixinha branca pequena, ao lado do texto original, sem cobrir balões nem outras traduções. Texto solto sobre fundo liso (branco) continua sendo substituído normalmente. Vale para inglês também.
+
+Para o comportamento antigo (apagar com LaMa e redesenhar no lugar): `MANGA_TEXTO_ARTE=substituir`.
 
 ## Instalação
 

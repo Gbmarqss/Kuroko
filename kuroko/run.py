@@ -6,10 +6,17 @@ from .extract import process_page, refine_page
 from .llm import review_translate, escalate_with_crops, lint, STATS, reset_stats
 from . import metrics, sfx_br
 from .fontmatch import resolve_fonts
-from .render import clean, typeset, typeset_note, is_caps
+from .render import clean, typeset, typeset_note, typeset_caption, over_art, is_caps
 from .lang import is_ja
 import os
 from .qa import check_page
+
+
+def _katakana_only(t):
+    """SFX desenhado dentro de forma de balão (ex.: プルルル do telefone): só katakana/símbolos."""
+    import re
+    t = re.sub(r"[\s!?！？…・ー〜~.。、\-―]", "", t or "")
+    return bool(t) and all("\u30a0" <= c <= "\u30ff" or "\uff66" <= c <= "\uff9f" for c in t)
 
 
 def split_sfx(it, translation):
@@ -57,18 +64,23 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
 
     # SFX: dicionário PT-BR (mesma escolha em todos os capítulos, sem IA) conforme MANGA_SFX_MODO
     sfx_stats = {"dicionario": 0, "mantidos": 0, "ia": 0}
+    sfx_keys = set()          # itens que são SFX (não viram legenda discreta)
     for p in pages:
         for it in p["items"]:
             r = res.get((p["page"], it["id"]))
             if is_ja():   # dicionário de SFX é de inglês; em japonês vale o is_sfx da IA
-                if r and r.get("action") == "translate" and r.get("is_sfx") and it["kind"] != "text_bubble":
+                if r and r.get("action") == "translate" and r.get("is_sfx") and (it["kind"] != "text_bubble"
+                                                                         or _katakana_only(r.get("ocr_fixed") or it["ocr"])):
                     m = os.environ.get("MANGA_SFX_JA", "legenda")
                     if m == "manter":
                         r["action"] = "keep"; sfx_stats["mantidos"] += 1
                     else:
                         r["sfx_ja"] = m; sfx_stats["ia"] += 1
+                    sfx_keys.add((p["page"], it["id"]))
                 continue
             k = sfx_br.apply(it, r) if r else None
+            if k or (r and r.get("is_sfx")) or it.get("sfx_pass"):
+                sfx_keys.add((p["page"], it["id"]))
             if k:
                 sfx_stats[{"dicionario": "dicionario", "mantido": "mantidos", "ia": "ia"}[k]] += 1
 
@@ -78,6 +90,7 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
     _rd = metrics.medir("limpeza_diagramacao"); _rd.__enter__()
 
     report, outputs = [], []
+    arte = os.environ.get("MANGA_TEXTO_ARTE", "discreto")
     for p in pages:
         img = imgs[p["page"]]; placed = []; notes = []
         for it in p["items"]:
@@ -86,7 +99,10 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
                 continue
             fz = fonts[key]
             if r.get("sfx_ja") == "legenda":   # SFX desenhado fica; legenda vai por último (nada a apaga)
-                notes.append((it, r)); continue
+                notes.append((it, r, "nota")); continue
+            if (it["kind"] == "text_free" and key not in sfx_keys and arte == "discreto"
+                    and over_art(img, it)):        # texto sobre a arte: legenda discreta, arte intacta
+                notes.append((it, r, "legenda")); continue
             img, plain = clean(img, it, fz["style"])
             parts = split_sfx(it, r["translation"])
             if parts:      # "BONK BONK BONK" espalhado: cada palavra vai no lugar da sua
@@ -102,15 +118,22 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
                            "font_src": fz["font_src"], "clean": "cor lisa" if plain else "LaMa",
                            "confidence": r["confidence"], "lint": r["lint"], "review": r["confidence"] < 0.6 or bool(r["lint"]) or not info["fit"]})
         # legendas de SFX/placas: depois de tudo, fugindo dos balões e textos já colocados
-        avoid = [i["box"] for i in p["items"]] + [i["bubble"] for i in p["items"] if i.get("bubble")] \
+        tr = {i for (pg, i), r in res.items() if pg == p["page"] and r["action"] == "translate"}
+        avoid = [i["box"] for i in p["items"] if i["id"] in tr] + [i["bubble"] for i in p["items"] if i.get("bubble")] \
               + [inf["rect"] for _, inf in placed if inf.get("rect")]
-        for it, r in notes:
-            info = typeset_note(img, it, r["short"] or r["translation"], avoid=[a for a in avoid if a != it["box"]])
+        for it, r, tipo in notes:
+            others = [a for a in avoid if a != it["box"]]
+            if tipo == "nota":
+                info = typeset_note(img, it, r["short"] or r["translation"], avoid=others)
+            else:
+                txt = r["translation"] if len(r["translation"]) <= 170 else (r["short"] or r["translation"])
+                info = typeset_caption(img, it, txt, os.environ.get("MANGA_FONTE_LEGENDA", "ComicNeue-Bold.ttf"), avoid=others,
+                                       caps=is_caps(it["ocr"]))
             if info.get("rect"):
                 avoid.append(info["rect"])
             placed.append((it, info))
             report.append({"page": p["page"], "id": it["id"], "src": r["ocr_fixed"], **{k: v for k, v in info.items() if k != "rect"},
-                           "font_src": "legenda SFX", "clean": "nenhuma", "confidence": r["confidence"], "lint": r["lint"],
+                           "font_src": "legenda SFX" if tipo == "nota" else "legenda discreta", "clean": "nenhuma", "confidence": r["confidence"], "lint": r["lint"],
                            "review": r["confidence"] < 0.6 or bool(r["lint"]) or not info["fit"]})
         qa = check_page(img, placed)
         for q in qa:

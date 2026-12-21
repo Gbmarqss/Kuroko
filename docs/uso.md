@@ -9,7 +9,7 @@ python -m kuroko.batch PASTA [PASTA ...] --series "Nome da Obra" [opções]
 | Opção | Padrão | Para quê |
 |---|---|---|
 | `--series` | obrigatório | nome da obra: vai no nome dos arquivos, no CBZ e na pasta da biblioteca |
-| `--provider` | `openrouter` | `openrouter`, `anthropic` ou `file` (só lê respostas já gravadas, sem chamar API) |
+| `--provider` | `anthropic` | `anthropic` (Claude), `local` (Ollama/llama.cpp no seu PC, [detalhes](llm-local.md)), `openrouter` (não recomendado) ou `file` (só lê respostas já gravadas, sem chamar API) |
 | `--lib` | `biblioteca` | onde ficam as obras traduzidas |
 | `--skip-extract` | desligado | reaproveita a detecção e o OCR da execução anterior (bem mais rápido) |
 | `--lang` | o da bíblia, ou `en` | idioma de origem: `en` ou `ja` ([japonês](japones.md)). Fica gravado na bíblia da obra |
@@ -21,14 +21,18 @@ Os capítulos são traduzidos em ordem numérica, não na ordem em que foram pas
 ## Um capítulo só, sem empacotar
 
 ```bash
-python -m kuroko.run PASTA_PAGINAS PASTA_WORK PASTA_SAIDA --provider openrouter [--bible biblia.json] [--lang ja]
+python -m kuroko.run PASTA_PAGINAS PASTA_WORK PASTA_SAIDA --provider anthropic [--bible biblia.json] [--lang ja]
 ```
 
 ## Variáveis de ambiente
 
 | Variável | Padrão | Descrição |
 |---|---|---|
-| `OPENROUTER_API_KEY` | — | chave do OpenRouter |
+| `MANGA_TEXTO_ARTE` | `discreto` | texto solto sobre o desenho: `discreto` = não apaga a arte, põe a tradução numa legenda pequena ao lado; `substituir` = apaga (LaMa) e redesenha no lugar |
+| `MANGA_FONTE_LEGENDA` | `ComicNeue-Bold.ttf` | fonte da legenda discreta |
+| `MANGA_LOCAL_URL` / `MANGA_LOCAL_MODEL` | `http://localhost:11434/v1` / `qwen3:14b` | servidor e modelo do `--provider local` ([detalhes](llm-local.md)) |
+| `MANGA_ESC_PROVIDER` | — | `anthropic`: com `--provider local`, só o escalonamento com imagem vai ao Claude |
+| `OPENROUTER_API_KEY` | — | chave do OpenRouter (só com `--provider openrouter`) |
 | `ANTHROPIC_API_KEY` | — | chave da API do Claude (`--provider anthropic`) |
 | `MANGA_LLM_MODELS` | `nvidia/nemotron-3.5-super-vl:free` | modelos do OpenRouter em ordem de preferência, separados por vírgula. O próximo da lista é usado quando o anterior falha |
 | `MANGA_LLM_MODEL` | `claude-sonnet-5-5` | modelo do Claude para `--provider anthropic` (tradução dos blocos) |
