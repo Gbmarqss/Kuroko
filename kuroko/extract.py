@@ -6,7 +6,7 @@ from .detect import detect
 from .ocr import ocr_crop, ocr_best, suspicious
 from .sfx import find_small_sfx
 from .ocr_ja import ocr_crop_ja
-from .lang import is_ja, ja_chars
+from .lang import is_ja, ja_chars, src, rtl
 import os
 
 SFX_PASS = os.environ.get("MANGA_SFX_PASS", "1") != "0"
@@ -56,7 +56,7 @@ def process_page(path: Path, workdir: Path):
     bubbles = [d for d in dets if d["label"] == "bubble" and d["score"] >= 0.4]
     texts = dedupe([d for d in dets if d["label"] != "bubble"])
     items = []
-    for d in reading_order(texts, img.width):
+    for d in reading_order(texts, img.width, rtl=rtl()):
         x0, y0, x1, y1 = d["box"]; pad = 4
         cx0, cy0 = max(0, x0-pad), max(0, y0-pad)
         crop = img.crop((cx0, cy0, min(img.width, x1+pad), min(img.height, y1+pad)))
@@ -71,7 +71,7 @@ def process_page(path: Path, workdir: Path):
         bub = next((b["box"] for b in bubbles if inside(d["box"], b["box"])), None)
         items.append({"id": len(items) + 1, "kind": d["label"], "box": d["box"], "bubble": bub,
                       "det_score": d["score"], **{"ocr": r["text"], "ocr_conf": r["conf"], "flags": r["flags"], "segments": r["segments"]}, "refined": True})
-    data = {"page": path.stem, "size": img.size, "lang": "ja" if is_ja() else "en", "items": items, "n_bubbles": len(bubbles)}
+    data = {"page": path.stem, "size": img.size, "lang": src(), "items": items, "n_bubbles": len(bubbles)}
     sfx_pass(data, img)
     (workdir / f"{path.stem}.json").write_text(json.dumps(data, ensure_ascii=False, indent=1))
     return data

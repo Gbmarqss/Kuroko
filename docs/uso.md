@@ -12,11 +12,26 @@ python -m kuroko.batch PASTA [PASTA ...] --series "Nome da Obra" [opções]
 | `--provider` | `anthropic` | `anthropic` (Claude), `local` (Ollama/llama.cpp no seu PC, [detalhes](llm-local.md)), `openrouter` (não recomendado) ou `file` (só lê respostas já gravadas, sem chamar API) |
 | `--lib` | `biblioteca` | onde ficam as obras traduzidas |
 | `--skip-extract` | desligado | reaproveita a detecção e o OCR da execução anterior (bem mais rápido) |
-| `--lang` | o da bíblia, ou `en` | idioma de origem: `en` ou `ja` ([japonês](japones.md)). Fica gravado na bíblia da obra |
+| `--lang` | o da bíblia, ou `en` | idioma de origem: `en`, `ja` ([japonês](japones.md)), `pt`, `es`, `fr`, `it` ou `de`. Fica gravado na bíblia da obra |
+| `--to` | o da bíblia, ou `pt-br` | idioma de destino: `pt-br`, `en`, `es`, `fr`, `it` ou `de`. Fica gravado na bíblia |
+| `--leitura` | `rtl` para `ja`/`en`, `ltr` para os demais | ordem de leitura dos balões: `rtl` (mangá, direita→esquerda) ou `ltr` (quadrinho ocidental/BR). Fica gravado na bíblia |
 
 **Pastas de entrada:** cada pasta é um capítulo, e o nome dela termina no número do capítulo (`cap29`, `capitulo 29.1`, `30`).
 São aceitas imagens `.png`, `.jpg`, `.jpeg` e `.webp`, em ordem alfabética, então numere as páginas com zeros à esquerda (`001.png`).
 Os capítulos são traduzidos em ordem numérica, não na ordem em que foram passados na linha de comando.
+
+## Traduzir para outros idiomas (ex.: PT-BR → EN)
+
+Pensado para quem publica quadrinho brasileiro e quer levar a obra para fora:
+
+```bash
+python -m kuroko.batch paginas/cap01 --series "Minha HQ" --lang pt --to en --leitura ltr
+```
+
+- O OCR de idiomas latinos que não são inglês usa o RapidOCR 3 (PP-OCRv6), que lê acentos (`VOCÊ`, `JÁ`, `ESTAÇÃO`).
+- Em pares que não são EN→PT-BR, o prompt é genérico: a IA adapta SFX ao padrão do idioma de destino, mantém a caixa do original e o lint acusa palavras do idioma de origem que sobraram.
+- O dicionário de SFX (~140 onomatopeias) só vale para EN→PT-BR; nos outros pares quem adapta SFX é a IA.
+- O CBZ e o PDF levam a etiqueta do destino (`[EN]`, `[ES]`...) e o `ComicInfo.xml` sai com o idioma e a ordem de leitura certos.
 
 ## Um capítulo só, sem empacotar
 
@@ -45,6 +60,8 @@ python -m kuroko.run PASTA_PAGINAS PASTA_WORK PASTA_SAIDA --provider anthropic [
 | `MANGA_SFX_MODO` | `adaptar` | como tratar SFX: `adaptar`, `som` ou `manter` ([SFX](sfx.md)) |
 | `MANGA_DEVICE` | `auto` | `cuda`, `cpu` ou `auto` ([métricas e GPU](metricas.md#gpu)) |
 | `MANGA_SRC_LANG` | `en` | idioma de origem (o mesmo que `--lang`) |
+| `MANGA_DST_LANG` | `pt-br` | idioma de destino (o mesmo que `--to`) |
+| `MANGA_LEITURA` | automático | `rtl` ou `ltr` (o mesmo que `--leitura`) |
 | `MANGA_CAIXA` | `alta` | japonês: tradução em MAIÚSCULAS. `normal` mantém a caixa da IA |
 | `MANGA_SFX_JA` | `legenda` | SFX japonês: `legenda`, `substituir` ou `manter` ([japonês](japones.md#sfx-em-japonês-manga_sfx_ja)) |
 | `MANGA_SFX_PASS` | `1` | `0` desliga a 2ª passada de SFX: mais rápido, mas pode deixar SFX pequeno sem traduzir |

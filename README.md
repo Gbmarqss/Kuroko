@@ -30,7 +30,7 @@ A ideia é essa: uma tradução que parece que sempre esteve ali.
 | Acha balões, falas e textos soltos | detector [`ogkalu/comic-text-and-bubble-detector`](https://huggingface.co/ogkalu/comic-text-and-bubble-detector) (RT-DETR) | não (modelo local) |
 | Acha SFX pequeno, inclinado ou contornado | 2ª passada em blocos ampliados + OCR em 9 ângulos com votação | não |
 | Adapta SFX ao padrão BR (não ao pé da letra) | dicionário de ~140 onomatopeias + regra no prompt ([detalhes](docs/sfx.md)) | não |
-| Lê o texto | inglês: RapidOCR (PaddleOCR em ONNX) + dicionário para conferir e reler o suspeito; japonês: [manga-ocr](https://github.com/kha-white/manga-ocr) (vertical, furigana) | não |
+| Lê o texto | inglês: RapidOCR (PaddleOCR em ONNX) + dicionário para conferir e reler o suspeito; japonês: [manga-ocr](https://github.com/kha-white/manga-ocr) (vertical, furigana); português, espanhol, francês etc.: RapidOCR 3 (PP-OCRv6, com acentos) | não |
 | Corrige o OCR e traduz | LLM só com **texto**, em blocos; recorte da imagem só para trechos duvidosos | **sim** (barato) |
 | Confere a tradução | regras: inglês que sobrou ("B-BUT"), caixa alta, tradução vazia | não |
 | Escolhe a fonte | compara o traço das letras com 41 fontes livres; no máximo 3 fontes por capítulo, iguais em toda a obra | não |
@@ -74,6 +74,7 @@ Detalhes, GPU e problemas comuns: [docs/instalacao.md](docs/instalacao.md).
    ```bash
    python -m kuroko.batch paginas/cap29 paginas/cap29.1 --series "Nome da Obra"            # inglês
    python -m kuroko.batch raw/cap01 --series "Nome da Obra" --lang ja                      # japonês
+   python -m kuroko.batch hq/cap01 --series "Minha HQ" --lang pt --to en --leitura ltr     # PT-BR → inglês
    ```
 
 Saída em `biblioteca/Nome da Obra/`:
@@ -105,7 +106,8 @@ Mais opções, variáveis de ambiente e como revisar: [docs/uso.md](docs/uso.md)
 
 ## Limitações conhecidas
 
-- Traduz de **inglês** e de **japonês** (`--lang ja`, [detalhes](docs/japones.md)). O japonês ainda é recente: SFX desenhado sai como legenda ao lado, não redesenhado.
+- O caminho mais testado é **inglês → PT-BR**. **Japonês** (`--lang ja`, [detalhes](docs/japones.md)) ainda é recente: SFX desenhado sai como legenda ao lado, não redesenhado.
+- Outros pares (ex.: **PT-BR → inglês** para quem publica HQ brasileira lá fora; também ES, FR, IT, DE) funcionam, mas só foram testados em página de demonstração ([como usar](docs/uso.md#traduzir-para-outros-idiomas-ex-pt-br--en)).
 - SFX desenhado à mão, com retícula dentro das letras, às vezes não é lido. Ele sai em laranja no PDF de prova ("SFX? não lido").
 - O OCR de japonês (manga-ocr) às vezes "lê" texto em desenhos (prédios, retícula). A IA marca isso como `keep`, mas vale conferir no PDF de prova.
 - Os modelos grátis do OpenRouter foram testados e não deram conta (lentos, caem com 429/503, erram nomes). O provedor continua disponível (`--provider openrouter`), mas não é recomendado.

@@ -5,6 +5,7 @@ Para cada link: baixa, traduz e gera
 Os capítulos são processados em ordem numérica e compartilham a bíblia da obra
 (fontes, glossário de nomes/termos, resumos), então o capítulo 28 já sabe o que aconteceu no 27."""
 import argparse, os, json, re, time, zipfile
+from .lang import SRC_LANGS, DST_LANGS, NOMES, dst_label, dst_iso, rtl
 from pathlib import Path
 from xml.sax.saxutils import escape
 from .run import translate_chapter
@@ -29,10 +30,10 @@ def comicinfo(series, number, pages, summary, url):
   <Number>{escape(number)}</Number>
   <Summary>{escape(summary)}</Summary>
   <PageCount>{pages}</PageCount>
-  <LanguageISO>pt-BR</LanguageISO>
-  <Manga>YesAndRightToLeft</Manga>
+  <LanguageISO>{dst_iso()}</LanguageISO>
+  <Manga>{"YesAndRightToLeft" if rtl() else "No"}</Manga>
   <Web>{escape(url)}</Web>
-  <Notes>Tradução automática EN→PT-BR (Kuroko). Revisar itens marcados no relatório.</Notes>
+  <Notes>Tradução automática {escape(os.environ.get("MANGA_SRC_LANG", "en").upper())}→{dst_label()} (Kuroko). Revisar itens marcados no relatório.</Notes>
 </ComicInfo>"""
 
 
@@ -53,8 +54,12 @@ def main():
                     help="anthropic (padrão) | local | openrouter | file")
     ap.add_argument("--lib", default="biblioteca"); ap.add_argument("--skip-extract", action="store_true")
     ap.add_argument("--series", required=True, help="nome da obra (vai no nome dos arquivos e no CBZ)")
-    ap.add_argument("--lang", default=None, choices=["en", "ja"],
+    ap.add_argument("--lang", default=None, choices=SRC_LANGS,
                     help="idioma de origem; fica gravado na bíblia da obra (padrão: o da bíblia, ou en)")
+    ap.add_argument("--to", default=None, choices=DST_LANGS,
+                    help="idioma de destino; fica na bíblia (padrão: o da bíblia, ou pt-br)")
+    ap.add_argument("--leitura", default=None, choices=["rtl", "ltr"],
+                    help="ordem de leitura; fica na bíblia (padrão: rtl p/ ja/en, ltr p/ os outros)")
     a = ap.parse_args(); lib = Path(a.lib)
     infos = []
     for u in a.pastas:
@@ -71,6 +76,11 @@ def main():
         bible = json.loads(bp.read_text()) if bp.exists() else {"series": series}
         bible["lang"] = a.lang or bible.get("lang", "en")
         os.environ["MANGA_SRC_LANG"] = bible["lang"]
+        bible["lang_dst"] = a.to or bible.get("lang_dst", "pt-br")
+        os.environ["MANGA_DST_LANG"] = bible["lang_dst"]
+        if a.leitura or bible.get("leitura"):
+            bible["leitura"] = a.leitura or bible["leitura"]
+            os.environ["MANGA_LEITURA"] = bible["leitura"]
         t = time.time()
         if not (ch / "input").exists():
             from PIL import Image
@@ -82,9 +92,9 @@ def main():
         pages, review, m = translate_chapter(ch / "input", ch / "work", ch / "output", a.provider, bible, a.skip_extract)
         bp.write_text(json.dumps(bible, ensure_ascii=False, indent=1))
         cbz = package(series, num, pages, review["chapter_summary"], info["url"],
-                      root / f"{safe(series)} - Cap. {chap_label(num)} [PT-BR].cbz")
+                      root / f"{safe(series)} - Cap. {chap_label(num)} [{dst_label()}].cbz")
         proof_pdf(ch / "input", ch / "work", ch / "output", ch / "output" / "relatorio.json",
-                  root / f"{safe(series)} - Cap. {chap_label(num)} [PT-BR] - prova.pdf", f"{series} — Cap. {num}")
+                  root / f"{safe(series)} - Cap. {chap_label(num)} [{dst_label()}] - prova.pdf", f"{series} — Cap. {num}")
         print(f"=== pronto em {time.time() - t:.0f}s: {cbz}")
         print(metrics.resumo_texto(m, f"{series} — Cap. {num}"))
         metrics.salvar(m, ch / "output", lib / "metricas.csv", series, num)

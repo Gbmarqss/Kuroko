@@ -7,7 +7,7 @@ from .llm import review_translate, escalate_with_crops, lint, STATS, reset_stats
 from . import metrics, sfx_br
 from .fontmatch import resolve_fonts
 from .render import clean, typeset, typeset_note, typeset_caption, over_art, is_caps
-from .lang import is_ja
+from .lang import is_ja, classic, SRC_LANGS, DST_LANGS
 import os
 from .qa import check_page
 
@@ -78,7 +78,7 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
                         r["sfx_ja"] = m; sfx_stats["ia"] += 1
                     sfx_keys.add((p["page"], it["id"]))
                 continue
-            k = sfx_br.apply(it, r) if r else None
+            k = sfx_br.apply(it, r) if r and classic() else None   # dicionário é EN -> PT-BR
             if k or (r and r.get("is_sfx")) or it.get("sfx_pass"):
                 sfx_keys.add((p["page"], it["id"]))
             if k:
@@ -162,10 +162,16 @@ def main():
     ap.add_argument("src"); ap.add_argument("work"); ap.add_argument("out")
     ap.add_argument("--provider", default="anthropic"); ap.add_argument("--skip-extract", action="store_true")
     ap.add_argument("--bible", default=None)
-    ap.add_argument("--lang", default=None, choices=["en", "ja"], help="idioma de origem (padrão: en)")
+    ap.add_argument("--lang", default=None, choices=SRC_LANGS, help="idioma de origem (padrão: en)")
+    ap.add_argument("--to", default=None, choices=DST_LANGS, help="idioma de destino (padrão: pt-br)")
+    ap.add_argument("--leitura", default=None, choices=["rtl", "ltr"], help="ordem de leitura (padrão: rtl p/ ja/en, ltr p/ os outros)")
     a = ap.parse_args()
     if a.lang:
         os.environ["MANGA_SRC_LANG"] = a.lang
+    if a.to:
+        os.environ["MANGA_DST_LANG"] = a.to
+    if a.leitura:
+        os.environ["MANGA_LEITURA"] = a.leitura
     bp = Path(a.bible) if a.bible else Path(a.work) / "biblia.json"
     bible = json.loads(bp.read_text()) if bp.exists() else {}
     _, _, m = translate_chapter(Path(a.src), Path(a.work), Path(a.out), a.provider, bible, a.skip_extract)

@@ -3,6 +3,8 @@ torch>=2.4
 transformers>=4.45
 huggingface_hub>=0.25
 rapidocr-onnxruntime>=1.2
+# OCR com acentos (pt, es, fr, it, de): PP-OCRv6
+rapidocr>=3.0
 onnxruntime>=1.18
 opencv-python-headless>=4.9
 pillow>=10.4
