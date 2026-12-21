@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/img/icone.png" width="160" alt="Ícone do Kuroko"></p>
+
 # Kuroko 黒子
 
 **Tradutor automático de mangá EN/JA → PT-BR que limpa os balões e diagrama o texto traduzido na página, sem estragar a arte.**
