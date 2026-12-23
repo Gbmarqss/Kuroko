@@ -167,3 +167,16 @@ Os testes rodam no GitHub Actions (Linux e Windows) a cada push.
 ## Uso responsável
 
 O Kuroko é uma ferramenta. Use-o só com obras que você tem direito de traduzir: licenciadas, próprias ou com autorização do detentor dos direitos. Não suba páginas de terceiros para este repositório.
+
+## Licença
+
+O código do Kuroko é licenciado sob a [GNU AGPL v3](LICENSE) (`AGPL-3.0-only`). Copyright © 2026 Gbmarqss.
+
+Em resumo: você pode usar, modificar e distribuir, inclusive comercialmente. Se distribuir uma versão modificada, ou
+oferecê-la pela internet, precisa disponibilizar o código dela sob a mesma licença. O que vale é o texto da licença.
+
+A AGPL não muda a licença do que é de terceiros:
+
+- as fontes em `kuroko/fonts/` seguem as [próprias licenças](kuroko/fonts/FONTES.md);
+- os trechos de *Black Jack ni Yoroshiku* em `docs/img/exemplos/` são © Shuho Sato, nos [termos do autor](https://densho810.com/free/);
+- os modelos de IA baixados na primeira execução seguem as licenças de quem os publicou.
