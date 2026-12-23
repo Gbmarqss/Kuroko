@@ -3,6 +3,8 @@ import sys
 
 
 def main():
+    from .config import terminal_utf8
+    terminal_utf8()
     cmd, args = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ("serve", [])
     if cmd == "serve":
         from .app import main as m; m(args)

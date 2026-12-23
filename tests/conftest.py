@@ -1,4 +1,4 @@
-import os, sys, stat
+import json, os, sys, stat
 from pathlib import Path
 import pytest
 
@@ -26,7 +26,11 @@ def cli_falsa(tmp_path, monkeypatch):
     for nome in ("claude", "codex", "agy"):
         if os.name == "nt":
             exe = tmp_path / f"{nome}.cmd"
-            exe.write_text(f'@set FAKE_CLI={nome}\r\n@"{sys.executable}" "{script}" %*\r\n')
+            js = tmp_path / "node_modules" / nome / "cli.js"; js.parent.mkdir(parents=True)
+            js.write_text("const r=require('child_process').spawnSync(" + json.dumps(sys.executable) + ",[" + json.dumps(str(script))
+                          + ",...process.argv.slice(2)],{stdio:'inherit',env:{...process.env,FAKE_CLI:'" + nome + "'}});process.exit(r.status)",
+                          encoding="utf-8")
+            exe.write_text(f'@"%dp0%\\node_modules\\{nome}\\cli.js" %*\r\n')
         else:
             exe = tmp_path / nome
             exe.write_text(f'#!/bin/sh\nFAKE_CLI={nome} exec "{sys.executable}" "{script}" "$@"\n')

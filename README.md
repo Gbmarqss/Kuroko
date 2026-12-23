@@ -138,16 +138,16 @@ Mais opções, variáveis de ambiente e como revisar: [docs/uso.md](docs/uso.md)
 - [Modelos de IA: custo e qualidade](docs/modelos.md)
 - [Japonês → PT-BR](docs/japones.md)
 - [LLM local no seu computador (Ollama, llama.cpp)](docs/llm-local.md)
-- [Fontes incluídas e licenças](fonts/FONTES.md)
+- [Fontes incluídas e licenças](kuroko/fonts/FONTES.md)
 
 ## Desenvolvimento
 
 ```
 kuroko/            código (pipeline, interface web em kuroko/web/, servidor MCP, provedores de IA)
+kuroko/fonts/      fontes livres usadas na diagramação
 tests/             testes (pytest); tests/stubs/ imita os programas oficiais, sem chamar IA nenhuma
 scripts/           benchmark de modelos e capturas da interface
 docs/              documentação, imagens (docs/img/{exemplos,interface,marca}) e a página de demonstração
-fonts/             fontes livres usadas na diagramação
 ```
 
 ```bash

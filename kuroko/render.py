@@ -7,7 +7,7 @@ import numpy as np
 from .lang import ja_chars
 from PIL import Image, ImageDraw, ImageFont
 
-FONTS = Path(__file__).resolve().parent.parent / "fonts"
+FONTS = Path(__file__).resolve().parent / "fonts"
 MIN_SIZE = 10
 
 

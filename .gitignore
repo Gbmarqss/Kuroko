@@ -20,3 +20,5 @@ docs/demo/lib/
 .env
 *.key
 .openrouter_key
+build/
+*.egg-info/

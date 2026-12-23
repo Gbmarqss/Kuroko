@@ -14,7 +14,9 @@ from . import metrics
 
 
 def safe(s):
-    return re.sub(r'[\\/:*?"<>|]+', "", s).strip()
+    """Nome de pasta/arquivo seguro. "" quando não sobra nome (vazio, "." e ".." sairiam da biblioteca)."""
+    s = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "", s).strip()
+    return "" if not s.strip(". ") else s
 
 
 def chap_label(num: str):
@@ -48,6 +50,8 @@ def package(series, number, pages, summary, url, dest: Path):
 
 
 def main():
+    from . import config
+    config.terminal_utf8()
     ap = argparse.ArgumentParser()
     ap.add_argument("pastas", nargs="+", help="pastas com as páginas de cada capítulo")
     ap.add_argument("--provider", default=os.environ.get("MANGA_LLM_PROVIDER", "anthropic"),
@@ -62,7 +66,8 @@ def main():
     ap.add_argument("--leitura", default=None, choices=["rtl", "ltr"],
                     help="ordem de leitura; fica na bíblia (padrão: rtl p/ ja/en, ltr p/ os outros)")
     a = ap.parse_args(); lib = Path(a.lib)
-    from . import config
+    if not safe(a.series):
+        raise SystemExit("--series: dê um nome válido à obra")
     config.aplicar_env()          # chaves guardadas pelo login (cofre do sistema)
     infos = []
     for u in a.pastas:
@@ -76,7 +81,7 @@ def main():
         series, num = info["series"], info["chapter"]
         root = lib / safe(series); ch = root / "capitulos" / f"cap{chap_label(num)}"
         bp = root / "biblia.json"
-        bible = json.loads(bp.read_text()) if bp.exists() else {"series": series}
+        bible = json.loads(bp.read_text(encoding="utf-8")) if bp.exists() else {"series": series}
         bible["lang"] = a.lang or bible.get("lang", "en")
         os.environ["MANGA_SRC_LANG"] = bible["lang"]
         bible["lang_dst"] = a.to or bible.get("lang_dst", "pt-br")
@@ -94,7 +99,7 @@ def main():
         print(f"=== {series} — capítulo {num}")
         pages, review, m = translate_chapter(ch / "input", ch / "work", ch / "output", a.provider, bible, a.skip_extract,
                                              set(a.paginas.split(",")) if a.paginas else None)
-        bp.write_text(json.dumps(bible, ensure_ascii=False, indent=1))
+        bp.write_text(json.dumps(bible, ensure_ascii=False, indent=1), encoding="utf-8")
         cbz = package(series, num, pages, review["chapter_summary"], info["url"],
                       root / f"{safe(series)} - Cap. {chap_label(num)} [{dst_label()}].cbz")
         proof_pdf(ch / "input", ch / "work", ch / "output", ch / "output" / "relatorio.json",

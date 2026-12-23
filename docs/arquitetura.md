@@ -76,7 +76,7 @@ No máximo 20 textos por capítulo vão para uma 2ª consulta, agora com o **rec
 
 ## 5. Fonte
 
-As letras do original são recortadas, binarizadas e comparadas com cada fonte da biblioteca (`fonts/`) desenhando o mesmo texto: espessura do traço, proporção e forma.
+As letras do original são recortadas, binarizadas e comparadas com cada fonte da biblioteca (`kuroko/fonts/`) desenhando o mesmo texto: espessura do traço, proporção e forma.
 Cada tipo de texto (fala, narração, texto contornado) usa **uma fonte por capítulo**, a mais votada. As falas só podem usar fontes de leitura fácil. A escolha é gravada na bíblia e repetida nos capítulos seguintes.
 
 ## 6. Limpeza e diagramação

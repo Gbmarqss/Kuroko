@@ -2,11 +2,13 @@ name: testes
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
   pytest:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
@@ -19,4 +21,33 @@ jobs:
       - name: Dependências
         run: pip install -r requirements.txt pytest
       - name: Testes
-        run: python -m pytest -q
+        run: python -m pytest -q --ignore=tests/test_ponta_a_ponta.py
+
+  ponta-a-ponta:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: modelos-${{ runner.os }}-v1
+      - name: Dependências
+        run: pip install -r requirements.txt pytest
+      - name: Traduz uma página pela interface
+        run: python -m pytest -q tests/test_ponta_a_ponta.py
+        env:
+          KUROKO_E2E: "1"
+      - name: O servidor abre
+        shell: bash
+        run: |
+          python -m kuroko serve --sem-navegador &
+          curl -sf --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8765/ | grep -qi kuroko

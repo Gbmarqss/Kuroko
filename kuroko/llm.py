@@ -225,7 +225,7 @@ def _from_cache(out):
 
 def _save(path, out):
     out = dict(out, _uso=STATS.get("last", {}))
-    path.write_text(json.dumps(out, ensure_ascii=False, indent=1))
+    path.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def _n_imgs(content):
@@ -432,13 +432,13 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
     """Capítulo em texto, em blocos de páginas. Itens com OCR ruim levam o recorte do texto."""
     cache = workdir / f"llm_review.json"
     if provider == "file":
-        return json.loads(cache.read_text())
+        return json.loads(cache.read_text(encoding="utf-8"))
     items, glossary, summaries, prev = [], list((bible or {}).get("glossary", [])), [], []
     # cache por texto: respostas de execuções anteriores valem mesmo se o tamanho dos blocos mudou
     old = {}
     for f in sorted(workdir.glob("llm_bloco_*.json")) + sorted(workdir.glob("llm_extra_*.json")):
         try:
-            for r in json.loads(f.read_text()).get("items", []):
+            for r in json.loads(f.read_text(encoding="utf-8")).get("items", []):
                 old[(str(r.get("page")), r.get("id"))] = r
         except Exception:
             pass
@@ -460,7 +460,7 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
         pend = workdir / f'pendente_{chunk[0]["page"]}-{chunk[-1]["page"]}.json'
         want_ids = [(p["page"], it["id"]) for p in chunk for it in p["items"]]
         if ck.exists():                      # bloco já traduzido numa execução anterior: não gasta API
-            out = json.loads(ck.read_text()); _from_cache(out)
+            out = json.loads(ck.read_text(encoding="utf-8")); _from_cache(out)
         elif want_ids and all(k in old for k in want_ids):   # mesmos textos, blocos de outro tamanho
             out = {"items": [dict(old[k], page=k[0]) for k in want_ids], "glossary": [], "chapter_summary": ""}
             STATS["blocos_cache"] += 1
@@ -475,7 +475,7 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
                 print(f"[llm] bloco {chunk[0]['page']}-{chunk[-1]['page']} ficou PENDENTE: {str(e)[:120]}", flush=True)
                 STATS["blocos_pendentes"] += 1
                 pend.write_text(json.dumps({"prompt": content[0]["text"], "arquivo_resposta": ck.name,
-                                            "schema": SCHEMA}, ensure_ascii=False, indent=1))
+                                            "schema": SCHEMA}, ensure_ascii=False, indent=1), encoding="utf-8")
                 out = {"items": [], "glossary": [], "chapter_summary": ""}
         want = {(p["page"], it["id"]) for p in chunk for it in p["items"]}
         got = [r for r in out.get("items", []) if (str(r.get("page")), r.get("id")) in want]
@@ -490,7 +490,7 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
             xp = workdir / f'pendente_extra_{chunk[0]["page"]}-{chunk[-1]["page"]}.json'
             xc = [{"type": "text", "text": chapter_payload(sub, b, prev)}]
             if xk.exists():
-                xo = json.loads(xk.read_text()); _from_cache(xo)
+                xo = json.loads(xk.read_text(encoding="utf-8")); _from_cache(xo)
             else:
                 try:
                     xo = call_llm(xc, provider); _save(xk, xo); xp.unlink(missing_ok=True)
@@ -498,7 +498,7 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
                     print(f"[llm] extra {xk.name} PENDENTE: {str(e)[:120]}", flush=True)
                     STATS["blocos_pendentes"] += 1
                     xp.write_text(json.dumps({"prompt": xc[0]["text"], "arquivo_resposta": xk.name,
-                                              "schema": SCHEMA}, ensure_ascii=False, indent=1))
+                                              "schema": SCHEMA}, ensure_ascii=False, indent=1), encoding="utf-8")
                     xo = {"items": []}
             extra = [r for r in xo.get("items", []) if (str(r.get("page")), r.get("id")) in missing]
             order = [(p["page"], it["id"]) for p in sub for it in p["items"]]
@@ -524,7 +524,7 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
         prev += [f'{r["ocr_fixed"]} => {r["translation"]}' for r in got if r["action"] == "translate"]
         print(f"[llm] bloco {chunk[0]['page']}-{chunk[-1]['page']}: {len(got)}/{len(want)} itens, {len(bad)} recortes de texto")
     result = {"items": items, "glossary": glossary, "chapter_summary": " ".join(s for s in summaries if s)}
-    cache.write_text(json.dumps(result, ensure_ascii=False, indent=1))
+    cache.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     return result
 
 
@@ -535,11 +535,11 @@ def escalate_with_crops(flagged, pages_img, pages, bible, workdir: Path, provide
         return empty
     if provider == "file":
         f = workdir / "llm_escalate.json"
-        return json.loads(f.read_text()) if f.exists() else empty
+        return json.loads(f.read_text(encoding="utf-8")) if f.exists() else empty
     ids = sorted(f'{r["page"]}#{r["id"]}' for r in flagged[:20])
     f = workdir / "llm_escalate.json"
     if f.exists():                                   # mesmo conjunto já revisado: não gasta API
-        old = json.loads(f.read_text())
+        old = json.loads(f.read_text(encoding="utf-8"))
         if old.get("ids") == ids:
             _from_cache(old)
             for r in old.get("items", []):

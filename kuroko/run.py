@@ -46,7 +46,7 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
         for p in paths:
             j = work / f"{p.stem}.json"
             if skip_extract and j.exists():
-                pages.append(refine_page(json.loads(j.read_text()), Image.open(p).convert("RGB"), work))
+                pages.append(refine_page(json.loads(j.read_text(encoding="utf-8")), Image.open(p).convert("RGB"), work))
             else:
                 pages.append(process_page(p, work))
     imgs = {p.stem: Image.open(p).convert("RGB") for p in paths}
@@ -99,7 +99,7 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
     arte = os.environ.get("MANGA_TEXTO_ARTE", "discreto")
     old_rep = []
     if only and (out / "relatorio.json").exists():
-        old_rep = [r for r in json.loads((out / "relatorio.json").read_text()).get("items", []) if r.get("page") not in only]
+        old_rep = [r for r in json.loads((out / "relatorio.json").read_text(encoding="utf-8")).get("items", []) if r.get("page") not in only]
     for p in pages:
         if only and p["page"] not in only and (out / f'{p["page"]}.png').exists():
             outputs.append(out / f'{p["page"]}.png'); continue
@@ -156,7 +156,7 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
     outputs.sort()
     (work / "traducao.json").write_text(json.dumps(
         [dict(r, page=k[0], id=k[1], font=fonts.get(k, {}).get("font")) for k, r in sorted(res.items())],
-        ensure_ascii=False, indent=1))
+        ensure_ascii=False, indent=1), encoding="utf-8")
     bible["fonts"] = learned
     known = {g["term"].lower() for g in bible.get("glossary", [])}
     bible.setdefault("glossary", []).extend(g for g in review.get("glossary", []) if g["term"].lower() not in known)
@@ -164,7 +164,7 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
     (out / "relatorio.json").write_text(json.dumps({"summary": review["chapter_summary"], "fonts": learned,
                                                     "llm": {k: v for k, v in STATS.items() if k != "last"},
                                                     "escalated": len(flagged), "items": report},
-                                                   ensure_ascii=False, indent=1))
+                                                   ensure_ascii=False, indent=1), encoding="utf-8")
     m = metrics.chapter_metrics(pages, list(res.values()), report, flagged,
                                 {k: v for k, v in STATS.items() if k != "last"}, mon.stop(), sfx_stats)
     n_tr = sum(1 for r in report if "id" in r)
@@ -184,7 +184,7 @@ def main():
     ap.add_argument("--leitura", default=None, choices=["rtl", "ltr"], help="ordem de leitura (padrão: rtl p/ ja/en, ltr p/ os outros)")
     a = ap.parse_args()
     from . import config
-    config.aplicar_env()
+    config.terminal_utf8(); config.aplicar_env()
     if a.lang:
         os.environ["MANGA_SRC_LANG"] = a.lang
     if a.to:
@@ -192,12 +192,12 @@ def main():
     if a.leitura:
         os.environ["MANGA_LEITURA"] = a.leitura
     bp = Path(a.bible) if a.bible else Path(a.work) / "biblia.json"
-    bible = json.loads(bp.read_text()) if bp.exists() else {}
+    bible = json.loads(bp.read_text(encoding="utf-8")) if bp.exists() else {}
     _, _, m = translate_chapter(Path(a.src), Path(a.work), Path(a.out), a.provider, bible, a.skip_extract,
                                 set(a.paginas.split(",")) if a.paginas else None)
     print(metrics.resumo_texto(m))
     metrics.salvar(m, Path(a.out), Path(a.out) / "metricas.csv")
-    bp.write_text(json.dumps(bible, ensure_ascii=False, indent=1))
+    bp.write_text(json.dumps(bible, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 if __name__ == "__main__":

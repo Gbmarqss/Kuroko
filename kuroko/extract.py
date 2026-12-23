@@ -73,7 +73,7 @@ def process_page(path: Path, workdir: Path):
                       "det_score": d["score"], **{"ocr": r["text"], "ocr_conf": r["conf"], "flags": r["flags"], "segments": r["segments"]}, "refined": True})
     data = {"page": path.stem, "size": img.size, "lang": src(), "items": items, "n_bubbles": len(bubbles)}
     sfx_pass(data, img)
-    (workdir / f"{path.stem}.json").write_text(json.dumps(data, ensure_ascii=False, indent=1))
+    (workdir / f"{path.stem}.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     return data
 
 if __name__ == "__main__":
@@ -125,5 +125,5 @@ def refine_page(data, img, workdir: Path):
         if b is not r:
             it.update({"ocr": b["text"], "ocr_conf": b["conf"], "flags": b["flags"], "segments": b["segments"]})
     if changed:
-        (workdir / f'{data["page"]}.json').write_text(json.dumps(data, ensure_ascii=False, indent=1))
+        (workdir / f'{data["page"]}.json').write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     return data

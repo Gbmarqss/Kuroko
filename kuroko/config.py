@@ -8,11 +8,20 @@ Nada disso vai para o repositório, para o CBZ ou para os relatórios.
 Logins de assinatura (Claude Code, Codex/ChatGPT) NÃO passam por aqui: quem guarda esses tokens é
 o programa oficial de cada empresa. O Kuroko só chama o programa.
 """
-import json, os, stat
+import json, os, stat, sys
 from pathlib import Path
 
 SERVICO = "kuroko"
 CHAVES = {"openrouter": "OPENROUTER_API_KEY", "gemini": "GEMINI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
+
+
+def terminal_utf8():
+    """O terminal do Windows costuma ser cp1252: imprimir japonês ou "→" derrubaria o programa."""
+    for s in (sys.stdin, sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
 
 
 def pasta_config() -> Path:
@@ -33,14 +42,14 @@ def biblioteca() -> Path:
 def ler_cfg() -> dict:
     f = pasta_config() / "config.json"
     try:
-        return json.loads(f.read_text())
+        return json.loads(f.read_text(encoding="utf-8"))
     except Exception:
         return {}
 
 
 def salvar_cfg(**kw):
     cfg = ler_cfg(); cfg.update(kw)
-    (pasta_config() / "config.json").write_text(json.dumps(cfg, ensure_ascii=False, indent=1))
+    (pasta_config() / "config.json").write_text(json.dumps(cfg, ensure_ascii=False, indent=1), encoding="utf-8")
     return cfg
 
 
@@ -61,7 +70,7 @@ def _arq() -> Path:
 
 def _ler_arq() -> dict:
     try:
-        return json.loads(_arq().read_text())
+        return json.loads(_arq().read_text(encoding="utf-8"))
     except Exception:
         return {}
 
@@ -79,7 +88,7 @@ def _gravar_privado(d):
     """Arquivo nasce já com permissão 0600 (sem janela em que outros usuários poderiam ler)."""
     f = _arq()
     fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, stat.S_IRUSR | stat.S_IWUSR)
-    with os.fdopen(fd, "w") as h:
+    with os.fdopen(fd, "w", encoding="utf-8") as h:
         h.write(json.dumps(d))
     os.chmod(f, stat.S_IRUSR | stat.S_IWUSR)
 

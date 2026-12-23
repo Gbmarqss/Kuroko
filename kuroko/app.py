@@ -16,7 +16,7 @@ from . import config, revisao
 from .batch import safe, chap_label
 
 WEB = Path(__file__).resolve().parent / "web"
-FONTS = Path(__file__).resolve().parent.parent / "fonts"
+FONTS = Path(__file__).resolve().parent / "fonts"
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
 PROVEDORES = ["anthropic", "claude-code", "codex", "gemini", "openrouter", "local", "manual", "antigravity"]
 
@@ -67,7 +67,7 @@ def pasta_cap(obra: str, cap: str) -> Path:
 
 def _json(p: Path, padrao=None):
     try:
-        return json.loads(p.read_text())
+        return json.loads(p.read_text(encoding="utf-8"))
     except Exception:
         return padrao
 
@@ -218,7 +218,7 @@ async def criar_obra(req: Request):
     d = await req.json(); nome = (d.get("nome") or "").strip()
     if not safe(nome):
         raise HTTPException(400, "dê um nome à obra")
-    root = lib() / safe(nome); root.mkdir(parents=True, exist_ok=True)
+    root = _dentro(lib() / safe(nome), lib()); root.mkdir(parents=True, exist_ok=True)
     bp = root / "biblia.json"
     bib = _json(bp, {}) or {"series": nome}
     bib.update({k: d[k] for k in ("lang", "leitura") if d.get(k)})
@@ -226,7 +226,7 @@ async def criar_obra(req: Request):
         bib["lang_dst"] = d["to"]
     if d.get("credito"):
         bib["credito"] = d["credito"]
-    bp.write_text(json.dumps(bib, ensure_ascii=False, indent=1))
+    bp.write_text(json.dumps(bib, ensure_ascii=False, indent=1), encoding="utf-8")
     return {"id": root.name}
 
 
@@ -244,7 +244,7 @@ def obra(obra: str):
 async def salvar_glossario(obra: str, req: Request):
     root = pasta_obra(obra); bp = root / "biblia.json"; bib = _json(bp, {})
     bib["glossary"] = [g for g in (await req.json()) if g.get("term")]
-    bp.write_text(json.dumps(bib, ensure_ascii=False, indent=1))
+    bp.write_text(json.dumps(bib, ensure_ascii=False, indent=1), encoding="utf-8")
     return {"ok": True}
 
 
@@ -256,8 +256,12 @@ def _salvar_imagens(dest: Path, arquivos):
     if not arquivos:
         raise HTTPException(400, "nenhuma imagem (png, jpg, webp) encontrada")
     dest.mkdir(parents=True, exist_ok=True)
-    for k, (_, b) in enumerate(arquivos, 1):
-        Image.open(io.BytesIO(b)).convert("RGB").save(dest / f"{k:03d}.png")
+    for k, (nome, b) in enumerate(arquivos, 1):
+        try:
+            im = Image.open(io.BytesIO(b)).convert("RGB")
+        except Exception:
+            raise HTTPException(400, f"não consegui abrir a imagem {nome}: arquivo corrompido?")
+        im.save(dest / f"{k:03d}.png")
     return len(arquivos)
 
 
@@ -269,18 +273,21 @@ async def novo_capitulo(obra: str, numero: str = Form(...), arquivos: list[Uploa
     cdir = root / "capitulos" / f"cap{chap_label(numero.strip())}"
     if (cdir / "input").exists():
         raise HTTPException(409, "esse capítulo já existe")
-    lista = []
+    lista = []; ja_existia = cdir.exists()
     for f in arquivos:
         b = await f.read()
         if f.filename.lower().endswith((".cbz", ".zip")):
-            with zipfile.ZipFile(io.BytesIO(b)) as z:
-                lista += [(Path(n).name, z.read(n)) for n in z.namelist() if not n.endswith("/") and "__MACOSX" not in n]
+            try:
+                with zipfile.ZipFile(io.BytesIO(b)) as z:
+                    lista += [(Path(n).name, z.read(n)) for n in z.namelist() if not n.endswith("/") and "__MACOSX" not in n]
+            except Exception:
+                raise HTTPException(400, f"não consegui abrir {f.filename}: arquivo corrompido ou com senha")
         else:
             lista.append((f.filename, b))
     try:
         n = _salvar_imagens(cdir / "input", lista)
-    except HTTPException:
-        shutil.rmtree(cdir, ignore_errors=True); raise
+    except Exception:            # nada pela metade: senão a nova tentativa diria "já existe"
+        shutil.rmtree(cdir / "input" if ja_existia else cdir, ignore_errors=True); raise
     return {"id": cdir.name, "paginas": n}
 
 
@@ -311,9 +318,9 @@ class Job:
 
     def rodar(self):
         self.estado = "rodando"
-        env = config.aplicar_env(dict(os.environ)); env["PYTHONUNBUFFERED"] = "1"
+        env = config.aplicar_env(dict(os.environ)); env["PYTHONUNBUFFERED"] = env["PYTHONUTF8"] = "1"
         try:
-            self.proc = subprocess.Popen(self.cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env,
+            self.proc = subprocess.Popen(self.cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", env=env,
                                          cwd=str(Path(__file__).resolve().parent.parent), bufsize=1)
             for linha in self.proc.stdout:
                 linha = linha.rstrip()
@@ -443,9 +450,11 @@ async def editar_item(obra: str, cap: str, pg: str, iid: int, req: Request):
         raise HTTPException(400, "ação inválida")
     if ok.get("estado") not in (None, "rascunho", "traduzido", "revisado", "aprovado"):
         raise HTTPException(400, "estado inválido")
-    if ok.get("font") and not (FONTS / ok["font"]).exists():
+    if ok.get("font") and ok["font"] not in {f.name for f in FONTS.glob("*.ttf")}:
         raise HTTPException(400, "fonte não encontrada")
-    return revisao.editar(pasta_cap(obra, cap) / "work", pg, iid, ok, autor=config.ler_cfg().get("papel", "você"))
+    work = pasta_cap(obra, cap) / "work"
+    it = revisao.editar(work, pg, iid, ok, autor=config.ler_cfg().get("papel", "você"))
+    return {**it, "pagina_aprovada": bool(revisao.ler(work)["paginas"].get(pg, {}).get("aprovada"))}
 
 
 @app.post("/api/obras/{obra}/cap/{cap}/qc")

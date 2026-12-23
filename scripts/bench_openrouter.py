@@ -8,7 +8,7 @@ from kuroko import llm
 # uso: python scripts/bench_openrouter.py MODELO1,MODELO2 PASTA_DO_CAPITULO 010,011,012
 # (PASTA_DO_CAPITULO precisa ter input/ e work/ de uma execução anterior)
 CH = Path(sys.argv[2]); PAGES = sys.argv[3].split(",")
-pages = [json.loads((CH / "work" / f"{p}.json").read_text()) for p in PAGES]
+pages = [json.loads((CH / "work" / f"{p}.json").read_text(encoding="utf-8")) for p in PAGES]
 imgs = {p: Image.open(CH / "input" / f"{p}.png").convert("RGB") for p in PAGES}
 bible = {"series": CH.name}
 content = [{"type": "text", "text": llm.chapter_payload(pages, bible)}]
@@ -31,7 +31,7 @@ def run(m):
         res = {"model": m, "ok": True, "secs": round(time.time() - t, 1), "coverage": f"{len(got & want)}/{len(want)}", "out": out}
     except Exception as e:
         res = {"model": m, "ok": False, "secs": round(time.time() - t, 1), "error": str(e)[:300]}
-    Path(f"scripts/bench_{m.replace('/', '_').replace(':', '_')}.json").write_text(json.dumps(res, ensure_ascii=False, indent=1))
+    Path(f"scripts/bench_{m.replace('/', '_').replace(':', '_')}.json").write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
     return res
 
 print("itens:", len(want), "| recortes:", (len(content) - 1) // 2)

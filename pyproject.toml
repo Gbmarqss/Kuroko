@@ -26,7 +26,7 @@ kuroko = "kuroko.__main__:main"
 packages = ["kuroko"]
 
 [tool.setuptools.package-data]
-kuroko = ["web/*"]
+kuroko = ["web/*", "fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

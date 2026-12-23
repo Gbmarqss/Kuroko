@@ -16,6 +16,7 @@ Na próxima renderização (--skip-extract) o texto editado substitui o da IA, c
 import json, time
 from pathlib import Path
 
+CAMPOS_PAGINA = ("translation", "short", "action", "font")      # mudam o desenho da página
 CAMPOS_TEXTO = ("translation", "short", "action", "ocr_fixed")
 
 
@@ -25,7 +26,7 @@ def caminho(work: Path) -> Path:
 
 def ler(work: Path) -> dict:
     try:
-        d = json.loads(caminho(work).read_text())
+        d = json.loads(caminho(work).read_text(encoding="utf-8"))
     except Exception:
         d = {}
     for k, v in (("itens", {}), ("qc", []), ("paginas", {}), ("historico", [])):
@@ -36,7 +37,7 @@ def ler(work: Path) -> dict:
 def salvar(work: Path, d: dict):
     Path(work).mkdir(parents=True, exist_ok=True)
     tmp = caminho(work).with_suffix(".tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1))
+    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(caminho(work))
 
 
@@ -55,6 +56,8 @@ def editar(work: Path, page, id_, mudancas: dict, autor="você"):
         if it.get(campo) != valor:
             d["historico"].append({"quando": agora, "chave": k, "campo": campo, "antes": it.get(campo), "depois": valor, "autor": autor})
             it[campo] = valor
+            if campo in CAMPOS_PAGINA and d["paginas"].get(page, {}).get("aprovada"):
+                d["paginas"][page]["aprovada"] = False      # quem aprovou viu a página antiga
     d["historico"] = d["historico"][-2000:]
     salvar(work, d)
     return it

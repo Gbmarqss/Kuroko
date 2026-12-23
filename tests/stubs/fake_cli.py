@@ -5,6 +5,8 @@ nome = os.environ.get("FAKE_CLI", "claude")
 argv = sys.argv[1:]
 if argv[:1] == ["--version"]:
     print(f"{nome} 0.0.0 (teste)"); sys.exit(0)
+for _s in (sys.stdin, sys.stdout):
+    _s.reconfigure(encoding="utf-8")
 entrada = sys.stdin.read()
 with open(os.environ["FAKE_CLI_LOG"], "a") as f:
     f.write(json.dumps({"cli": nome, "argv": argv, "cwd": os.getcwd(), "vazia": not os.listdir("."),

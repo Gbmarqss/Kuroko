@@ -50,3 +50,40 @@ def test_editor_edita_qc_e_aprova(cli, isolado):
 def test_caminhos_invalidos(cli):
     assert cli.get("/api/obras/..%2F..%2Fetc").status_code in (400, 404)
     assert cli.get("/api/obras/X/cap/../img/input/001.png").status_code in (400, 404)
+
+
+@pytest.mark.parametrize("nome", ["..", ".", " .. ", "/../", "..."])
+def test_obra_nao_sai_da_biblioteca(cli, isolado, nome):
+    assert cli.post("/api/obras", json={"nome": nome}).status_code == 400
+    assert not (Path(isolado) / "biblia.json").exists()
+
+
+def test_obra_com_nome_japones(cli):
+    nome = "ブラックジャック → ação"
+    assert cli.post("/api/obras", json={"nome": nome}).json() == {"id": nome}
+    assert cli.get("/api/obras").json()[0]["nome"] == nome
+
+
+def test_editar_desfaz_aprovacao(cli, isolado):
+    pagina_falsa(Path(isolado) / "lib")
+    base = "/api/obras/Obra Teste/cap/cap001"
+    aprovada = lambda: cli.get(base).json()["paginas"][0]["aprovada"]
+    cli.post(f"{base}/paginas/001/aprovar", json={"aprovada": True})
+    cli.put(f"{base}/itens/001/1", json={"nota": "x", "estado": "revisado"})
+    assert aprovada()                                   # não muda o desenho
+    r = cli.put(f"{base}/itens/001/1", json={"translation": "OUTRO"})
+    assert r.json()["pagina_aprovada"] is False and not aprovada()
+    cli.post(f"{base}/paginas/001/aprovar", json={"aprovada": True})
+    cli.put(f"{base}/itens/001/1", json={"translation": "OUTRO"})
+    assert aprovada()                                   # salvar o mesmo texto não desfaz
+
+
+@pytest.mark.parametrize("ruim", ["p2.png", "p2.zip"])
+def test_arquivo_corrompido_nao_trava_capitulo(cli, ruim):
+    cli.post("/api/obras", json={"nome": "O"})
+    png = io.BytesIO(); Image.new("RGB", (50, 80)).save(png, "PNG")
+    boa = ("arquivos", ("p1.png", png.getvalue(), "image/png"))
+    enviar = lambda *f: cli.post("/api/obras/O/capitulos", data={"numero": "1"}, files=list(f))
+    r = enviar(boa, ("arquivos", (ruim, b"lixo", "application/octet-stream")))
+    assert r.status_code == 400 and ruim in r.text
+    assert enviar(boa).status_code == 200

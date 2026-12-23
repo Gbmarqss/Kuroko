@@ -44,7 +44,7 @@ def pendentes(obra=None, limite=3):
         o = f.parents[3].name
         if obra and obra.lower() not in o.lower():
             continue
-        d = json.loads(f.read_text())
+        d = json.loads(f.read_text(encoding="utf-8"))
         out.append({"bloco": str(f.relative_to(_lib())), "obra": o, "capitulo": f.parents[1].name,
                     "prompt": d["prompt"], "schema": d["schema"]})
     return {"total": len(out), "blocos": out[:int(limite or 3)]}
@@ -54,7 +54,7 @@ def responder(bloco, resposta):
     f = (_lib() / bloco).resolve()
     if _lib().resolve() not in f.parents or not f.name.startswith("pendente_") or not f.exists():
         raise ValueError("bloco inválido")
-    d = json.loads(f.read_text())
+    d = json.loads(f.read_text(encoding="utf-8"))
     if isinstance(resposta, str):
         resposta = json.loads(resposta)
     itens = resposta.get("items")
@@ -67,7 +67,7 @@ def responder(bloco, resposta):
             raise ValueError(f"item {it.get('page')}#{it.get('id')} sem os campos {falta}")
     resposta.setdefault("glossary", []); resposta.setdefault("chapter_summary", "")
     resposta["_uso"] = {"model": "claude-code (mcp)"}
-    (f.parent / d["arquivo_resposta"]).write_text(json.dumps(resposta, ensure_ascii=False, indent=1))
+    (f.parent / d["arquivo_resposta"]).write_text(json.dumps(resposta, ensure_ascii=False, indent=1), encoding="utf-8")
     f.unlink()
     return {"ok": True, "gravado": d["arquivo_resposta"], "itens": len(itens),
             "faltam": pendentes(f.parents[3].name, 999)["total"]}
@@ -77,10 +77,10 @@ def redesenhar(obra, capitulo):
     root = (_lib() / obra).resolve(); cdir = root / "capitulos" / capitulo
     if _lib().resolve() not in root.parents or not cdir.exists():
         raise ValueError("obra ou capítulo não encontrado")
-    serie = json.loads((root / "biblia.json").read_text()).get("series", obra)
-    env = config.aplicar_env(dict(os.environ)); env.setdefault("ANTHROPIC_API_KEY", "dummy-sem-chave")
+    serie = json.loads((root / "biblia.json").read_text(encoding="utf-8")).get("series", obra)
+    env = config.aplicar_env(dict(os.environ)); env["PYTHONUTF8"] = "1"; env.setdefault("ANTHROPIC_API_KEY", "dummy-sem-chave")
     r = subprocess.run([sys.executable, "-m", "kuroko.batch", str(cdir), "--series", serie, "--lib", str(_lib()),
-                        "--provider", "anthropic", "--skip-extract"], capture_output=True, text=True, env=env,
+                        "--provider", "anthropic", "--skip-extract"], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
                        cwd=str(Path(__file__).resolve().parent.parent))
     linhas = [l for l in r.stdout.splitlines() if l.startswith(("[ok]", "=== pronto", "[llm]"))]
     return {"ok": r.returncode == 0, "resumo": linhas[-6:], "erro": r.stderr[-400:] if r.returncode else ""}
@@ -108,6 +108,7 @@ def _tratar(msg):
 
 
 def main():
+    config.terminal_utf8()
     if "--biblioteca" in sys.argv:
         os.environ["KUROKO_LIB"] = sys.argv[sys.argv.index("--biblioteca") + 1]
     for linha in sys.stdin:

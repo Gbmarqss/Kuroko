@@ -4,7 +4,7 @@ Uso no código:
     with medir("ocr"): ...          # soma o tempo da etapa
     mon = Monitor(); mon.start() ... mon.stop()   # amostra GPU (nvidia-smi) em segundo plano
 """
-import csv, difflib, json, os, re, resource, shutil, subprocess, threading, time
+import csv, difflib, json, os, re, shutil, subprocess, sys, threading, time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -33,6 +33,30 @@ def device():
         return "cpu"
 
 
+def _ram_pico_mb():
+    """Pico de memória do processo em MB (0 se o sistema não informar)."""
+    try:
+        if os.name == "nt":                       # `resource` só existe em Linux e Mac
+            import ctypes
+            from ctypes import wintypes as w
+
+            class PMC(ctypes.Structure):
+                _fields_ = [("cb", w.DWORD), ("PageFaultCount", w.DWORD)] + [(n, ctypes.c_size_t) for n in (
+                    "PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage", "QuotaPagedPoolUsage",
+                    "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage")]
+            k = ctypes.WinDLL("kernel32", use_last_error=True)
+            k.GetCurrentProcess.restype = w.HANDLE
+            k.K32GetProcessMemoryInfo.argtypes = [w.HANDLE, ctypes.POINTER(PMC), w.DWORD]
+            m = PMC(); m.cb = ctypes.sizeof(m)
+            ok = k.K32GetProcessMemoryInfo(k.GetCurrentProcess(), ctypes.byref(m), m.cb)
+            return round(m.PeakWorkingSetSize / 2**20, 0) if ok else 0
+        import resource
+        pico = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return round(pico / (2**20 if sys.platform == "darwin" else 1024), 0)      # Mac: bytes; Linux: KB
+    except Exception:
+        return 0
+
+
 class Monitor:
     """Amostra uso de GPU e VRAM via nvidia-smi a cada `passo` s, mais o pico de memória do torch."""
 
@@ -45,7 +69,7 @@ class Monitor:
         while not self._fim.wait(self.passo):
             try:
                 out = subprocess.run([self.smi, "--query-gpu=utilization.gpu,memory.used,memory.total,power.draw",
-                                      "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=5).stdout
+                                      "--format=csv,noheader,nounits"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5).stdout
                 vals = [float(x) if x.strip() not in ("[N/A]", "N/A") else 0.0 for x in out.splitlines()[0].split(",")]
                 self.amostras.append(vals)
             except Exception:
@@ -69,7 +93,7 @@ class Monitor:
         r = {"device": dv.principal(), "onde_roda": dv.resumo(), "avisos_dispositivo": list(dv.AVISOS),
              "segundos": round(time.time() - self.t0, 1),
              "cpu_segundos": round((c.user - self.cpu0.user) + (c.system - self.cpu0.system), 1),
-             "ram_pico_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 0)}
+             "ram_pico_mb": _ram_pico_mb()}
         try:
             import torch
             if torch.cuda.is_available():
@@ -183,7 +207,7 @@ CAMPOS_CSV = ["data", "obra", "capitulo", "paginas", "baloes", "textos", "sfx_2a
 
 
 def salvar(m, out_dir: Path, historico: Path, obra="", capitulo=""):
-    (out_dir / "metricas.json").write_text(json.dumps(m, ensure_ascii=False, indent=1))
+    (out_dir / "metricas.json").write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding="utf-8")
     s, ia = m["sistema"], m["ia"]
     row = {"data": time.strftime("%Y-%m-%d %H:%M"), "obra": obra, "capitulo": capitulo, "paginas": m["paginas"],
            "baloes": m["baloes_detectados"], "textos": m["textos"]["total"], "sfx_2a_passada": m["textos"]["sfx_2a_passada"],
@@ -194,7 +218,7 @@ def salvar(m, out_dir: Path, historico: Path, obra="", capitulo=""):
            "vram_pico_mb": s.get("vram_pico_mb", s.get("torch_vram_pico_mb", "")), "ram_pico_mb": s["ram_pico_mb"]}
     novo = not historico.exists()
     historico.parent.mkdir(parents=True, exist_ok=True)
-    with historico.open("a", newline="") as f:
+    with historico.open("a", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=CAMPOS_CSV)
         if novo:
             w.writeheader()
