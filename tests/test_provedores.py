@@ -49,3 +49,30 @@ def test_gemini_usa_endpoint_do_google(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "k")
     assert llm.call_llm(PEDIDO, "gemini")["chapter_summary"] == "ok"
     assert visto["url"].startswith("https://generativelanguage.googleapis.com/") and visto["auth"] == "Bearer k"
+
+
+def test_cmd_do_npm_vira_programa_real(tmp_path, monkeypatch):
+    """O .cmd do npm não passa pelo cmd.exe, que cortaria o prompt na 1ª quebra de linha."""
+    from kuroko import provedores as pv
+    js = tmp_path / "node_modules" / "@openai" / "codex" / "bin" / "codex.js"
+    js.parent.mkdir(parents=True); js.write_text("")
+    exe = tmp_path / "node_modules" / "@anthropic-ai" / "claude-code" / "bin" / "claude.exe"
+    exe.parent.mkdir(parents=True); exe.write_text("")
+    monkeypatch.setattr(pv.shutil, "which", lambda n: "NODE")
+    c = tmp_path / "codex.cmd"
+    c.write_text('IF EXIST "%dp0%\\node.exe" (\n  SET "_prog=%dp0%\\node.exe"\n)\n"%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\n')
+    assert pv.comando(str(c)) == ["NODE", str(js)]
+    c = tmp_path / "claude.cmd"
+    c.write_text('"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"   %*\n')
+    assert pv.comando(str(c)) == [str(exe)]
+    c = tmp_path / "outro.cmd"; c.write_text("@echo oi\n")
+    with pytest.raises(RuntimeError):
+        pv.comando(str(c))
+    assert pv.comando("/usr/bin/claude") == ["/usr/bin/claude"]
+
+
+def test_prompt_inteiro_chega_no_programa(cli_falsa):
+    llm.call_llm([{"type": "text", "text": "[001#1] 日本語 → ação"}], "claude-code")
+    a = _chamadas(cli_falsa)[-1]["argv"]
+    assert a[a.index("--system-prompt") + 1] == llm.system_prompt()
+    assert json.loads(a[a.index("--json-schema") + 1]) == llm.SCHEMA

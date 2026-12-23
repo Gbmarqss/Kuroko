@@ -7,7 +7,7 @@ import math, random, sys
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-FONTS = Path(__file__).resolve().parents[2] / "fonts"
+FONTS = Path(__file__).resolve().parents[2] / "kuroko" / "fonts"
 W, H = 1200, 1700
 random.seed(7)
 

@@ -15,7 +15,7 @@ import numpy as np
 from fontTools.ttLib import TTFont
 from PIL import Image, ImageDraw, ImageFont
 
-FONTS = Path(__file__).resolve().parent.parent / "fonts"
+FONTS = Path(__file__).resolve().parent / "fonts"
 PT_CHARS = "ÃÁÂÀÉÊÍÓÔÕÚÇãáâàéêíóôõúç"
 H = 48  # altura normalizada
 

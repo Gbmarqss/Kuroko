@@ -105,5 +105,5 @@ Para refazer a tradução de um bloco, apague o `llm_bloco_*.json` dele e rode d
 ## Dicas
 
 - **Modelo grátis caindo?** Coloque dois ou três em `MANGA_LLM_MODELS` e use `MANGA_TIMEOUT=90 MANGA_TRIES=1`. O lote não trava esperando.
-- **Mudou a fonte de uma obra?** Edite `"fonts"` na `biblia.json` (nomes dos arquivos em `fonts/`) ou apague essa chave para o Kuroko escolher de novo.
+- **Mudou a fonte de uma obra?** Edite `"fonts"` na `biblia.json` (nomes dos arquivos em `kuroko/fonts/`) ou apague essa chave para o Kuroko escolher de novo.
 - **Nome de personagem errado?** Corrija no `"glossary"` da `biblia.json`. Os próximos capítulos seguem a correção.

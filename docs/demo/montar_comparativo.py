@@ -6,7 +6,7 @@ import json, sys
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-FONTE = str(Path(__file__).resolve().parents[2] / "fonts" / "BarlowCondensed-SemiBold.ttf")
+FONTE = str(Path(__file__).resolve().parents[2] / "kuroko" / "fonts" / "BarlowCondensed-SemiBold.ttf")
 COR = {"text_bubble": (30, 120, 230), "text_free": (240, 120, 0), "bubble": (40, 170, 80)}
 NOME = {"text_bubble": "fala", "text_free": "texto livre / SFX"}
 

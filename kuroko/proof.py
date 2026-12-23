@@ -7,7 +7,7 @@ from .lang import dst_label
 
 
 def proof_pdf(input_dir: Path, work_dir: Path, output_dir: Path, report_path: Path, dest: Path, title=""):
-    rep = json.loads(report_path.read_text())
+    rep = json.loads(report_path.read_text(encoding="utf-8"))
     flagged, qa = {}, {}
     for r in rep["items"]:
         if "qa" in r:
@@ -19,7 +19,7 @@ def proof_pdf(input_dir: Path, work_dir: Path, output_dir: Path, report_path: Pa
     for out in sorted(output_dir.glob("*.png")):
         page = out.stem
         a = Image.open(input_dir / out.name).convert("RGB"); b = Image.open(out).convert("RGB")
-        pj = json.loads((work_dir / f"{page}.json").read_text())
+        pj = json.loads((work_dir / f"{page}.json").read_text(encoding="utf-8"))
         items = {it["id"]: it for it in pj["items"]}
         d = ImageDraw.Draw(b)
         for sx in pj.get("sfx_suspeitos", []):      # detector viu texto, OCR não leu: conferir no olho

@@ -496,7 +496,9 @@ async function telaEditor(obra, cap, n) {
     if (!Object.keys(mud).length) { st.sujo = false; pintaStatus(); return; }
     clearTimeout(st.auto); st.salvando = true; pintaStatus();
     try {
-      const ed = await api(`${base}/itens/${pq().id}/${i.id}`, { method: "PUT", body: mud });
+      const pag = pq();
+      const ed = await api(`${base}/itens/${pag.id}/${i.id}`, { method: "PUT", body: mud });
+      pag.aprovada = ed.pagina_aprovada;      // editar o texto ou a fonte desfaz a aprovação
       i.editado = Object.fromEntries(["translation", "short", "action", "ocr_fixed", "font"].filter((c) => c in ed).map((c) => [c, ed[c]]));
       i.estado = ed.estado || i.estado; i.nota = ed.nota ?? i.nota; i.comentarios = ed.comentarios || [];
       for (const [c, v] of Object.entries(mud)) if (c !== "comentario" && c !== "estado" && c !== "nota") st.d.historico.push({ quando: new Date().toISOString().replace("T", " "), chave: `${pq().id}#${i.id}`, campo: c, depois: v });
