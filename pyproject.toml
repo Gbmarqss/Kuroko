@@ -8,6 +8,7 @@ version = "0.2.0"
 description = "Tradutor de mangá: detecta balões, lê, traduz com IA, limpa e diagrama na página."
 readme = "README.md"
 requires-python = ">=3.10"
+license = { text = "AGPL-3.0-only" }
 dependencies = [
   "huggingface_hub>=0.25", "onnxruntime>=1.18", "rapidocr-onnxruntime>=1.2", "rapidocr>=3.0",
   "opencv-python-headless>=4.9", "pillow>=10.4", "numpy>=1.26", "wordfreq>=3.1", "fonttools>=4.50",
@@ -26,7 +27,7 @@ kuroko = "kuroko.__main__:main"
 packages = ["kuroko"]
 
 [tool.setuptools.package-data]
-kuroko = ["web/*", "fonts/*"]
+kuroko = ["web/*", "fonts/*", "fonts/licencas/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
