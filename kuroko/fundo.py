@@ -119,13 +119,15 @@ def _hex(c):
     return f"#{r:02x}{g:02x}{b:02x}"
 
 
-def estilo(arr, box):
+def estilo(arr, box, balao=False):
     """Cor da letra e do contorno quando o fundo é liso e a letra ou o fundo têm cor. None no caso comum
     (preto no branco), que segue a regra antiga."""
     f = analisar(arr, box)
     if f is None or not f.liso or (f.claro and not f.colorido):
         return None
     m = f.longe > 45
+    if balao:
+        m &= mascara_letras(f, box)     # o céu nos cantos da caixa, em volta do balão, não é letra
     if m.sum() < 30:
         return None
     h, w = m.shape; reg = arr[f.y0:f.y0 + h, f.x0:f.x0 + w]

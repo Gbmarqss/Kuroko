@@ -277,3 +277,15 @@ def test_capitulo_sem_registro_ou_nao_lido(tmp_path):
     c = pagina_falsa(tmp_path); assert do_capitulo(c / "work", {"formato": "tira"}) == "pagina"      # feito na versão antiga
     n = tmp_path / "novo"; n.mkdir(); (n / "documento.json").write_text('{"tipo": "pagina", "folhas": []}')
     assert do_capitulo(n, {"formato": "tira"}) == "tira"                                            # caiu antes de ler: ainda dá para trocar
+
+
+def test_ceu_em_volta_do_balao_nao_vira_cor_da_letra():
+    """A caixa do texto passa dos cantos do balão redondo: a letra preta continua preta."""
+    from PIL import Image, ImageDraw
+    from kuroko.texto import Fonte
+    from kuroko.fontmatch import FONTS, text_style
+    im = Image.new("RGB", (500, 220), (152, 205, 216)); ImageDraw.Draw(im).ellipse([30, 30, 470, 190], fill="white", outline="black")
+    f = Fonte(str(FONTS / "ComicNeue-Bold.ttf"), 26); caixa = [70, 60, 430, 160]
+    for k, t in enumerate(("WE ALWAYS WANTED", "A SUMMER HOME", "IN TUSCANY")):
+        f.desenhar(im, 250 - f.largura(t) / 2, 66 + 30 * k, t, "black", 0, "white")
+    st = text_style(im, {"kind": "text_bubble", "box": caixa, "segments": []}); assert st["fill"] == "black" and not st["outlined"]

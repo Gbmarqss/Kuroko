@@ -148,7 +148,7 @@ def _letter_like(mask, H):
 def text_style(page_img, item):
     """Cor do texto e contorno. Conta blocos do tamanho de uma letra em escuro e em claro:
     se as 'letras' são claras, é texto branco com contorno escuro."""
-    st = fundo.estilo(np.asarray(page_img), item["box"])      # fundo liso escuro ou colorido: mantém a cor original
+    st = fundo.estilo(np.asarray(page_img), item["box"], item.get("kind") == "text_bubble")      # fundo liso escuro ou colorido: mantém a cor original
     if st:
         return st
     g = np.array(page_img.convert("L"))
