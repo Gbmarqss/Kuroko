@@ -14,6 +14,8 @@ Cada chamada roda numa pasta vazia, sem ferramentas (nada de Bash/arquivos) e se
 import base64, json, os, re, shutil, subprocess, tempfile, time
 from pathlib import Path
 
+from .config import SEM_TERMINAL
+
 CLAUDE_MODEL = os.environ.get("MANGA_CLAUDE_CODE_MODEL", "sonnet")
 CLAUDE_MODEL_ESC = os.environ.get("MANGA_CLAUDE_CODE_MODEL_ESC", "opus")
 CODEX_MODEL = os.environ.get("MANGA_CODEX_MODEL", "")          # vazio = o padrão do Codex
@@ -55,7 +57,7 @@ def versao(nome):
     if not b:
         return None
     try:
-        r = subprocess.run([*comando(b), "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
+        r = subprocess.run([*comando(b), "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", **SEM_TERMINAL, timeout=20)
         return (r.stdout or r.stderr).strip().splitlines()[0] if (r.stdout or r.stderr).strip() else "?"
     except Exception:
         return None
@@ -93,7 +95,7 @@ def call_claude_code(content, system, schema, escalate=False):
     msg = {"type": "user", "message": {"role": "user", "content": [_sem_alt(x) for x in content]}}
     t = time.time()
     with tempfile.TemporaryDirectory(prefix="kuroko-cc-") as cwd:
-        r = subprocess.run(cmd, input=json.dumps(msg) + "\n", capture_output=True, text=True, encoding="utf-8", errors="replace",
+        r = subprocess.run(cmd, input=json.dumps(msg) + "\n", capture_output=True, text=True, encoding="utf-8", errors="replace", **SEM_TERMINAL,
                            timeout=TIMEOUT, cwd=cwd, env=_env_limpo())
     res = None
     for linha in r.stdout.splitlines():
@@ -137,7 +139,7 @@ def call_codex(content, system, schema, escalate=False):
                 f.write_bytes(base64.b64decode(x["source"]["data"]))
                 cmd += ["--image", str(f)]
         cmd.append("-")                         # prompt pela entrada padrão (sem limite de tamanho)
-        r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT, cwd=cwd, env=_env_limpo())
+        r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", **SEM_TERMINAL, timeout=TIMEOUT, cwd=cwd, env=_env_limpo())
         saida = (d / "resposta.json").read_text(encoding="utf-8") if (d / "resposta.json").exists() else ""
     if r.returncode != 0 and not saida:
         raise RuntimeError(f"Codex falhou (código {r.returncode}): {(r.stderr or r.stdout)[-300:]}")
@@ -171,7 +173,7 @@ def call_antigravity(content, system, schema, escalate=False):
     t = time.time()
     with tempfile.TemporaryDirectory(prefix="kuroko-agy-") as cwd:
         r = subprocess.run(cmd, input=json.dumps({"event": "user", "message": {"content": texto}}) + "\n",
-                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT + 60, cwd=cwd, env=_env_limpo())
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", **SEM_TERMINAL, timeout=TIMEOUT + 60, cwd=cwd, env=_env_limpo())
     res = None
     for linha in r.stdout.splitlines():
         try:

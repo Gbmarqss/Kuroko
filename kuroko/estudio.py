@@ -1,0 +1,52 @@
+"""O que o editor pede e precisa dos modelos ou do desenho. Roda no processo próprio dele (operario.py)."""
+import json, os
+from pathlib import Path
+
+from . import batch, desenho, edicao, revisao
+from .documento import Documento, abrir_rgb
+from .geometria import inside
+from .tira import do_capitulo
+
+
+def _preparar(cap):
+    """Idioma e leitura da obra, como na tradução do capítulo."""
+    cap = Path(cap); bib = json.loads((cap.parents[1] / "biblia.json").read_text(encoding="utf-8"))
+    batch.ambiente(bib, cap / "work"); return cap, bib
+
+
+def desenhar(cap, pg):
+    cap, bib = _preparar(cap)
+    return desenho.atualizar(cap, pg, bib)
+
+
+def ler_caixa(cap, pg, id_):
+    """OCR de uma caixa criada à mão; acha também o balão em volta dela, se houver."""
+    from .detect import detect
+    from .extract import ler_texto
+    cap, _ = _preparar(cap); work = cap / "work"; n = revisao.ler(work)["novos"].get(edicao.chave(pg, id_))
+    if not n:
+        return None
+    img = abrir_rgb(next((cap / "input").glob(f"{pg}.*"))); r = ler_texto(img, n["box"])
+    d = {"ocr": r["text"].strip(), "ocr_conf": r["conf"], "flags": r["flags"], "segments": r["segments"]}
+    if not n.get("bubble"):
+        b = next((x["box"] for x in detect(img, threshold=0.2) if x["label"] == "bubble" and x["score"] >= 0.4 and inside(n["box"], x["box"])), None)
+        if b:
+            d.update(kind="text_bubble", bubble=b)
+    edicao.gravar_leitura(work, pg, id_, d)
+    return d["ocr"]
+
+
+def psd(cap, pags, destino):
+    """Um arquivo em camadas com uma ou mais páginas. Devolve as fontes usadas."""
+    from . import psd as formato
+    cap, bib = _preparar(cap); doc = Documento.montar(cap / "input", do_capitulo(cap / "work", bib))
+    return formato.montar(cap, doc, pags, bib, Path(destino))
+
+
+def medir():
+    """Velocidade da detecção na GPU e na CPU desta máquina."""
+    from . import device
+    return [{"id": device.CURTO[p], "nome": device.NOME[p], "ms": ms and round(ms)} for p, ms in device.medir()]
+
+
+FUNCOES = {"desenhar": desenhar, "ler_caixa": ler_caixa, "psd": psd, "medir": medir}

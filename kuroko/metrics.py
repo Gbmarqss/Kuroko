@@ -8,6 +8,8 @@ import csv, difflib, json, os, re, shutil, subprocess, sys, threading, time
 from contextlib import contextmanager
 from pathlib import Path
 
+from .config import SEM_TERMINAL
+
 ETAPAS = {}
 
 
@@ -69,7 +71,7 @@ class Monitor:
         while not self._fim.wait(self.passo):
             try:
                 out = subprocess.run([self.smi, "--query-gpu=utilization.gpu,memory.used,memory.total,power.draw",
-                                      "--format=csv,noheader,nounits"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5).stdout
+                                      "--format=csv,noheader,nounits"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, **SEM_TERMINAL).stdout
                 vals = [float(x) if x.strip() not in ("[N/A]", "N/A") else 0.0 for x in out.splitlines()[0].split(",")]
                 self.amostras.append(vals)
             except Exception:
@@ -183,7 +185,8 @@ def resumo_texto(m, titulo=""):
         f"(fala {t['fala']}, livre/SFX {t['texto_livre']}; +{t['sfx_2a_passada']} SFX na 2ª passada, {t['sfx_nao_lidos']} não lidos)",
         f"│ OCR: confiança média {o['confianca_media']} · {o['leituras_suspeitas']} leituras suspeitas · {o['sem_leitura']} sem leitura",
         f"│ IA: {ia['calls']} pedidos agora ({ia['blocos_cache']} blocos do cache, {ia['blocos_pendentes']} pendentes) · "
-        f"tokens agora {ia['in']:,} entrada / {ia['out']:,} saída · total com cache {ia['in_total']:,} / {ia['out_total']:,}",
+        f"tokens agora {ia['in']:,} entrada / {ia['out']:,} saída · total com cache {ia['in_total']:,} / {ia['out_total']:,}"
+        + (f" · custou US$ {ia['usd']:.4f}" if ia.get("usd") else ""),
         f"│     recortes de imagem {ia['recortes_imagem']} · escalados {ia['escalados']} · modelos {ia['models'] or '-'}"
         + (f" · {ia['falhas']} respostas inválidas ({ia['in_falhas']:,}/{ia['out_falhas']:,} tokens perdidos)" if ia.get("falhas") else ""),
         f"│ Correções da IA: OCR corrigido em {ia['ocr_corrigido']}/{ia['textos_respondidos']} textos "

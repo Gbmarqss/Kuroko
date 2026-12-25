@@ -1,0 +1,119 @@
+"""O editor de verdade, num navegador: arrastar o texto, desfazer, caixa nova, pincel, páginas.
+
+Precisa de `pip install playwright` e do Chrome (ou KUROKO_CHROME com o caminho de um Chromium). Sem isso, é pulado."""
+import json, os, socket, threading, time
+import pytest
+from test_arquivos import como_lida
+from test_editor import BASE, cap, novas_paginas  # noqa: F401
+from test_memoria import falas
+from kuroko import edicao, revisao, roteiro
+
+pw = pytest.importorskip("playwright.sync_api")
+CHROME = os.environ.get("KUROKO_CHROME") or ("/opt/pw-browsers/chromium" if os.path.exists("/opt/pw-browsers/chromium") else None)
+
+
+@pytest.fixture
+def tela(cap):
+    import uvicorn
+    from kuroko import app, fila
+    novas_paginas(cap, 6)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0)); porta = s.getsockname()[1]
+    app.PORTA["n"] = porta
+    srv = uvicorn.Server(uvicorn.Config(app.app, host="127.0.0.1", port=porta, log_level="error")); th = threading.Thread(target=srv.run, daemon=True); th.start()
+    while not srv.started:
+        time.sleep(0.05)
+    try:
+        with pw.sync_playwright() as p:
+            try:
+                nav = p.chromium.launch(executable_path=CHROME) if CHROME else p.chromium.launch(channel="chrome")
+            except pw.Error as e:
+                pytest.skip(f"sem navegador: {str(e)[:80]}")
+            t = nav.new_page(viewport={"width": 1300, "height": 800}); t.set_default_timeout(15000); erros = []
+            t.on("pageerror", lambda e: erros.append(str(e))); t.goto(f"http://127.0.0.1:{porta}/#/obra/Obra Teste/cap/cap001"); t.wait_for_selector("img.pg")
+            yield t
+            nav.close(); assert not erros
+    finally:
+        srv.should_exit = True; th.join(10); fila.ESTUDIO.desligar()
+
+
+def pronto(t):
+    t.wait_for_timeout(100); t.wait_for_function("() => !/Atualizando|Salvando|Não salvo|Lendo/.test(document.querySelector('#status').innerText)", timeout=60000)
+
+
+def arrastar(t, de, para):
+    t.mouse.move(*de); t.mouse.down(); t.mouse.move((de[0] + para[0]) / 2, (de[1] + para[1]) / 2, steps=4); t.mouse.move(*para, steps=4); t.mouse.up()
+
+
+def meio(t, sel):
+    b = t.locator(sel).first.bounding_box(); return b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
+
+
+def test_letreiramento_na_pagina(tela, cap):
+    t, w = tela, cap / "work"; ed = lambda: revisao.ler(w)["itens"].get("001#1", {})
+    t.keyboard.press("Escape"); t.keyboard.press("3"); t.click("#roteiro .fala >> nth=0"); t.keyboard.press("r"); pronto(t); t.wait_for_selector(".alca.se")
+    z = t.locator(".folha").first.bounding_box()["width"] / 400; x, y = meio(t, ".caixa.sel")
+    arrastar(t, (x, y), (x + 60 * z, y + 200 * z)); pronto(t)
+    dx, dy = ed()["desl"]; assert abs(dx - 60) <= 2 and abs(dy - 200) <= 2                       # anda na medida da página, em qualquer zoom
+    t.wait_for_selector(".fantasma", state="detached"); a = t.locator(".caixa.sel").bounding_box(); x, y = meio(t, ".alca.se")
+    arrastar(t, (x, y), (x + 80 * z, y + 60 * z)); pronto(t); b = t.locator(".caixa.sel").bounding_box(); q = ed()["quadro"]
+    assert "desl" not in ed() and abs(b["x"] - a["x"]) < 3 and abs(b["width"] - a["width"] - 80 * z) < 4 and q[2] - q[0] > 80      # o canto oposto fica parado
+    x, y = meio(t, ".alca.giro"); cx, cy = meio(t, ".caixa.sel"); arrastar(t, (x, y), (cx + 200, cy)); pronto(t); assert abs(ed()["giro"] - 90) < 2
+    t.keyboard.press("ArrowRight"); t.keyboard.press("ArrowRight"); t.wait_for_timeout(500); pronto(t); assert ed()["quadro"][0] == q[0] + 2
+    for _ in range(4):
+        t.keyboard.press("Control+z"); pronto(t)
+    assert ed() == {} and t.locator("#bDesf").is_disabled()
+
+
+def test_caixa_nova_pincel_e_caixas_juntas(tela, cap):
+    t, w = tela, cap / "work"; t.keyboard.press("Escape"); t.keyboard.press("n"); f = t.locator(".folha").first.bounding_box(); z = f["width"] / 400
+    arrastar(t, (f["x"] + 200 * z, f["y"] + 400 * z), (f["x"] + 350 * z, f["y"] + 500 * z)); t.wait_for_selector("#roteiro .fala:has-text('+1')")
+    b = [i["box"] for i in edicao.pagina(w, "001")["items"] if i.get("novo")]; assert len(b) == 1 and all(abs(p - q) <= 2 for p, q in zip(b[0], [200, 400, 350, 500]))
+    t.keyboard.press("Escape"); t.keyboard.press("Escape"); t.click("#roteiro .fala >> nth=0"); t.click("#roteiro .fala >> nth=1", modifiers=["Shift"]); t.keyboard.press("m")
+    t.wait_for_function("() => document.querySelectorAll('#roteiro .fala').length === 2"); pronto(t)
+    t.keyboard.press("p"); arrastar(t, (f["x"] + 100 * z, f["y"] + 550 * z), (f["x"] + 200 * z, f["y"] + 550 * z)); t.wait_for_timeout(300); pronto(t)
+    tr = edicao.tracos(revisao.ler(w), "001"); assert len(tr) == 1 and abs(tr[0]["pts"][0][0] - 100) <= 2 and abs(tr[0]["pts"][-1][0] - 200) <= 6
+
+
+def test_rolagem_zoom_e_paginas(tela, cap):
+    t = tela; t.keyboard.press("Escape"); mont = lambda: t.locator(".linha-pg").count(); assert mont() < 6                        # só as próximas da tela
+    c = t.locator("#palco").bounding_box(); t.mouse.move(c["x"] + c["width"] / 2, c["y"] + 400)
+    for _ in range(6):
+        t.mouse.wheel(0, 500); t.wait_for_timeout(60)
+    t.wait_for_function("() => !document.querySelector('#status').innerText.startsWith('Página 1 ')")
+    t.keyboard.press("Control+0"); a = t.locator("#zNum").inner_text(); t.keyboard.down("Control"); t.mouse.wheel(0, -120); t.keyboard.up("Control"); t.wait_for_timeout(200); assert t.locator("#zNum").inner_text() != a
+    t.locator(".mini >> nth=0").drag_to(t.locator(".mini >> nth=2"), target_position={"x": 42, "y": 30}); t.wait_for_selector("#aviso:has-text('Página movida')")
+    assert [i["ocr"] for p in ("001", "002", "003") for i in edicao.pagina(cap / "work", p)["items"][:1]] == ["P2", "P3", "HELLO!"]
+
+
+def test_roteiro_e_psd_na_tela_de_exportar(tela, cap, tmp_path):
+    t = tela; como_lida(cap); url = t.url.split("#")[0]
+    for k in range(1, 7):
+        assert t.request.post(f"{url}{BASE[1:]}/paginas/{k:03d}/desenhar").ok
+    (cap.parents[1] / "Obra Teste - Cap. 001 [PT-BR].cbz").write_bytes(b"x")
+    t.goto(f"{url}#/obra/Obra Teste/cap/cap001/exportar"); t.wait_for_selector("#ePsd")
+    f = tmp_path / "r.docx"; f.write_bytes(roteiro.docx_bytes("X", [("001#1", "", "HELLO!", "E AÍ!", ""), ("009#1", "", "SUMIU", "Z", "")]))
+    with t.expect_file_chooser() as c:
+        t.click("#eRot")
+    c.value.set_files(str(f)); t.wait_for_selector(".mudanca"); m = t.locator("#modal").inner_text()
+    assert "1 tradução muda" in m and "OLÁ!" in m and "E AÍ!" in m and "SEM LUGAR NA PÁGINA (1)" in m.upper() and not revisao.ler(cap / "work")["itens"]
+    t.click("#rA"); t.wait_for_selector("text=Roteiro aplicado", timeout=60000); assert revisao.ler(cap / "work")["itens"]["001#1"]["translation"] == "E AÍ!"
+    t.wait_for_selector("#ePsd"); t.click("#ePsd"); t.wait_for_selector("text=PSD em camadas", timeout=60000)
+    # glossário trazido de uma planilha: entra na lista e só vale depois de salvar
+    g = tmp_path / "g.csv"; g.write_text("Original;Tradução\nGuild;Guilda\n", encoding="utf-8"); t.goto(f"{url}#/obra/Obra Teste"); t.click("#gMais")
+    with t.expect_file_chooser() as c:
+        t.click("text=Trazer de uma planilha")
+    c.value.set_files(str(g)); t.wait_for_selector("text=1 termo(s) novo(s)"); t.click("#gSalvar"); t.wait_for_timeout(400)
+    assert '"Guilda"' in (cap.parents[1] / "biblia.json").read_text(encoding="utf-8")
+
+
+def test_termo_trocado_no_balao_vale_para_a_obra(tela, cap):
+    t = tela; falas(cap, ("THE GUILD!", "A GUILDA!"), ("GUILD WAR", "GUERRA DA GUILDA")); url = t.url.split("#")[0]
+    from conftest import responder_tudo
+    responder_tudo(cap)
+    t.goto(f"{url}#/obra/Obra Teste"); t.wait_for_selector("[data-est=tratamento]"); t.select_option("[data-est=tratamento]", "voce"); t.wait_for_selector("text=Estilo salvo")
+    assert json.loads((cap.parents[1] / "biblia.json").read_text(encoding="utf-8"))["estilo"] == {"tratamento": "voce"} and "não gasta de novo" in t.locator("#est").inner_text()
+    t.goto(f"{url}#/obra/Obra Teste/cap/cap001"); t.wait_for_selector("#roteiro .fala"); t.click("#roteiro .fala"); t.wait_for_selector("#fTrad")
+    t.fill("#fTrad", "O GRÊMIO!"); t.locator("#fTrad").blur(); t.wait_for_selector("#sSim"); assert "Grêmio" in t.locator("#sugestao").inner_text()
+    t.click("#sSim"); t.wait_for_selector("#tA"); assert "GUERRA DA GRÊMIO" in t.locator("#modal").inner_text(); t.click("#tA"); t.wait_for_selector("text=Trocado em 1 texto(s)")
+    assert revisao.ler(cap / "work")["itens"]["002#1"]["translation"] == "GUERRA DA GRÊMIO" and "Grêmio" in t.locator("#painel").inner_text()

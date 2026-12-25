@@ -67,7 +67,11 @@ def responder(bloco, resposta):
             raise ValueError(f"item {it.get('page')}#{it.get('id')} sem os campos {falta}")
     resposta.setdefault("glossary", []); resposta.setdefault("chapter_summary", "")
     resposta["_uso"] = {"model": "claude-code (mcp)"}
-    (f.parent / d["arquivo_resposta"]).write_text(json.dumps(resposta, ensure_ascii=False, indent=1), encoding="utf-8")
+    dest = f.parent / d["arquivo_resposta"]
+    if dest.name.startswith("llm_extra_") and dest.exists():       # guarda também o que já tinha sido respondido antes
+        novos = {(str(i["page"]), i["id"]) for i in itens}
+        resposta["items"] = [i for i in json.loads(dest.read_text(encoding="utf-8"))["items"] if (str(i["page"]), i["id"]) not in novos] + itens
+    dest.write_text(json.dumps(resposta, ensure_ascii=False, indent=1), encoding="utf-8")
     f.unlink()
     return {"ok": True, "gravado": d["arquivo_resposta"], "itens": len(itens),
             "faltam": pendentes(f.parents[3].name, 999)["total"]}
@@ -78,10 +82,10 @@ def redesenhar(obra, capitulo):
     if _lib().resolve() not in root.parents or not cdir.exists():
         raise ValueError("obra ou capítulo não encontrado")
     serie = json.loads((root / "biblia.json").read_text(encoding="utf-8")).get("series", obra)
-    env = config.aplicar_env(dict(os.environ)); env["PYTHONUTF8"] = "1"; env.setdefault("ANTHROPIC_API_KEY", "dummy-sem-chave")
-    r = subprocess.run([sys.executable, "-m", "kuroko.batch", str(cdir), "--series", serie, "--lib", str(_lib()),
+    env = config.aplicar_env(config.ambiente()); env.setdefault("ANTHROPIC_API_KEY", "dummy-sem-chave")
+    r = subprocess.run([config.python(), "-m", "kuroko.batch", str(cdir), "--series", serie, "--lib", str(_lib()),
                         "--provider", "anthropic", "--skip-extract"], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
-                       cwd=str(Path(__file__).resolve().parent.parent))
+                       cwd=str(Path(__file__).resolve().parent.parent), **config.SEM_TERMINAL)
     linhas = [l for l in r.stdout.splitlines() if l.startswith(("[ok]", "=== pronto", "[llm]"))]
     return {"ok": r.returncode == 0, "resumo": linhas[-6:], "erro": r.stderr[-400:] if r.returncode else ""}
 
