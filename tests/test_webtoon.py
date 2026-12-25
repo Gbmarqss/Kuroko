@@ -257,7 +257,7 @@ def test_redesenhar_mantem_o_formato_do_capitulo(tmp_path, monkeypatch, lido, ob
     from kuroko import batch
     from kuroko.app import _formato_cap
     lib = tmp_path / "lib"; c = pagina_falsa(lib); bp = lib / "Obra Teste" / "biblia.json"
-    j = c / "work" / "001.json"; d = json.loads(j.read_text())
+    j = c / "work" / "001.json"; d = json.loads(j.read_text(encoding="utf-8"))
     for i in d["items"]:
         i["segments"] = [{"text": i["ocr"], "conf": i["ocr_conf"], "box": i["box"]}]; i["refined"] = True      # já relido: não carrega modelos
     j.write_text(json.dumps(dict(d, sfx_checked=True)))
@@ -265,11 +265,11 @@ def test_redesenhar_mantem_o_formato_do_capitulo(tmp_path, monkeypatch, lido, ob
         monkeypatch.setenv(k, v)
     def redesenhar():
         batch.main([str(c), "--series", "Obra Teste", "--lib", str(lib), "--provider", "manual", "--skip-extract"])
-        return json.loads((c / "work" / "documento.json").read_text())["tipo"]
+        return json.loads((c / "work" / "documento.json").read_text(encoding="utf-8"))["tipo"]
     (c / "work" / "documento.json").write_text(json.dumps({"tipo": lido, "folhas": []}))
     bp.write_text(json.dumps({"series": "Obra Teste", "formato": obra}))
     assert redesenhar() == lido and _formato_cap(c, {"formato": obra}) == lido
-    assert json.loads(bp.read_text())["formato"] == obra and os.environ["MANGA_LEITURA"] == ("ltr" if lido == "tira" else "")
+    assert json.loads(bp.read_text(encoding="utf-8"))["formato"] == obra and os.environ["MANGA_LEITURA"] == ("ltr" if lido == "tira" else "")
 
 
 def test_capitulo_sem_registro_ou_nao_lido(tmp_path):

@@ -25,7 +25,7 @@ def cli(isolado):
 def cap(isolado):
     c = pagina_falsa(Path(isolado) / "lib"); im = Image.new("RGB", (400, 600), "white"); d = ImageDraw.Draw(im)
     d.ellipse([5, 5, 210, 90], outline="black", width=2); d.rectangle([60, 40, 150, 54], fill="black"); im.save(c / "input" / "001.png")
-    r = json.loads((c / "work" / "llm_bloco_001-001.json").read_text())["items"]
+    r = json.loads((c / "work" / "llm_bloco_001-001.json").read_text(encoding="utf-8"))["items"]
     (c / "work" / "respostas.json").write_text(json.dumps([dict(x, lint=[]) for x in r]))
     (c.parents[1] / "biblia.json").write_text(json.dumps({"series": "Obra Teste", "fonts": {"dialogue": "ComicNeue-Bold.ttf", "caption": "LeagueGothic.ttf"}}))
     return c
@@ -33,10 +33,10 @@ def cap(isolado):
 
 def novas_paginas(c, n):
     """Páginas 002..n, cada uma de uma cor, com um texto e tradução próprios."""
-    its = json.loads((c / "work" / "respostas.json").read_text())
+    its = json.loads((c / "work" / "respostas.json").read_text(encoding="utf-8"))
     for k in range(2, n + 1):
         pg = f"{k:03d}"; Image.new("RGB", (400, 600), (k * 20, 100, 100)).save(c / "input" / f"{pg}.png")
-        d = json.loads((c / "work" / "001.json").read_text()); d["page"] = pg; d["items"][0]["ocr"] = f"P{k}"
+        d = json.loads((c / "work" / "001.json").read_text(encoding="utf-8")); d["page"] = pg; d["items"][0]["ocr"] = f"P{k}"
         (c / "work" / f"{pg}.json").write_text(json.dumps(d)); its.append(dict(its[0], page=pg, translation=f"T{k}"))
         (c / "work" / f"llm_bloco_{pg}-{pg}.json").write_text(json.dumps({"items": [its[-1]]}))
     (c / "work" / "respostas.json").write_text(json.dumps(its)); (c / "work" / "traducao.json").write_text(json.dumps(its))
@@ -127,13 +127,13 @@ def test_juntar_e_dividir(tmp_path):
 
 # ------------------------------------------------------------------ desenho
 def test_mover_girar_e_mudar_tamanho(cap):
-    bib = json.loads((cap.parents[1] / "biblia.json").read_text()); w = cap / "work"
+    bib = json.loads((cap.parents[1] / "biblia.json").read_text(encoding="utf-8")); w = cap / "work"
 
     def fazer(**m):
         if m:
             revisao.editar(w, "001", 1, m)
         assert desenho.atualizar(cap, "001", bib)
-        r = next(r for r in json.loads((cap / "output" / "relatorio.json").read_text())["items"] if r.get("id") == 1)
+        r = next(r for r in json.loads((cap / "output" / "relatorio.json").read_text(encoding="utf-8"))["items"] if r.get("id") == 1)
         return foto(cap), r
     a, r0 = fazer(); assert r0["used"] == "OLÁ!" and r0["estilo"] == "texto" and r0["fit"]
     b, r1 = fazer(desl=[60, 200])                       # o mesmo desenho, em outro lugar
@@ -155,13 +155,13 @@ def test_mover_girar_e_mudar_tamanho(cap):
 def test_caixa_sem_texto_embaixo_nao_apaga_a_arte(cap):
     im = Image.open(cap / "input" / "001.png").convert("RGB"); ImageDraw.Draw(im).line([200, 400, 390, 590], fill="black", width=9); im.save(cap / "input" / "001.png")
     w = cap / "work"; n = edicao.criar(w, "001", [210, 410, 380, 580], im.size); revisao.editar(w, "001", n, {"translation": "nota"})
-    desenho.atualizar(cap, "001", {}); r = next(r for r in json.loads((cap / "output" / "relatorio.json").read_text())["items"] if r.get("id") == n)
+    desenho.atualizar(cap, "001", {}); r = next(r for r in json.loads((cap / "output" / "relatorio.json").read_text(encoding="utf-8"))["items"] if r.get("id") == n)
     assert r["clean"] == "nenhuma" and (np.asarray(Image.open(w / "limpa" / "001.png").convert("RGB"))[400:] == np.asarray(im)[400:]).all()
 
 
 def test_maiusculas_so_no_texto_escolhido(cap):
     revisao.editar(cap / "work", "001", 1, {"translation": "Olá, você", "caixa": "normal"}); desenho.atualizar(cap, "001", {})
-    usado = lambda: next(r["used"] for r in json.loads((cap / "output" / "relatorio.json").read_text())["items"] if r.get("id") == 1)
+    usado = lambda: next(r["used"] for r in json.loads((cap / "output" / "relatorio.json").read_text(encoding="utf-8"))["items"] if r.get("id") == 1)
     assert usado() == "Olá, você"
     revisao.editar(cap / "work", "001", 1, {"caixa": None}); desenho.atualizar(cap, "001", {}); assert usado() == "OLÁ, VOCÊ"
 
@@ -199,11 +199,11 @@ def test_pincel_na_ordem_e_sem_refazer_o_que_ja_estava(tmp_path, monkeypatch):
 # ------------------------------------------------------------------ páginas
 def _estado(c):
     """{cor da página: o que está ligado a ela}"""
-    w = c / "work"; trad = {t["page"]: t["translation"] for t in json.loads((w / "respostas.json").read_text())}; ed = revisao.ler(w)
-    ia = {r["page"]: r["translation"] for f in w.glob("llm_bloco_*.json") for r in json.loads(f.read_text())["items"]}
+    w = c / "work"; trad = {t["page"]: t["translation"] for t in json.loads((w / "respostas.json").read_text(encoding="utf-8"))}; ed = revisao.ler(w)
+    ia = {r["page"]: r["translation"] for f in w.glob("llm_bloco_*.json") for r in json.loads(f.read_text(encoding="utf-8"))["items"]}
     out = {}
     for p in paginas.nomes(c):
-        d = json.loads((w / f"{p}.json").read_text()) if (w / f"{p}.json").exists() else {}
+        d = json.loads((w / f"{p}.json").read_text(encoding="utf-8")) if (w / f"{p}.json").exists() else {}
         out[p] = (Image.open(c / "input" / f"{p}.png").getpixel((399, 599))[0], d.get("page"), (d.get("items") or [{}])[0].get("ocr"), trad.get(p), ia.get(p),
                   ed["itens"].get(f"{p}#1", {}).get("translation"), [q["texto"] for q in ed["qc"] if q["page"] == p])
     return out
@@ -256,7 +256,7 @@ def test_so_pede_a_ia_o_que_falta(cap, monkeypatch):
     from kuroko import llm
     novas_paginas(cap, 2); w = cap / "work"; paginas.arranjar(cap, ["002", "001"]); pedidos = []
     monkeypatch.setattr(llm, "call_llm", lambda c, p, escalate=False: (pedidos.append(c[0]["text"]), {"items": [], "glossary": [], "chapter_summary": ""})[1])
-    pgs = [json.loads((w / f"{p}.json").read_text()) for p in ("001", "002")]
+    pgs = [json.loads((w / f"{p}.json").read_text(encoding="utf-8")) for p in ("001", "002")]
     for p in pgs:
         p["items"] = p["items"][:1]
     r = llm.review_translate(pgs, {}, w, "codex", {}); assert not pedidos and {i["page"]: i["translation"] for i in r["items"]} == {"001": "T2", "002": "OLÁ!"}
