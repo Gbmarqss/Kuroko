@@ -30,16 +30,16 @@ class Operario:
             if self.proc and self.proc.poll() is None and env == self.env:
                 return self.proc
         self.desligar()
-        p = subprocess.Popen([sys.executable, "-u", "-m", "kuroko.operario"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        p = subprocess.Popen([config.python(), "-u", "-m", "kuroko.operario"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
-                             cwd=str(Path(__file__).resolve().parent.parent))
+                             cwd=str(Path(__file__).resolve().parent.parent), **config.SEM_TERMINAL)
         with self._trava:
             self.proc, self.env = p, env
         return p
 
     def pedir(self, fn, **kw):
         """Chama uma função de estudio.py e devolve o resultado. Erro vira RuntimeError com a última linha do registro."""
-        env = dict(os.environ); env["PYTHONUNBUFFERED"] = env["PYTHONUTF8"] = "1"; reg = []
+        env = config.ambiente(); reg = []
         with self.vez:
             if self.rodar(secrets.token_hex(4), None, env, reg.append, pedido={"fn": fn, "kw": kw}):
                 raise RuntimeError(next((l for l in reversed(reg) if l.strip()), "o processo do editor parou"))
@@ -147,7 +147,7 @@ class Job:
                 return
             self.estado = "rodando"; self.inicio = time.time()
         salvar()
-        env = config.aplicar_env(dict(os.environ)); env["PYTHONUNBUFFERED"] = env["PYTHONUTF8"] = "1"
+        env = config.aplicar_env(config.ambiente())
         try:
             cod = OPERARIO.rodar(self.id, self.args(), env, self._linha, lambda: self.estado == "cancelado")
         except Exception as e:

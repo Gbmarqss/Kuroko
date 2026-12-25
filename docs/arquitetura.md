@@ -36,6 +36,7 @@ páginas ─► tira (só webtoon) ─► detect ─► sfx (2ª passada) ─►
 | `kuroko/estudio.py` | o que o editor pede ao processo dele: redesenhar uma página, ler uma caixa nova e gravar o PSD |
 | `kuroko/psd.py` | grava páginas em PSD com camadas e texto editável, sem biblioteca extra ([formato](#psd-em-camadas)) |
 | `kuroko/roteiro.py` | roteiro em Word e CSV, na ida e na volta, e o glossário em CSV |
+| `kuroko/janela.py` | o programa instalado: servidor sem terminal, janela própria e encerramento quando ela fecha ([como](#programa-instalado)) |
 | `kuroko/config.py` | pasta da biblioteca e chaves no cofre do sistema (ou arquivo 0600) |
 | `kuroko/login.py` | login do OpenRouter pelo navegador (OAuth PKCE) |
 | `kuroko/mcp.py` | servidor MCP: o Claude Code do usuário lista, responde e redesenha os blocos pendentes |
@@ -168,3 +169,9 @@ Cada camada também leva o desenho pronto, então a página abre igual mesmo sem
 Cada linha tem um código (`001#3`: página e número do texto). Na volta, o original da linha é conferido com o da página.
 Se não bate, porque as páginas mudaram de lugar, o texto é procurado pelo original; se ele não existe ou aparece mais de
 uma vez, a linha é mostrada como "sem lugar" em vez de ir para o balão errado. Linha sem tradução não apaga nada.
+
+## 11. Programa instalado
+
+O instalador do Windows leva o Python oficial embutido, as versões travadas em `packaging/windows/travado.txt` e o Kuroko como um pacote comum. Não há executável "congelado": os processos de tradução e o `pip` (usado pelo leitor de japonês) funcionam como numa instalação normal.
+
+O atalho roda `pythonw -m kuroko.janela`. A página mantém uma conexão aberta em `/api/vivo`; sem nenhuma por 15 s e sem tarefa em andamento, o servidor encerra. Um segundo clique no atalho encontra o servidor pela porta (8765 em diante) e só pede outra janela.

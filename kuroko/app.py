@@ -5,13 +5,13 @@
 Só escuta em 127.0.0.1 (nada fica exposto na rede). A biblioteca é a mesma do kuroko.batch:
 <biblioteca>/<Obra>/{biblia.json, capitulos/capNNN/{input,work,output}, *.cbz, *prova.pdf}
 """
-import io, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, zipfile
+import asyncio, importlib, importlib.util, io, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, zipfile
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import Body, FastAPI, HTTPException, Request, UploadFile, File, Form
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
@@ -29,6 +29,8 @@ PROVEDORES = ["anthropic", "claude-code", "codex", "gemini", "openrouter", "loca
 app = FastAPI(title="Kuroko", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=WEB), name="static")
 PORTA = {"n": 8765}
+VIVOS = {"n": 0, "janela": False}          # janelas abertas; janela = rodando como programa instalado (janela.py)
+JAPONES = {"estado": "", "linha": ""}
 
 
 @app.middleware("http")
@@ -127,13 +129,75 @@ def sistema():
             "aceleradores": [{"id": p, "nome": dv.NOME.get(p, p)} for p in cand],
             "gpu": any(p != "CPUExecutionProvider" for p in cand),
             "provedores": provs, "provedor_padrao": cfg.get("provedor") or next((p["id"] for p in provs if p["pronto"]), "codex"),
-            "python": sys.version.split()[0]}
+            "versao": config.versao(), "escolhido": cfg.get("dispositivo") or "auto", "fixo": "MANGA_DEVICE" in os.environ,
+            "mcp": f'claude mcp add kuroko -- "{config.python()}" -m kuroko.mcp'}
+
+
+@app.get("/api/app")
+def sobre():
+    return {"kuroko": config.versao(), "janela": VIVOS["janela"], "vivos": VIVOS["n"]}
+
+
+@app.get("/api/vivo")
+async def vivo():
+    """Fica aberto enquanto a janela existir: é assim que o programa sabe a hora de encerrar."""
+    async def sinal():
+        VIVOS["n"] += 1
+        try:
+            while True:
+                yield ": ok\n\n"
+                await asyncio.sleep(5)
+        finally:
+            VIVOS["n"] -= 1
+    return StreamingResponse(sinal(), media_type="text/event-stream")
+
+
+@app.post("/api/janela")
+def abrir_janela():
+    from . import janela
+    janela.abrir(f"http://localhost:{PORTA['n']}/"); return {"ok": True}
+
+
+@app.post("/api/medir")
+def medir():
+    return _estudio("medir")
+
+
+@app.get("/api/japones")
+def japones():
+    importlib.invalidate_caches()
+    return {**JAPONES, "instalado": importlib.util.find_spec("manga_ocr") is not None}
+
+
+@app.post("/api/japones")
+def instalar_japones():
+    """O leitor de japonês (manga-ocr) usa o PyTorch, grande demais para vir junto."""
+    if JAPONES["estado"] == "instalando":
+        return japones()
+    JAPONES.update(estado="instalando", linha="Começando...")
+
+    def rodar():
+        ult = ""
+        try:
+            p = subprocess.Popen([config.python(), "-m", "pip", "install", "--no-warn-script-location", "--disable-pip-version-check", "--progress-bar", "off", "manga-ocr>=0.1.14"],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", **config.SEM_TERMINAL)
+            for l in p.stdout:
+                if l.strip():
+                    ult = l.strip(); print(f"[japonês] {ult}")
+                    JAPONES["linha"] = ult[:160]
+            JAPONES.update({"estado": "", "linha": ""} if p.wait() == 0 else {"estado": "erro", "linha": ult[:300]})
+        except OSError as e:
+            JAPONES.update(estado="erro", linha=str(e))
+    threading.Thread(target=rodar, daemon=True).start()
+    return japones()
 
 
 @app.post("/api/config")
 async def salvar_config(req: Request):
     d = await req.json()
-    ok = {k: d[k] for k in ("provedor", "biblioteca", "tema", "papel") if k in d}
+    ok = {k: d[k] for k in ("provedor", "biblioteca", "tema", "papel", "dispositivo") if k in d}
+    if ok.get("dispositivo") not in (None, "auto", "cpu", "cuda", "dml", "coreml", "rocm"):
+        raise HTTPException(400, "dispositivo inválido")
     return config.salvar_cfg(**ok)
 
 

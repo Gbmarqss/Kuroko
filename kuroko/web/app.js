@@ -20,13 +20,20 @@ async function rota() {
     if (e instanceof Obsoleta || n !== rotaN) return; $("#app").innerHTML = topo("") + `<div class="pagina"><div class="miolo"><div class="cartao vazio">${esc(e.message)}<br><br><a href="#/">Voltar ao início</a></div></div></div>`; ligarTema(); }
 }
 addEventListener("hashchange", rota);
+// instalado no Windows, o programa vive enquanto houver uma janela aberta. Uma aba só segura o sinal (o navegador limita as conexões)
+api("/api/app").then((a) => a.janela && navigator.locks.request("kuroko-vivo", () => new Promise(() => {
+  const s = new EventSource("/api/vivo"); let caiu;
+  s.onopen = () => clearTimeout(caiu);
+  s.onerror = () => { clearTimeout(caiu); caiu = setTimeout(async () => { try { await api("/api/app"); } catch { modal(`<h2>O Kuroko foi encerrado</h2><p>O que você fez está salvo. Abra de novo pelo atalho.</p>`); } }, 4000); };
+}))).catch(() => {});
 
 // ================================================================ INÍCIO
 async function telaInicio(n) {
   const [sis, obras] = await Promise.all([api("/api/sistema"), api("/api/obras")]);
   vigente(n);
   if (location.hash.includes("conectado=openrouter")) { aviso("OpenRouter conectado"); history.replaceState(null, "", "#/"); }
-  const provs = sis.provedores.map((p) => `
+  AJUDA.manual = AJUDA.manual.replace("claude mcp add kuroko -- python -m kuroko.mcp", esc(sis.mcp));
+  const prov = (p) => `
     <div class="prov">
       <input type="radio" name="prov" value="${p.id}" ${sis.provedor_padrao === p.id ? "checked" : ""} title="Usar por padrão">
       <div style="flex:1;min-width:0">
@@ -36,7 +43,10 @@ async function telaInicio(n) {
         ${p.nota ? `<div class="mu peq" style="margin-top:2px">${esc(p.nota)}</div>` : ""}
         <div class="acoes">${acoesProv(p)}</div>
       </div>
-    </div>`).join("");
+    </div>`;
+  // à vista: a escolhida e as prontas. O MCP está sempre "pronto", mas só interessa a quem já usa
+  const [vista, resto] = sis.provedores.reduce((r, p) => (r[p.id === sis.provedor_padrao || (p.pronto && p.id !== "manual") ? 0 : 1].push(p), r), [[], []]);
+  const nenhuma = !vista.some((p) => p.pronto), gpu = sis.aceleradores.filter((a) => a.id !== "CPUExecutionProvider");
   const linhas = obras.map((o) => `<tr class="clic" data-id="${esc(o.id)}"><td><b>${esc(o.nome)}</b></td>
       <td class="mu">${LANGS[o.lang] || o.lang} → ${LANGS[o.to] || o.to}</td><td>${o.capitulos}</td><td class="mu">${quando(o.alterado)}</td></tr>`).join("");
   $("#app").innerHTML = topo("<b>Início</b>") + `<div class="pagina"><div class="miolo"><div class="grade">
@@ -46,16 +56,31 @@ async function telaInicio(n) {
         : `<div class="vazio">Nenhuma obra ainda.<br>Crie uma e envie as páginas de um capítulo (imagens, .cbz ou .zip).</div>`}
     </div>
     <div>
-      <div class="cartao"><h2>Inteligência artificial</h2><div class="mu peq" style="margin-bottom:6px">Escolha quem traduz. As contas de assinatura usam o programa oficial de cada empresa, já logado no seu computador.</div>${provs}</div>
+      <div class="cartao"><h2>Inteligência artificial</h2><div class="mu peq" style="margin-bottom:6px">Escolha quem traduz. As contas de assinatura usam o programa oficial de cada empresa, já logado no seu computador.</div>${vista.map(prov).join("")}
+        ${resto.length ? `<details ${nenhuma ? "open" : ""}><summary class="mais-prov">Conectar outra</summary>${resto.map(prov).join("")}</details>` : ""}</div>
       <div class="cartao"><h2>Esta máquina</h2>
-        <div class="linha"><span class="ponto ${sis.gpu ? "ok" : ""}"></span><span>${sis.gpu ? "Aceleração de GPU disponível" : "Só CPU (funciona, mais devagar)"}</span></div>
-        <div class="mu peq" style="margin-top:6px">${sis.aceleradores.map((a) => esc(a.nome)).join(" · ")}</div>
+        ${gpu.length ? `<label class="campo"><span>Achar balões e limpar a arte com</span><select id="disp" ${sis.fixo ? 'disabled title="Definido por MANGA_DEVICE"' : ""}>${ops([["auto", "Automático (placa de vídeo, se funcionar)"], ["cpu", "Processador"]], sis.escolhido)}</select></label>
+          <div class="linha"><span class="mu peq" id="medida">${gpu.map((a) => esc(a.nome)).join(" · ")}</span><span class="espaco"></span>${sis.fixo ? "" : '<button class="btn peq" id="bMedir" title="Mede as duas opções nesta máquina e fica com a mais rápida">Testar velocidade</button>'}</div>`
+        : '<div>Usa o processador (sem placa de vídeo compatível).</div>'}
         <div class="mu peq" style="margin-top:8px">Biblioteca: <span class="mono">${esc(sis.biblioteca)}</span></div>
+        <div class="mu peq" style="margin-top:4px">Kuroko ${esc(sis.versao)}</div>
       </div>
     </div></div></div></div>`;
   ligarTema();
   $$("tr.clic").forEach((tr) => tr.addEventListener("click", () => (location.hash = `#/obra/${enc(tr.dataset.id)}`)));
   $("#bNova").addEventListener("click", novaObra);
+  const dispositivo = (v) => api("/api/config", { method: "POST", body: { dispositivo: v } });
+  $("#disp") && ($("#disp").onchange = async (e) => { try { await dispositivo(e.target.value); aviso("Salvo"); } catch (x) { aviso(x.message, true); } });
+  $("#bMedir") && ($("#bMedir").onclick = async (e) => {
+    e.target.disabled = true; $("#medida").textContent = "Testando... na primeira vez, baixa o modelo.";
+    try {
+      const r = await api("/api/medir", { method: "POST" }), bons = r.filter((x) => x.ms).sort((a, b) => a.ms - b.ms), v = bons[0]?.id === "cpu" ? "cpu" : "auto";
+      if (!$("#medida")) return;
+      $("#medida").textContent = r.map((x) => `${x.nome}: ${x.ms ? `${(x.ms / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} s por página` : "não funcionou"}`).join(" · ");
+      await dispositivo(v); $("#disp").value = v; aviso(v === "cpu" ? "O processador é mais rápido aqui" : "A placa de vídeo é mais rápida aqui");
+    } catch (x) { aviso(x.message, true); }
+    if ($("#bMedir")) $("#bMedir").disabled = false;
+  });
   $$('input[name=prov]').forEach((r) => r.addEventListener("change", async () => { await api("/api/config", { method: "POST", body: { provedor: r.value } }); aviso("Provedor padrão salvo"); }));
   $$("[data-acao]").forEach((b) => b.addEventListener("click", () => acaoProv(b.dataset.acao, b.dataset.p)));
 }
@@ -147,6 +172,7 @@ function previsao(e) {
 }
 async function telaObra(id, n) {
   const [o, sis] = await Promise.all([api(`/api/obras/${enc(id)}`), api("/api/sistema")]);
+  const jp = o.lang === "ja" ? await api("/api/japones") : { instalado: true };
   vigente(n);
   const prontos = sis.provedores.filter((p) => p.pronto);
   const linhas = o.capitulos.map((c) => {
@@ -161,6 +187,7 @@ async function telaObra(id, n) {
   }).join("");
   $("#app").innerHTML = topo(`<a href="#/">Início</a> / <b>${esc(o.nome)}</b> <button class="btn ico peq fant" id="bObra" title="Opções da obra" aria-label="Opções da obra">${ICO.pontos}</button>`) + `<div class="pagina"><div class="miolo"><div class="grade">
     <div>
+      ${jp.instalado ? "" : '<div class="sugestao" id="jp"></div>'}
       <div class="cartao">
         <div class="cab"><h2>Capítulos</h2><span class="mu peq">${LANGS[o.lang] || o.lang} → ${LANGS[o.to] || o.to}</span><span class="espaco"></span>
           <select id="fmtSel" style="width:auto" title="Vale para os capítulos ainda não traduzidos">${Object.entries(FORMATOS).map(([k, v]) => `<option value="${k}" ${k === o.formato ? "selected" : ""}>${v}</option>`).join("")}</select>
@@ -207,6 +234,17 @@ async function telaObra(id, n) {
       for (const t of mudou) { const r = await trocarTermo(id, t); if (r?.jobs.length) { aviso(`Trocado em ${r.textos.length} texto(s)`); acompanhar(); } }
     } catch (e) { aviso(e.message, true); }
   };
+  const leitorJapones = (r) => {
+    const el = $("#jp"); if (!el) return;
+    if (r.instalado && !r.estado) { el.remove(); return aviso("Leitor de japonês instalado"); }
+    const indo = r.estado === "instalando";
+    el.innerHTML = `<div class="linha"><div style="flex:1"><b>${indo ? "Instalando o leitor de japonês..." : "Falta o leitor de japonês"}</b>
+      <div class="mu peq" style="overflow-wrap:anywhere">${indo ? esc(r.linha) : r.estado === "erro" ? `Não deu certo: ${esc(r.linha)}` : "Baixa cerca de 300 MB, uma vez só. Precisa de 1,5 GB livre."}</div></div>
+      ${indo ? "" : `<button class="btn pri" id="jpI">${r.estado === "erro" ? "Tentar de novo" : "Instalar"}</button>`}</div>`;
+    if (indo) setTimeout(async () => { if ($("#jp") === el) leitorJapones(await api("/api/japones").catch(() => r)); }, 1500);
+    else $("#jpI").onclick = async () => { try { leitorJapones(await api("/api/japones", { method: "POST" })); } catch (e) { aviso(e.message, true); } };
+  };
+  if (!jp.instalado) leitorJapones(jp);
   // estilo: salvo a cada mudança
   $$("[data-est]").forEach((c) => (c.onchange = async () => {
     try { await api(`/api/obras/${enc(id)}/estilo`, { method: "PUT", body: Object.fromEntries($$("[data-est]").map((x) => [x.dataset.est, x.value])) }); aviso("Estilo salvo. Vale para o que for traduzido daqui para a frente"); }

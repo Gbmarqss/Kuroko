@@ -24,6 +24,31 @@ def terminal_utf8():
             pass
 
 
+# programas chamados pelo Kuroko não abrem um terminal preto por cima da janela no Windows
+SEM_TERMINAL = {"creationflags": 0x08000000} if os.name == "nt" else {}
+
+
+def python() -> str:
+    """O Python deste Kuroko, com entrada e saída (no Windows, o atalho usa o pythonw, que não tem)."""
+    p = Path(sys.executable)
+    return str(p.with_name("python.exe")) if p.name.lower() == "pythonw.exe" else str(p)
+
+
+def versao() -> str:
+    from importlib.metadata import PackageNotFoundError, version
+    try:
+        return version("kuroko")
+    except PackageNotFoundError:            # rodando direto da pasta do código
+        return "dev"
+
+
+def ambiente() -> dict:
+    """Ambiente dos processos de tradução e do editor. O que veio do sistema (MANGA_DEVICE) vale mais que a tela."""
+    env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1"}
+    env.setdefault("MANGA_DEVICE", ler_cfg().get("dispositivo") or "auto")
+    return env
+
+
 def pasta_config() -> Path:
     base = os.environ.get("APPDATA") if os.name == "nt" else os.environ.get("XDG_CONFIG_HOME")
     d = Path(base or Path.home() / ".config") / "kuroko"

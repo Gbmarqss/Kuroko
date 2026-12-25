@@ -16,7 +16,7 @@ de comando na mesma obra.
 
 | Tela | Para quê |
 |---|---|
-| **Início** | obras, escolha da IA (login ou chave) e o que esta máquina tem (GPU ou CPU) |
+| **Início** | obras, a IA que traduz (as outras ficam em "Conectar outra") e, com placa de vídeo, a escolha entre placa e processador com teste de velocidade |
 | **Obra** | capítulos com etapa (novo, IA pendente, em revisão, pronto, aprovado), envio de páginas (imagens, `.cbz`, `.zip`, arrastando), fila de tradução com progresso e cancelar, estilo da tradução e glossário da obra ([memória](#o-que-o-kuroko-aprende-com-você)), previsão de gasto |
 | **Editor** | a página no centro, a lista de textos à esquerda e um único painel à direita que muda com o modo |
 | **Exportar** | checagens antes de publicar, CBZ, PDF de prova, PNGs em `.zip`, fatias para plataformas de webtoon, PSD em camadas, roteiro em Word ou planilha ([detalhes](#continuar-em-outro-programa)), abrir a pasta |

@@ -51,7 +51,7 @@ input[type=text], input[type=password], input[type=number], select, textarea {
 input:focus, select:focus, textarea:focus { border-color: var(--ac); box-shadow: 0 0 0 3px var(--acSoft); }
 textarea { resize: vertical; min-height: 64px; line-height: 1.45; }
 label.campo { display: block; margin-bottom: 10px; } label.campo > span { display: block; color: var(--mu); font-size: 12px; margin-bottom: 4px; }
-.linha { display: flex; gap: 8px; align-items: center; } .linha > * { min-width: 0; }
+.linha { display: flex; gap: 8px; align-items: center; } .linha > * { min-width: 0; } .linha > .btn { flex: none; }
 
 /* etiquetas */
 .tag { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 10px; font-size: 11px;
@@ -199,3 +199,4 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px soli
 .mudanca del { color: var(--mu); }
 label.mudanca { grid-template-columns: 92px 1fr; cursor: pointer; }
 .sugestao { background: var(--acSoft); border: 1px solid var(--ac); border-radius: 8px; padding: 10px; margin-bottom: 12px; }
+summary { cursor: pointer; } .mais-prov { padding: 10px 0 4px; color: var(--ac); font-weight: 500; }

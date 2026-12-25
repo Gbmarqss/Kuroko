@@ -1,0 +1,79 @@
+"""O Kuroko como programa instalado: abre a janela, reaproveita o que já está ligado e encerra quando ela fecha."""
+import json, os, subprocess, sys, time, urllib.request
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from kuroko import config, device, fila, janela
+
+RAIZ = Path(__file__).resolve().parent.parent
+
+
+def test_vigia_so_encerra_sem_janela_e_sem_trabalho(monkeypatch):
+    from types import SimpleNamespace as N
+    monkeypatch.setattr(janela, "SEM_JANELA", 2); agora = [0.0]; srv = N(should_exit=False); vivos = {"n": 0}; ocupado = [False]
+    def passar(s):                                    # uma linha do tempo: abre, fecha com tradução rodando, a tradução acaba
+        agora[0] += 1; vivos["n"] = int(5 < agora[0] < 20); ocupado[0] = agora[0] < 40
+        assert agora[0] < 60
+    monkeypatch.setattr(janela.time, "sleep", passar); monkeypatch.setattr(janela.time, "monotonic", lambda: agora[0])
+    janela._vigiar(srv, vivos, lambda: ocupado[0]); assert srv.should_exit and 41 < agora[0] < 45
+
+
+def _esperar(fn, s=40):
+    fim = time.time() + s
+    while time.time() < fim:
+        if v := fn():
+            return v
+        time.sleep(.2)
+    raise AssertionError("demorou demais")
+
+
+def test_abre_reaproveita_e_encerra(isolado, monkeypatch):
+    for p in janela.PORTAS:                            # um Kuroko de verdade aberto nesta máquina não entra no teste
+        if janela._e_kuroko(p):
+            pytest.skip("há um Kuroko aberto")
+    marca = isolado / "aberto.txt"; nav = isolado / ("nav.cmd" if os.name == "nt" else "nav.sh")
+    nav.write_text(f'@echo %1>>"{marca}"\r\n' if os.name == "nt" else f'#!/bin/sh\necho "$1" >> "{marca}"\n'); nav.chmod(0o755)
+    env = dict(os.environ, KUROKO_NAVEGADOR=str(nav), KUROKO_FECHAR_APOS="1"); cmd = [sys.executable, "-m", "kuroko.janela"]
+    abertas = lambda: marca.read_text().count("--app") if marca.exists() else 0
+    p = subprocess.Popen(cmd, env=env, cwd=RAIZ)
+    try:
+        _esperar(lambda: abertas() == 1); porta = _esperar(lambda: next((n for n in janela.PORTAS if janela._e_kuroko(n)), None))
+        assert janela._pedir(porta, "/api/app")["janela"] is True
+        assert subprocess.run(cmd, env=env, cwd=RAIZ, timeout=30).returncode == 0; _esperar(lambda: abertas() == 2)      # 2ª vez no atalho: só outra janela
+        r = urllib.request.urlopen(f"http://127.0.0.1:{porta}/api/vivo", timeout=10); r.readline(); time.sleep(2.5); assert p.poll() is None
+        r.close(); assert p.wait(30) == 0                                                                              # fechou a janela: encerra
+    finally:
+        p.kill()
+
+
+def test_dispositivo_da_tela_vale_nos_processos(isolado, monkeypatch):
+    from kuroko.app import app
+    monkeypatch.delenv("MANGA_DEVICE", raising=False); c = TestClient(app, base_url="http://127.0.0.1")
+    assert config.ambiente()["MANGA_DEVICE"] == "auto" and c.post("/api/config", json={"dispositivo": "xx"}).status_code == 400
+    c.post("/api/config", json={"dispositivo": "cpu"}); assert config.ambiente()["MANGA_DEVICE"] == "cpu" and c.get("/api/sistema").json()["escolhido"] == "cpu"
+    monkeypatch.setenv("MANGA_DEVICE", "cuda"); assert config.ambiente()["MANGA_DEVICE"] == "cuda"                      # o do sistema vale mais
+
+
+def test_medir_volta_o_que_estava_e_diz_o_que_falhou(monkeypatch):
+    from kuroko import detect
+    dml = "DmlExecutionProvider"; monkeypatch.setattr(device, "disponiveis", lambda: [dml, device.CPU]); monkeypatch.setenv("MANGA_DEVICE", "auto")
+    def falso(img):
+        if os.environ["MANGA_DEVICE"] == "dml":
+            raise RuntimeError("driver")
+        device.USO["deteccao"] = device.CPU
+    monkeypatch.setattr(detect, "detect", falso); r = device.medir(); assert r[0] == (dml, None) and r[1][0] == device.CPU and r[1][1] is not None and os.environ["MANGA_DEVICE"] == "auto"
+
+
+def test_instalar_japones(isolado, monkeypatch):
+    from kuroko import app as a
+    fake = isolado / "py.py"; fake.write_text("import sys; print(' '.join(sys.argv[1:])); sys.exit(1)")
+    pedidos = []; velho = subprocess.Popen
+    monkeypatch.setattr(a.subprocess, "Popen", lambda cmd, **k: (pedidos.append(cmd), velho([sys.executable, str(fake), *cmd[1:]], **k))[1]); c = TestClient(a.app, base_url="http://127.0.0.1")
+    c.post("/api/japones"); r = _esperar(lambda: (j := c.get("/api/japones").json())["estado"] != "instalando" and j)
+    assert r["estado"] == "erro" and "manga-ocr" in r["linha"] and pedidos[0][1:4] == ["-m", "pip", "install"]; a.JAPONES.update(estado="", linha="")
+
+
+def test_python_com_terminal(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "pythonw.exe")); assert config.python() == str(tmp_path / "python.exe")
