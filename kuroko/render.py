@@ -1,11 +1,13 @@
 """Etapas 8-9: limpeza do texto original + encaixe do texto traduzido."""
-import re
+import math, re
 from functools import lru_cache
 from pathlib import Path
 import cv2
 import numpy as np
-from .lang import ja_chars
-from PIL import Image, ImageDraw, ImageFont
+from .lang import asiaticos
+from PIL import Image, ImageDraw
+from .texto import Fonte, _cor
+from . import fundo
 
 FONTS = Path(__file__).resolve().parent / "fonts"
 MIN_SIZE = 10
@@ -44,7 +46,7 @@ def clean_regions(item):
     """Fala: o texto todo. Texto livre: só palavras latinas lidas pelo OCR (preserva SFX japonês)."""
     if item["kind"] == "text_bubble":
         return [item["box"]]
-    if ja_chars(item.get("ocr")):
+    if asiaticos(item.get("ocr")):
         x0, y0, x1, y1 = item["box"]; mx, my = int(0.04 * (x1 - x0)) + 4, int(0.04 * (y1 - y0)) + 4
         return [[x0 - mx, y0 - my, x1 + mx, y1 + my]]
     segs = [s["box"] for s in item.get("segments", [])
@@ -135,8 +137,20 @@ def free_text_mask(arr, regions, pad=4):
 
 def clean(img: Image.Image, item, style):
     arr = np.array(img); H, W = arr.shape[:2]
+    f = fundo.analisar(arr, item["box"])
+    if item["kind"] == "text_bubble" and f is not None and (f.colorido or not f.claro):     # balão escuro, colorido ou sobre cor
+        if f.suave:
+            fundo.apagar(arr, f, item["box"], balao=True)
+            return Image.fromarray(arr), True
+        return Image.fromarray(lama_inpaint(arr, free_text_mask(arr, [item["box"]]))), False
     if item["kind"] == "text_bubble":
         m = bubble_text_mask(arr, item)
+        if f is not None and f.liso and fundo.degrade(f) > 6:               # claro, mas com degradê: uma cor só mancharia
+            h, w = f.longe.shape; r = m[f.y0:f.y0 + h, f.x0:f.x0 + w] > 0
+            arr[f.y0:f.y0 + h, f.x0:f.x0 + w][r] = f.cor[r].round().astype(np.uint8)
+            m[f.y0:f.y0 + h, f.x0:f.x0 + w] = 0
+            if not m.any():
+                return Image.fromarray(arr), True
         ring = cv2.dilate(m, np.ones((7, 7), np.uint8)) - m
         bg = arr[(ring > 0) & (cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY) > 128)]
         arr[m > 0] = np.median(bg, axis=0).astype(np.uint8) if len(bg) else 255
@@ -145,16 +159,23 @@ def clean(img: Image.Image, item, style):
     ring = cv2.dilate(mask, np.ones((9, 9), np.uint8)) - mask  # faixa logo em volta do texto
     bg = arr[ring > 0]; gray_bg = bg.mean(axis=1)
     plain = gray_bg.std() < 12 and np.median(gray_bg) > 200
-    if item["kind"] == "text_bubble" or plain:
+    if f is not None and f.liso and fundo.degrade(f) > 6 and fundo.apagavel(f, item["box"]):
+        fundo.apagar(arr, f, item["box"])
+        return Image.fromarray(arr), True
+    if plain:
         arr[mask > 0] = np.median(bg, axis=0).astype(np.uint8) if len(bg) else 255
+        return Image.fromarray(arr), True
+    if f is not None and f.liso and fundo.apagavel(f, item["box"]):            # narração sobre fundo liso escuro ou com degradê
+        fundo.apagar(arr, f, item["box"])
         return Image.fromarray(arr), True
     return Image.fromarray(lama_inpaint(arr, mask)), False
 
 
 # ---------------------------------------------------------------- área útil
-def area_mask(img: Image.Image, item):
+def area_mask(img: Image.Image, item, vizinhos=()):
     """Máscara onde o texto pode ir.
     Fala: interior branco real do balão (flood fill a partir do texto), com margem.
+    vizinhos: caixas dos outros textos que ainda serão desenhados (dois blocos no mesmo balão não se invadem).
     Texto livre: a região do texto original, um pouco mais larga."""
     H, W = img.height, img.width
     x0, y0, x1, y1 = item["box"]
@@ -163,14 +184,21 @@ def area_mask(img: Image.Image, item):
         bx0, by0, bx1, by1 = item.get("bubble") or [x0 - 40, y0 - 40, x1 + 40, y1 + 40]
         bx0, by0, bx1, by1 = max(0, bx0), max(0, by0), min(W, bx1), min(H, by1)
         sub = (g[by0:by1, bx0:bx1] > 200).astype(np.uint8)
+        proprio = np.zeros_like(sub); proprio[max(0, y0 - by0):max(0, y1 - by0), max(0, x0 - bx0):max(0, x1 - bx0)] = 1
+        for vx0, vy0, vx1, vy1 in vizinhos:
+            c = np.s_[max(0, vy0 - by0):max(0, vy1 - by0), max(0, vx0 - bx0):max(0, vx1 - bx0)]
+            sub[c] &= proprio[c]
         sub = cv2.morphologyEx(sub, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
         n, lab = cv2.connectedComponents(sub, 8)
         cy, cx = (y0 + y1) // 2 - by0, (x0 + x1) // 2 - bx0
         cy, cx = min(max(cy, 0), sub.shape[0] - 1), min(max(cx, 0), sub.shape[1] - 1)
         k = lab[cy, cx]
-        if k == 0:
-            return _rect(H, W, item["box"]), (x0 + x1) // 2
-        inner = (lab == k).astype(np.uint8)
+        if k == 0:                  # interior não é branco: segue a cor a partir do meio do texto (já apagado)
+            inner = fundo.interior(np.array(img), ((x0 + x1) // 2, (y0 + y1) // 2), (bx0, by0, bx1, by1)) & (1 - _tapar(sub.shape, vizinhos, proprio, bx0, by0))
+            if inner.sum() < 0.5 * (x1 - x0) * (y1 - y0):
+                return _rect(H, W, item["box"]), (x0 + x1) // 2
+        else:
+            inner = (lab == k).astype(np.uint8)
         margin = max(4, int(0.08 * min(inner.shape)))
         inner = cv2.erode(inner, np.ones((margin, margin), np.uint8))
         m = np.zeros((H, W), np.uint8); m[by0:by1, bx0:bx1] = inner
@@ -180,6 +208,14 @@ def area_mask(img: Image.Image, item):
     ux0 = min(r[0] for r in regs); uy0 = min(r[1] for r in regs); ux1 = max(r[2] for r in regs); uy1 = max(r[3] for r in regs)
     w = ux1 - ux0; box = [int(ux0 - 0.08 * w), uy0 - 2, int(ux1 + 0.08 * w), uy1 + 2]
     return _rect(H, W, box), (ux0 + ux1) // 2
+
+
+def _tapar(shape, vizinhos, proprio, bx0, by0):
+    """Máscara dos blocos de texto vizinhos no mesmo balão, menos a área do próprio texto."""
+    m = np.zeros(shape, np.uint8)
+    for vx0, vy0, vx1, vy1 in vizinhos:
+        m[max(0, vy0 - by0):max(0, vy1 - by0), max(0, vx0 - bx0):max(0, vx1 - bx0)] = 1
+    return m & (1 - proprio)
 
 
 def _rect(H, W, b):
@@ -205,11 +241,10 @@ def _span(mask, ya, yb, cx):
 # ---------------------------------------------------------------- encaixe
 @lru_cache(None)
 def cap_ratio(font_path):
-    f = ImageFont.truetype(font_path, 100); b = f.getbbox("H")
-    return (b[3] - b[1]) / 100
+    return Fonte(font_path, 1).altura("H")
 
 
-def try_layout(draw, words, font, mask, cx, lh, max_lines=99, min_lines=1, one_per_line=False):
+def try_layout(words, font, mask, cx, lh, max_lines=99, min_lines=1, one_per_line=False):
     ys, _ = np.nonzero(mask)
     if len(ys) == 0:
         return None
@@ -226,7 +261,7 @@ def try_layout(draw, words, font, mask, cx, lh, max_lines=99, min_lines=1, one_p
             l, r = sp; cur = ""
             while i < len(words):
                 t = (cur + " " + words[i]).strip()
-                if draw.textlength(t, font=font) <= (r - l) and not (one_per_line and cur):
+                if font.largura(t) <= (r - l) and not (one_per_line and cur):
                     cur = t; i += 1
                 else:
                     break
@@ -238,9 +273,93 @@ def try_layout(draw, words, font, mask, cx, lh, max_lines=99, min_lines=1, one_p
     return None
 
 
-def typeset(img: Image.Image, item, text_full, text_short, font_name, style, caps=True, allow_vertical=True):
-    draw = ImageDraw.Draw(img); font_path = str(FONTS / font_name)
-    mask, cx = area_mask(img, item)
+def _riscar(img, f, linhas, cor, contorno, cor_contorno, giro=0, centro=None):
+    """Desenha as linhas [(texto, x, y)]. giro em graus, sentido horário, em torno de centro."""
+    if not giro:
+        for texto, x, y in linhas:
+            f.desenhar(img, x, y, texto, cor, contorno, cor_contorno)
+        return
+    cx, cy = centro; cs = [f.caixa(t, x, y, contorno) for t, x, y in linhas]
+    r = int(max(((abs(X - cx)) ** 2 + (abs(Y - cy)) ** 2) ** 0.5 for c in cs for X in (c[0], c[2]) for Y in (c[1], c[3]))) + 4
+    ox, oy = int(cx) - r, int(cy) - r; lado = 2 * r
+    for c, esp in (((cor_contorno, contorno),) if contorno else ()) + ((cor, 0),):
+        tela = np.zeros((lado, lado), np.uint8)
+        for texto, x, y in linhas:
+            m = f._mascara(texto, x - ox, y - oy, esp, lado, lado)
+            if m:
+                a, X, Y = m; alvo = tela[Y:Y + a.shape[0], X:X + a.shape[1]]; np.maximum(alvo, a, out=alvo)
+        img.paste(_cor(c), (ox, oy), Image.fromarray(tela).rotate(-giro, Image.BICUBIC, center=(cx - ox, cy - oy)))
+
+
+def girada(b, giro):
+    """Caixa que envolve b depois de girada em torno do próprio centro."""
+    if not giro:
+        return list(b)
+    cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2; w, h = (b[2] - b[0]) / 2, (b[3] - b[1]) / 2; a = math.radians(giro)
+    W, H = abs(w * math.cos(a)) + abs(h * math.sin(a)), abs(w * math.sin(a)) + abs(h * math.cos(a))
+    return [math.floor(cx - W), math.floor(cy - H), math.ceil(cx + W), math.ceil(cy + H)]
+
+
+def _no_quadro(texto, font_path, quadro, tam, sobra=False):
+    """Texto quebrado e centralizado num retângulo. None se não couber (sobra=True devolve assim mesmo)."""
+    f = Fonte(font_path, tam); lh = max(1, int(tam * 1.12)); w, h = quadro[2] - quadro[0], quadro[3] - quadro[1]
+    linhas = _wrap(texto, f, w); larg = [f.largura(l) for l in linhas]
+    tinta = [f.caixa(l, 0, k * lh) for k, l in enumerate(linhas)] or [[0, 0, 0, 0]]      # a altura da letra desenhada, não a da linha
+    alto, baixo = min(t[1] for t in tinta), max(t[3] for t in tinta)
+    cabe = max(larg, default=0) <= w and baixo - alto <= h + 1
+    if not cabe and not sobra:
+        return None
+    topo = (quadro[1] + quadro[3] - alto - baixo) / 2
+    return [(l, quadro[0] + (w - g) / 2, int(topo + k * lh)) for k, (l, g) in enumerate(zip(linhas, larg))], cabe
+
+
+def _maior_no_quadro(textos, font_path, quadro):
+    """O maior tamanho em que o texto cabe no retângulo; a versão curta só entra se a completa não couber."""
+    for t in textos:
+        lo, hi = MIN_SIZE, max(MIN_SIZE, min(400, quadro[3] - quadro[1]))
+        if not _no_quadro(t, font_path, quadro, lo):
+            continue
+        while lo < hi:
+            m = (lo + hi + 1) // 2
+            lo, hi = (m, hi) if _no_quadro(t, font_path, quadro, m) else (lo, m - 1)
+        return t, lo
+    return textos[0], MIN_SIZE
+
+
+def _contorno(style, item, size):
+    if style.get("sem_contorno"):
+        return 0
+    return max(2, size // 7) if style["outlined"] else 0 if item["kind"] == "text_bubble" else max(1, size // 12)
+
+
+def _pronto(img, item, linhas, f, style, font_name, max_size, texto, forma, quadro=None, cabe=True):
+    """Aplica deslocamento e giro, desenha e devolve o que foi feito (vai para o relatório, a tela e o PSD)."""
+    dx, dy = forma.get("desl") or (0, 0); giro = forma.get("giro") or 0
+    linhas = [(t, x + dx, y + dy) for t, x, y in linhas]; cont = _contorno(style, item, f.tam)
+    box = [10 ** 9, 10 ** 9, -10 ** 9, -10 ** 9]
+    for t, x, y in linhas:
+        bb = f.caixa(t, x, y, cont); box = [min(box[0], bb[0]), min(box[1], bb[1]), max(box[2], bb[2]), max(box[3], bb[3])]
+    moldura = [quadro[0] + dx, quadro[1] + dy, quadro[2] + dx, quadro[3] + dy] if quadro else list(box)
+    centro = ((moldura[0] + moldura[2]) / 2, (moldura[1] + moldura[3]) / 2)
+    _riscar(img, f, linhas, style["fill"], cont, style["stroke"], giro, centro)
+    if giro:       # o texto gira em torno do centro da moldura, que pode não ser o dele
+        a = math.radians(giro); mx, my = (box[0] + box[2]) / 2 - centro[0], (box[1] + box[3]) / 2 - centro[1]
+        g = girada(box, giro); vx = mx * math.cos(a) - my * math.sin(a) - mx; vy = mx * math.sin(a) + my * math.cos(a) - my
+        box = [math.floor(g[0] + vx), math.floor(g[1] + vy), math.ceil(g[2] + vx), math.ceil(g[3] + vy)]
+    return {"fit": cabe, "used": texto, "size": f.tam, "max_size": max_size, "font": font_name, "rect": box, "moldura": moldura,
+            "linhas": [[t, round(x, 2), y] for t, x, y in linhas], "contorno": cont, "cor": style["fill"], "cor_contorno": style["stroke"], "giro": giro}
+
+
+def typeset(img: Image.Image, item, text_full, text_short, font_name, style, caps=True, allow_vertical=True, vizinhos=(), forma=None):
+    """Escreve a tradução no lugar do texto original. forma = ajustes feitos à mão no editor:
+    quadro (retângulo do texto), desl (deslocamento), giro (graus), tamanho (px). Sem eles, tudo é automático."""
+    font_path = str(FONTS / font_name); forma = forma or {}; tam, quadro = forma.get("tamanho"), forma.get("quadro")
+    if quadro:
+        ts = [t.upper() if caps else t for t in ([text_full] + ([text_short] if text_short and text_short != text_full else []))]
+        t, size = (ts[0], tam) if tam else _maior_no_quadro(ts, font_path, quadro)
+        linhas, cabe = _no_quadro(t, font_path, quadro, size, sobra=True)
+        return _pronto(img, item, linhas, Fonte(font_path, size), style, font_name, size, t, forma, quadro, cabe)
+    mask, cx = area_mask(img, item, vizinhos)
     bw, bh = item["box"][2] - item["box"][0], item["box"][3] - item["box"][1]
     one_word = len(text_full.split()) == 1 and len(text_full) <= 8
     vertical = allow_vertical and bh > 1.8 * bw and one_word
@@ -254,9 +373,9 @@ def typeset(img: Image.Image, item, text_full, text_short, font_name, style, cap
         caps_est = [min(0.8 * bw, 0.85 * bh / n)]
     if caps_est:
         orig_cap = float(np.median(caps_est))
-    elif ja_chars(item.get("ocr")):
+    elif asiaticos(item.get("ocr")):
         # japonês: tamanho do ideograma ~ raiz(área / nº de caracteres); letra latina ~60% dele
-        orig_cap = 0.6 * (bw * bh / ja_chars(item["ocr"])) ** 0.5
+        orig_cap = 0.6 * (bw * bh / asiaticos(item["ocr"])) ** 0.5
     else:
         orig_cap = (item["box"][3] - item["box"][1]) * 0.5
     max_size = max(MIN_SIZE, int(orig_cap / cap_ratio(font_path)))
@@ -264,9 +383,11 @@ def typeset(img: Image.Image, item, text_full, text_short, font_name, style, cap
     floor = max(MIN_SIZE, int(max_size * 0.7))
     # 1º: completa até 70% do tamanho original; 2º: curta até 70%; depois as duas até o mínimo
     # japonês: o OCR lê o bloco inteiro (sem linhas), então não há nº de linhas original a respeitar
-    orig_lines = 99 if vertical or item["kind"] == "text_bubble" or ja_chars(item.get("ocr")) else _orig_lines(item)
+    orig_lines = 99 if vertical or item["kind"] == "text_bubble" or asiaticos(item.get("ocr")) else _orig_lines(item)
     plan = [(t, max_size, floor, orig_lines) for t in texts] + [(t, floor - 1, MIN_SIZE, orig_lines) for t in texts] \
          + [(t, max_size, MIN_SIZE, 99) for t in texts]
+    if tam:
+        plan = [(text_full, tam, tam, 99)]
     for text, hi, lo, ml in plan:
         t = text.upper() if caps else text
         words = t.split()
@@ -276,28 +397,22 @@ def typeset(img: Image.Image, item, text_full, text_short, font_name, style, cap
             words = list(core) or [t]
             words[-1] += tail
         for size in range(hi, lo - 1, -1):
-            f = ImageFont.truetype(font_path, size)
+            f = Fonte(font_path, size)
             if vertical and len(words) > 1:
                 lh = max(1, int(size * 0.95))
-                lines = try_layout(draw, words, f, mask, cx, lh, len(words), len(words), one_per_line=True)
+                lines = try_layout(words, f, mask, cx, lh, len(words), len(words), one_per_line=True)
             else:
                 lh = max(1, int(size * 1.12))
-                lines = try_layout(draw, words, f, mask, cx, lh, ml)
+                lines = try_layout(words, f, mask, cx, lh, ml)
             if lines:
-                stroke = 0
-                if style["outlined"]:
-                    stroke = max(2, size // 7)
-                elif item["kind"] != "text_bubble":
-                    stroke = max(1, size // 12)
-                box = [10 ** 9, 10 ** 9, -1, -1]
-                for line, l, r, y in lines:
-                    x = l + ((r - l) - draw.textlength(line, font=f)) / 2
-                    draw.text((x, y), line, font=f, fill=style["fill"], stroke_width=stroke, stroke_fill=style["stroke"])
-                    bb = draw.textbbox((x, y), line, font=f, stroke_width=stroke)
-                    box = [min(box[0], bb[0]), min(box[1], bb[1]), max(box[2], bb[2]), max(box[3], bb[3])]
-                return {"fit": True, "used": t, "size": size, "max_size": max_size, "font": font_name, "rect": box}
+                pos = [(line, l + ((r - l) - f.largura(line)) / 2, y) for line, l, r, y in lines]
+                return _pronto(img, item, pos, f, style, font_name, max_size, t, forma)
     if vertical:   # empilhado não coube: tenta na horizontal
-        return typeset(img, item, text_full, text_short, font_name, style, caps, allow_vertical=False)
+        return typeset(img, item, text_full, text_short, font_name, style, caps, allow_vertical=False, vizinhos=vizinhos, forma=forma)
+    if tam:            # tamanho escolhido à mão: escreve mesmo passando do balão
+        t = text_full.upper() if caps else text_full; q = item.get("bubble") or item["box"]
+        linhas, _ = _no_quadro(t, font_path, q, tam, sobra=True)
+        return _pronto(img, item, linhas, Fonte(font_path, tam), style, font_name, max_size, t, forma, cabe=False)
     return {"fit": False, "used": text_full, "font": font_name}
 
 
@@ -308,22 +423,23 @@ def _overlap(a, b):
 def typeset_note(img: Image.Image, item, text, font_name="Anton-Regular.ttf", avoid=()):
     """Legenda de SFX japonês: a arte original fica intacta e a tradução vai pequena ao lado,
     como nas edições BR. Tenta embaixo, em cima, à esquerda e à direita da onomatopeia."""
-    draw = ImageDraw.Draw(img); W, H = img.size
+    W, H = img.size
     x0, y0, x1, y1 = item["box"]; bw = x1 - x0
     size = int(min(max(18, 0.32 * min(bw, y1 - y0)), 40))
     t = text.upper()
     while size >= 14:
-        f = ImageFont.truetype(str(FONTS / font_name), size)
-        tw = draw.textlength(t, font=f); bb = f.getbbox(t); th = bb[3] - bb[1]
+        f = Fonte(FONTS / font_name, size)
+        tw = f.largura(t); bb = f.caixa(t); th = bb[3] - bb[1]
         cx = (x0 + x1) / 2
         for x, y in ((cx - tw / 2, y1 + 4), (cx - tw / 2, y0 - th - 8), (x0 - tw - 6, (y0 + y1) / 2 - th / 2),
                      (x1 + 6, (y0 + y1) / 2 - th / 2)):
             r0 = [x - 4, y - 4, x + tw + 4, y + th + bb[1] + 4]
             if x >= 2 and y >= 2 and x + tw <= W - 2 and y + th + bb[1] <= H - 2 and not any(_overlap(r0, a) for a in avoid):
                 sw = max(2, size // 8)
-                draw.text((x, y), t, font=f, fill="black", stroke_width=sw, stroke_fill="white")
-                r = draw.textbbox((x, y), t, font=f, stroke_width=sw)
-                return {"fit": True, "used": t, "size": size, "max_size": size, "font": font_name, "rect": list(r)}
+                f.desenhar(img, x, y, t, "black", sw, "white")
+                r = f.caixa(t, x, y, sw)
+                return {"fit": True, "used": t, "size": size, "max_size": size, "font": font_name, "rect": r, "moldura": list(r),
+                        "linhas": [[t, round(x, 2), round(y, 2)]], "contorno": sw, "cor": "black", "cor_contorno": "white"}
         size -= 2
     if avoid:      # não achou lugar livre: aceita sobrepor a arte (melhor que não traduzir)
         return typeset_note(img, item, text, font_name)
@@ -340,47 +456,69 @@ def over_art(img: Image.Image, item, pad=12):
     ring = np.ones((y1 - y0, x1 - x0), bool)
     ring[pad:-pad or None, pad:-pad or None] = False
     bg = g[y0:y1, x0:x1][ring]
-    return not (len(bg) and bg.std() < 12 and np.median(bg) > 200)
+    if len(bg) and bg.std() < 12 and np.median(bg) > 200:
+        return False
+    f = fundo.analisar(np.asarray(img), item["box"], folga=pad)      # fundo liso de outra cor também não é desenho
+    return not (f is not None and f.liso and fundo.apagavel(f, item["box"]))
 
 
-def _wrap(draw, text, font, maxw):
+def _wrap(text, font, maxw):
     lines, cur = [], ""
     for w in text.split():
         t = (cur + " " + w).strip()
-        if cur and draw.textlength(t, font=font) > maxw:
+        if cur and font.largura(t) > maxw:
             lines.append(cur); cur = w
         else:
             cur = t
     return lines + ([cur] if cur else [])
 
 
-def typeset_caption(img: Image.Image, item, text, font_name, avoid=(), caps=True):
+def caixinha(draw, r, size):
+    """Fundo branco da legenda discreta."""
+    draw.rounded_rectangle(r, radius=max(4, size // 3), fill=(255, 255, 255, 235), outline=(0, 0, 0, 255), width=2)
+
+
+def typeset_caption(img: Image.Image, item, text, font_name, avoid=(), caps=True, forma=None):
     """Tradução discreta de texto sobre a arte: caixinha branca com letra pequena, ao lado do
     original (embaixo, em cima, à esquerda, à direita) ou, se não houver espaço, no canto dele.
-    O desenho não é apagado nem borrado."""
+    O desenho não é apagado nem borrado. forma: quadro e tamanho escolhidos no editor."""
     W, H = img.size; draw = ImageDraw.Draw(img, "RGBA")
-    t = text.upper() if caps else text
+    t = text.upper() if caps else text; forma = forma or {}
+
+    def escrever(r, f, lines, size, cabe=True):
+        pad = max(5, size // 3); lh = int(size * 1.18); larg = r[2] - r[0]
+        caixinha(draw, r, size)
+        pos = [(l, r[0] + (larg - f.largura(l)) / 2, r[1] + pad + k * lh) for k, l in enumerate(lines)]
+        for l, x, y in pos:
+            f.desenhar(img, x, y, l, "black")
+        return {"fit": cabe, "used": t, "size": size, "max_size": size, "font": font_name, "rect": list(r), "moldura": list(r),
+                "linhas": [[l, round(x, 2), y] for l, x, y in pos], "contorno": 0, "cor": "black", "cor_contorno": "white", "caixa": True}
+
+    def cabe_em(q, size):
+        f = Fonte(FONTS / font_name, size); pad = max(5, size // 3); lines = _wrap(t, f, q[2] - q[0] - 2 * pad)
+        ok = max(map(f.largura, lines), default=0) <= q[2] - q[0] - 2 * pad and int(size * 1.18) * len(lines) + 2 * pad <= q[3] - q[1]
+        return f, lines, ok
+    q = forma.get("quadro")
+    if q:
+        size = forma.get("tamanho") or next((k for k in range(60, 8, -1) if cabe_em(q, k)[2]), 8)
+        return escrever(q, *cabe_em(q, size)[:2], size, cabe_em(q, size)[2])
     x0, y0, x1, y1 = item["box"]; bw = x1 - x0
     maxw = int(min(max(bw, 0.24 * W), 0.42 * W))
-    size = int(min(max(18, 0.02 * W), 34))
-    while size >= 12:
-        f = ImageFont.truetype(str(FONTS / font_name), size); pad = max(5, size // 3); lh = int(size * 1.18)
-        lines = _wrap(draw, t, f, maxw - 2 * pad)
-        bwid = int(max(draw.textlength(l, font=f) for l in lines)) + 2 * pad; bhei = lh * len(lines) + 2 * pad
+    size = forma.get("tamanho") or int(min(max(18, 0.02 * W), 34)); menor = min(size, 12)
+    while size >= menor:
+        f = Fonte(FONTS / font_name, size); pad = max(5, size // 3); lh = int(size * 1.18)
+        lines = _wrap(t, f, maxw - 2 * pad)
+        bwid = int(max(f.largura(l) for l in lines)) + 2 * pad; bhei = lh * len(lines) + 2 * pad
         cx = (x0 + x1) / 2
         cands = [(cx - bwid / 2, y1 + 6), (cx - bwid / 2, y0 - bhei - 6), (x0 - bwid - 6, y0), (x1 + 6, y0),
                  (x0 + 4, y0 + 4), (x1 - bwid - 4, y0 + 4)]
         for bx, by in cands:
             bx, by = int(bx), int(by); r = [bx, by, bx + bwid, by + bhei]
             if bx >= 2 and by >= 2 and r[2] <= W - 2 and r[3] <= H - 2 and not any(_overlap(r, a) for a in avoid):
-                draw.rounded_rectangle(r, radius=max(4, size // 3), fill=(255, 255, 255, 235), outline=(0, 0, 0, 255), width=2)
-                for k, l in enumerate(lines):
-                    lx = bx + (bwid - draw.textlength(l, font=f)) / 2
-                    draw.text((lx, by + pad + k * lh), l, font=f, fill="black")
-                return {"fit": True, "used": t, "size": size, "max_size": size, "font": font_name, "rect": r}
+                return escrever(r, f, lines, size)
         size -= 2
     if avoid:      # sem lugar livre: aceita encostar em outro texto
-        return typeset_caption(img, item, text, font_name, (), caps)
+        return typeset_caption(img, item, text, font_name, (), caps, forma)
     return {"fit": False, "used": t, "font": font_name}
 
 

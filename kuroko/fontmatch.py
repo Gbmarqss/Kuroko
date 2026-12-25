@@ -13,7 +13,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 from fontTools.ttLib import TTFont
-from PIL import Image, ImageDraw, ImageFont
+from .texto import Fonte
+from . import fundo
 
 FONTS = Path(__file__).resolve().parent / "fonts"
 PT_CHARS = "ÃÁÂÀÉÊÍÓÔÕÚÇãáâàéêíóôõúç"
@@ -67,10 +68,7 @@ def _stroke(mask):
 
 @lru_cache(4096)
 def _render(font_path, word):
-    f = ImageFont.truetype(font_path, 96)
-    im = Image.new("L", (96 * (len(word) + 2), 200), 0)
-    ImageDraw.Draw(im).text((20, 40), word, font=f, fill=255)
-    return _tight((np.array(im) > 127).astype(np.uint8))
+    return _tight((Fonte(font_path, 96).mascara(word) > 127).astype(np.uint8))
 
 
 def _norm(mask):
@@ -150,6 +148,9 @@ def _letter_like(mask, H):
 def text_style(page_img, item):
     """Cor do texto e contorno. Conta blocos do tamanho de uma letra em escuro e em claro:
     se as 'letras' são claras, é texto branco com contorno escuro."""
+    st = fundo.estilo(np.asarray(page_img), item["box"], item.get("kind") == "text_bubble")      # fundo liso escuro ou colorido: mantém a cor original
+    if st:
+        return st
     g = np.array(page_img.convert("L"))
     dark_votes = bright_votes = 0
     for s in item.get("segments") or [{"box": item["box"]}]:
@@ -172,8 +173,13 @@ def text_style(page_img, item):
 DEFAULTS = {"dialogue": "ComicNeue-Bold.ttf", "caption": "LeagueGothic.ttf", "caption_outlined": "Anton-Regular.ttf"}
 
 
+def sem_original(item):
+    """Caixa criada à mão onde não havia texto: não há letra para comparar."""
+    return bool(item.get("novo")) and not (item.get("ocr") or "").strip()
+
+
 def style_class(item, style):
-    if item["kind"] == "text_bubble":
+    if item["kind"] == "text_bubble" or sem_original(item):
         return "dialogue"
     return "caption_outlined" if style["outlined"] else "caption"
 
@@ -190,7 +196,7 @@ def resolve_fonts(pages, imgs, review, bible=None, min_score=0.2):
                 continue
             st = text_style(imgs[p["page"]], it); cls = style_class(it, st)
             # fonte já conhecida pela bíblia: não precisa comparar de novo
-            m = None if cls in bible_fonts else match_item(imgs[p["page"]], it, fixed_text=r["ocr_fixed"])
+            m = None if cls in bible_fonts or sem_original(it) else match_item(imgs[p["page"]], it, fixed_text=r["ocr_fixed"])
             per_item[(p["page"], it["id"])] = {"style": st, "class": cls, "match": m}
             if m and m[0]["score"] >= min_score:
                 w = min(1.0, m[0]["h"] / 30)   # amostra pequena = pouca evidência
