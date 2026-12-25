@@ -288,7 +288,7 @@ async function telaExportar(obra, cap, n) {
         ${ex.arquivos.length ? `<table class="lista"><tbody>${ex.arquivos.map((f) => `<tr><td><b>${esc(f.nome)}</b><div class="mu peq">${f.tipo} · ${tam(f.tamanho)} · ${quando(f.quando)}${f.desatualizado ? ' · <span class="tag av">desatualizado, use “Gerar”</span>' : ""}</div></td>
           <td style="text-align:right"><a class="btn peq" href="/api/obras/${enc(obra)}/arquivo/${enc(f.nome)}">Baixar</a></td></tr>`).join("")}
           <tr><td><b>Páginas em PNG</b><div class="mu peq">${ex.paginas} ${ex.paginas === 1 ? "imagem solta" : "imagens soltas"}</div></td>
-          <td style="text-align:right"><a class="btn peq" href="/api/obras/${enc(obra)}/cap/${cap}/png.zip">Baixar .zip</a></td></tr></tbody></table>`
+          <td style="text-align:right"><a class="btn peq" href="/api/obras/${enc(obra)}/cap/${cap}/png.zip" download>Baixar .zip</a></td></tr></tbody></table>`
           : '<div class="vazio">Ainda não há arquivos deste capítulo. Use “Gerar”.</div>'}
         ${ex.fatias.length && ex.arquivos.length ? `<h3>Fatiar para publicar</h3><div class="mu peq" style="margin-bottom:8px">O corte procura o espaço entre os quadros e não passa por cima de balão.</div>
           ${ex.fatias.map((f) => `<div class="check"><span style="flex:1"><b>${esc(f.nome)}</b> <span class="mu peq">${esc(f.texto)}</span></span><button class="btn peq" data-fatia="${f.id}">Gerar .zip</button></div>`).join("")}<div id="eFat" class="peq" style="margin-top:8px"></div>` : ""}

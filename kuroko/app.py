@@ -848,7 +848,7 @@ def gerar_fatias(obra: str, cap: str, saida: str):
     root = pasta_obra(obra); cdir = pasta_cap(obra, cap)
     if saida not in tira.SAIDAS:
         raise HTTPException(400, "formato de saída desconhecido")
-    _tudo_traduzido(cdir, "as fatias"); dest = root / f"{_titulo_cap(root, cap)} - {tira.SAIDAS[saida]['nome']}.zip"
+    _livre(obra, cap); _tudo_traduzido(cdir, "as fatias"); dest = root / f"{_titulo_cap(root, cap)} - {tira.SAIDAS[saida]['nome']}.zip"
     return {"arquivo": dest.name, **tira.fatiar(cdir, saida, dest)}
 
 
@@ -862,7 +862,7 @@ def baixar(obra: str, nome: str):
 
 @app.get("/api/obras/{obra}/cap/{cap}/png.zip")
 def zip_png(obra: str, cap: str):
-    cdir = pasta_cap(obra, cap); buf = io.BytesIO()
+    cdir = pasta_cap(obra, cap); _livre(obra, cap); buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         for f in sorted((cdir / "output").glob("*.png")):
             z.write(f, f.name)

@@ -205,6 +205,10 @@ def test_fatias_pela_api(tmp_path):
         assert not any(p < y < q for y in ys for p, q in ((1405, 1695), (3105, 3295)))      # texto original e legenda deslocada
     assert "Fatias em JPG" in {a["tipo"] for a in c.get(f"{b}/exportar").json()["arquivos"]}
     assert c.post(f"{b}/fatias/outra").status_code == 400
+    from kuroko import fila                                                       # no meio de um redesenho as páginas são velhas e novas misturadas
+    j = fila.Job("Obra Teste", "Obra Teste", ["cap001"], "manual", True, ["001"], tipo="redesenhar"); fila.JOBS[j.id] = j
+    assert c.post(f"{b}/fatias/webtoon").status_code == c.get(f"{b}/png.zip").status_code == 409
+    j.estado = "concluído"; assert c.get(f"{b}/png.zip").status_code == 200; del fila.JOBS[j.id]
     (cdir / "output" / "002.png").unlink(); assert c.post(f"{b}/fatias/webtoon").status_code == 409
 
 
