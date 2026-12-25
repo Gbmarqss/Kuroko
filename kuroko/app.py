@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 
 from . import config, fila, revisao
+from .documento import abrir_rgb
 from .fila import JOBS, Job
 from .batch import safe, chap_label
 
@@ -251,7 +252,6 @@ async def salvar_glossario(obra: str, req: Request):
 
 def _salvar_imagens(dest: Path, arquivos):
     """Lista (nome, bytes) -> dest/001.png, 002.png... em ordem natural do nome."""
-    from PIL import Image
     nat = lambda n: [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", n)]
     arquivos = sorted(((n, b) for n, b in arquivos if Path(n).suffix.lower() in IMG_EXT), key=lambda x: nat(x[0]))
     if not arquivos:
@@ -259,7 +259,7 @@ def _salvar_imagens(dest: Path, arquivos):
     dest.mkdir(parents=True, exist_ok=True)
     for k, (nome, b) in enumerate(arquivos, 1):
         try:
-            im = Image.open(io.BytesIO(b)).convert("RGB")
+            im = abrir_rgb(io.BytesIO(b))
         except Exception:
             raise HTTPException(400, f"não consegui abrir a imagem {nome}: arquivo corrompido?")
         im.save(dest / f"{k:03d}.png")

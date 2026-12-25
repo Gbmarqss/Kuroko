@@ -10,7 +10,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 from functools import partial
 from .biblia import arrumar
-from .documento import gravar
+from .documento import abrir_rgb, gravar
 from .run import translate_chapter
 from .proof import proof_pdf
 from . import metrics
@@ -97,11 +97,10 @@ def main(argv=None, adiar=None):
         os.environ["MANGA_LEITURA"] = bible.get("leitura") or leitura      # a obra anterior do lote não muda a desta
         t = time.time()
         if not (ch / "input").exists():
-            from PIL import Image
             (ch / "input").mkdir(parents=True)
             files = sorted(f for f in info["local"].iterdir() if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"))
             for k, f in enumerate(files, 1):
-                Image.open(f).convert("RGB").save(ch / "input" / f"{k:03d}.png")
+                abrir_rgb(f).save(ch / "input" / f"{k:03d}.png")
         print(f"=== {series} — capítulo {num}")
         pages, review, m = translate_chapter(ch / "input", ch / "work", ch / "output", a.provider, bible, a.skip_extract,
                                              set(a.paginas.split(",")) if a.paginas else None, chap_label(num))

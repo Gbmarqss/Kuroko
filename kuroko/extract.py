@@ -3,7 +3,7 @@ import json, sys
 from pathlib import Path
 from PIL import Image
 from .detect import detect
-from .documento import gravar
+from .documento import abrir_rgb, gravar
 from .ocr import ocr_crop, ocr_best, suspicious
 from .sfx import find_small_sfx
 from .ocr_ja import ocr_crop_ja
@@ -51,7 +51,7 @@ def _verified(r):
     return bool(good)
 
 def process_page(path: Path, workdir: Path):
-    img = Image.open(path).convert("RGB")
+    img = abrir_rgb(path)
     dets = detect(img, threshold=0.2)
     bubbles_all = dets
     bubbles = [d for d in dets if d["label"] == "bubble" and d["score"] >= 0.4]

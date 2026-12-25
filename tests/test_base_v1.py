@@ -71,6 +71,18 @@ def test_paginas_soltas_e_memoria(tmp_path):
     assert len(p._mem) == 2 and "005" in p and "009" not in p
 
 
+@pytest.mark.parametrize("modo", ["RGBA", "LA", "P"])
+def test_transparencia_vira_branco(tmp_path, modo):
+    from kuroko.documento import abrir_rgb
+    im = Image.new("RGBA", (4, 1), (200, 0, 90, 0)); im.putpixel((0, 0), (0, 0, 0, 255))    # cor escondida no transparente
+    if modo == "P":
+        im = Image.new("P", (4, 1), 1); im.putpalette([0, 0, 0, 200, 0, 90]); im.putpixel((0, 0), 0); im.info["transparency"] = 1
+    else:
+        im = im.convert(modo)
+    im.save(tmp_path / "a.png"); r = abrir_rgb(tmp_path / "a.png")
+    assert r.mode == "RGB" and r.getpixel((0, 0)) == (0, 0, 0) and r.getpixel((2, 0)) == (255, 255, 255)
+
+
 # ------------------------------------------------------------------ camada limpa
 def test_camada_limpa_reaproveitada(tmp_path, monkeypatch):
     from kuroko import limpa

@@ -20,6 +20,16 @@ def gravar(caminho: Path, texto: str):
     tmp = caminho.with_name(caminho.name + ".tmp"); tmp.write_text(texto, encoding="utf-8"); os.replace(tmp, caminho)
 
 
+def abrir_rgb(origem):
+    """Abre em RGB (caminho ou arquivo em memória). Fundo transparente vira branco; sem isso aparecem as cores
+    escondidas embaixo da transparência, comuns em PNG de webtoon."""
+    with Image.open(origem) as im:
+        if "A" in im.getbands() or "transparency" in im.info:
+            im = im.convert("RGBA"); fundo = Image.new("RGBA", im.size, "white")
+            return Image.alpha_composite(fundo, im).convert("RGB")
+        return im.convert("RGB")
+
+
 @dataclass
 class Folha:
     nome: str          # nome do arquivo sem extensão ("001")
@@ -102,8 +112,7 @@ class Paginas:
     def __getitem__(self, nome):
         im = self._mem.pop(nome, None)
         if im is None:
-            with Image.open(self.caminhos[nome]) as a:
-                im = a.convert("RGB")
+            im = abrir_rgb(self.caminhos[nome])
         self._mem[nome] = im
         while len(self._mem) > self.guardar:
             self._mem.pop(next(iter(self._mem)))
