@@ -2,7 +2,7 @@
 
     python packaging/windows/testar_instalado.py "%LOCALAPPDATA%\\Programs\\Kuroko"
 """
-import json, os, subprocess, sys, time, urllib.request
+import json, os, subprocess, sys, time, urllib.error, urllib.request
 from pathlib import Path
 
 app = Path(sys.argv[1]); pyw = app / "python" / "pythonw.exe"
@@ -10,7 +10,15 @@ app = Path(sys.argv[1]); pyw = app / "python" / "pythonw.exe"
 
 def pedir(caminho, metodo="GET", corpo=None):
     r = urllib.request.Request("http://127.0.0.1:8765" + caminho, method=metodo, data=json.dumps(corpo).encode() if corpo else None, headers={"Content-Type": "application/json"})
-    return json.loads(urllib.request.urlopen(r, timeout=300).read())
+    try:
+        return json.loads(urllib.request.urlopen(r, timeout=300).read())
+    except urllib.error.HTTPError as e:
+        raise SystemExit(f"FALHOU: {metodo} {caminho}: {e.code} {e.read().decode('utf-8', 'replace')[:2000]}\n{registro()}")
+
+
+def registro():
+    log = Path(os.environ["APPDATA"]) / "kuroko" / "kuroko.log"
+    return log.read_text(encoding="utf-8", errors="replace")[-4000:] if log.exists() else "sem registro"
 
 
 def esperar(oque, fn, s):
@@ -22,8 +30,7 @@ def esperar(oque, fn, s):
         except OSError:
             pass
         time.sleep(.5)
-    log = Path(os.environ["APPDATA"]) / "kuroko" / "kuroko.log"
-    raise SystemExit(f"FALHOU: {oque}\n" + (log.read_text(encoding="utf-8")[-4000:] if log.exists() else "sem registro"))
+    raise SystemExit(f"FALHOU: {oque}\n{registro()}")
 
 
 p = subprocess.Popen([str(pyw), "-m", "kuroko.janela"], cwd=app)

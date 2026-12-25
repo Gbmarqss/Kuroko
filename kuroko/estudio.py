@@ -43,10 +43,10 @@ def psd(cap, pags, destino):
     return formato.montar(cap, doc, pags, bib, Path(destino))
 
 
-FUNCOES = {"desenhar": desenhar, "ler_caixa": ler_caixa, "psd": psd}
-
-
 def medir():
     """Velocidade da detecção na GPU e na CPU desta máquina."""
     from . import device
     return [{"id": device.CURTO[p], "nome": device.NOME[p], "ms": ms and round(ms)} for p, ms in device.medir()]
+
+
+FUNCOES = {"desenhar": desenhar, "ler_caixa": ler_caixa, "psd": psd, "medir": medir}

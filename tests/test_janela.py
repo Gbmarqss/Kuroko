@@ -77,3 +77,10 @@ def test_instalar_japones(isolado, monkeypatch):
 
 def test_python_com_terminal(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "executable", str(tmp_path / "pythonw.exe")); assert config.python() == str(tmp_path / "python.exe")
+
+
+def test_todo_pedido_da_interface_existe_no_processo_do_editor():
+    import re
+    from kuroko import estudio
+    pedidos = set(re.findall(r'(?:_estudio|ESTUDIO\.pedir)\(\s*"(\w+)"', (RAIZ / "kuroko" / "app.py").read_text(encoding="utf-8")))
+    assert "medir" in pedidos and pedidos <= set(estudio.FUNCOES)
