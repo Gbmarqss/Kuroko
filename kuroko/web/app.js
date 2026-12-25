@@ -239,7 +239,7 @@ async function telaObra(id, n) {
     if (r.instalado && !r.estado) { el.remove(); return aviso("Leitor de japonês instalado"); }
     const indo = r.estado === "instalando";
     el.innerHTML = `<div class="linha"><div style="flex:1"><b>${indo ? "Instalando o leitor de japonês..." : "Falta o leitor de japonês"}</b>
-      <div class="mu peq" style="overflow-wrap:anywhere">${indo ? esc(r.linha) : r.estado === "erro" ? `Não deu certo: ${esc(r.linha)}` : "Baixa cerca de 300 MB, uma vez só. Precisa de 1,5 GB livre."}</div></div>
+      <div class="mu peq" style="overflow-wrap:anywhere">${indo ? esc(r.linha) : r.estado === "erro" ? `Não deu certo: ${esc(r.linha)}` : "Baixa cerca de 650 MB, uma vez só: parte agora, parte na primeira leitura. Reserve 2,5 GB livres."}</div></div>
       ${indo ? "" : `<button class="btn pri" id="jpI">${r.estado === "erro" ? "Tentar de novo" : "Instalar"}</button>`}</div>`;
     if (indo) setTimeout(async () => { if ($("#jp") === el) leitorJapones(await api("/api/japones").catch(() => r)); }, 1500);
     else $("#jpI").onclick = async () => { try { leitorJapones(await api("/api/japones", { method: "POST" })); } catch (e) { aviso(e.message, true); } };

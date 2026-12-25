@@ -2,7 +2,7 @@
 
 ## Windows (instalador)
 
-1. Baixe o `Kuroko-...-instalador.exe` em [versões](https://github.com/Gbmarqss/Kuroko/releases). Windows 10 ou 11 de 64 bits.
+1. Baixe o `Kuroko-...-instalador.exe` em [versões](https://github.com/Gbmarqss/Kuroko/releases). Windows 10 ou 11 de 64 bits. O arquivo tem 192 MB e o programa ocupa 525 MB.
 2. Abra. Se aparecer "O Windows protegeu o computador", é porque o instalador não tem assinatura digital: **Mais informações** → **Executar assim mesmo**.
    Para conferir o arquivo antes, rode `Get-FileHash .\Kuroko-...-instalador.exe` no PowerShell e compare com o `.sha256`.
 3. O Kuroko abre numa janela própria, usando o Edge ou o Chrome que você já tem.
@@ -11,7 +11,7 @@ Bom saber:
 
 - **Fechar a janela encerra o programa.** Se houver tradução em andamento, ela termina antes; abrir o atalho de novo mostra como está.
 - **Primeira tradução**: baixa ~400 MB de modelos, uma vez só.
-- **Japonês**: ao abrir uma obra em japonês, a tela oferece instalar o leitor.
+- **Japonês**: ao abrir uma obra em japonês, a tela oferece instalar o leitor (baixa cerca de 650 MB; reserve 2,5 GB livres).
 - **Placa de vídeo**: já vem com DirectML (NVIDIA, AMD, Intel e integradas). Em placa integrada, o processador às vezes é mais rápido: use **Testar velocidade** na tela Início.
 - **Atualizar**: instale a versão nova por cima. As obras, as chaves e as configurações ficam; o leitor de japonês precisa ser instalado de novo.
 - **Desinstalar**: pelas Configurações do Windows. As obras, em `Kuroko` na sua pasta de usuário, não são apagadas.
