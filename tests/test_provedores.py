@@ -7,7 +7,7 @@ PEDIDO = [{"type": "text", "text": "[001#1] (text_bubble, ocr_conf=0.9) HELLO\n[
 
 
 def _chamadas(log):
-    return [json.loads(l) for l in log.read_text().splitlines()]
+    return [json.loads(l) for l in log.read_text(encoding="utf-8").splitlines()]
 
 
 @pytest.mark.parametrize("prov,cli", [("claude-code", "claude"), ("codex", "codex"), ("antigravity", "agy")])

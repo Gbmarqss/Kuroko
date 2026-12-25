@@ -10,7 +10,7 @@ const cap = '#/obra/Kuroko%20Demo/cap/cap001';
 
 (async () => {
   const b = await chromium.launch();
-  const pg = await b.newPage({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const pg = await b.newPage({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 2 });
   const erros = []; pg.on('pageerror', e => erros.push(e.message));
   const foto = async (nome) => { await pg.waitForTimeout(700); await pg.screenshot({ path: path.join(pasta, nome) }); console.log('ok', nome); };
   const ir = async (hash, tema, modo) => {
@@ -24,6 +24,7 @@ const cap = '#/obra/Kuroko%20Demo/cap/cap001';
 
   await ir(cap, 'escuro', 'trad'); await pg.waitForSelector('.fala'); await pg.click('.fala >> nth=3'); await foto('editor-escuro.png');
   await ir(cap, 'claro', 'trad'); await pg.waitForSelector('.fala'); await pg.click('.fala >> nth=3'); await foto('editor-claro.png');
+  await ir(cap, 'claro', 'let'); await pg.waitForSelector('.fala'); await pg.click('.fala >> nth=3'); await foto('letreiramento.png');
   await ir(cap, 'claro', 'rev'); await pg.waitForSelector('.fala'); await pg.click('.fala >> nth=1'); await foto('revisao.png');
   await ir(cap, 'claro', 'qc'); await pg.waitForSelector('.fala'); await pg.keyboard.press('l'); await foto('qc-lado-a-lado.png');
   await ir(cap + '/exportar', 'claro'); await pg.waitForSelector('#app > *'); await foto('exportar.png');

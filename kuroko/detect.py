@@ -30,7 +30,53 @@ def _prep(img):
     return x.transpose(2, 0, 1)[None]
 
 
+# Imagem mais alta que ALTA larguras vai em fatias com sobreposição: reduzida inteira para 640 px, o texto some.
+ALTA, FATIA, PASSO = 1.75, 1.6, 1.0
+
+
 def detect(img: Image.Image, threshold=0.4):
+    if img.height <= ALTA * img.width:
+        return _detectar(img, threshold)
+    W, H = img.size; alt, passo = int(FATIA * W), int(PASSO * W); inteiras, cortadas, y = [], [], 0
+    while True:
+        y = min(y, max(0, H - alt)); fim = min(H, y + alt)
+        for d in _detectar(img.crop((0, y, W, fim)), threshold):
+            b = d["box"]; toca = (b[1] <= 2 and y > 0) or (b[3] >= fim - y - 2 and fim < H)
+            (cortadas if toca else inteiras).append({**d, "box": [b[0], b[1] + y, b[2], b[3] + y]})
+        if fim >= H:
+            break
+        y += passo
+    return _juntar(inteiras, cortadas)
+
+
+def _cobre(a, b):
+    """Quanto da menor das duas caixas a outra cobre (0 a 1)."""
+    iw = max(0, min(a[2], b[2]) - max(a[0], b[0])); ih = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    return iw * ih / max(1, min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1])))
+
+
+def _juntar(inteiras, cortadas):
+    """Uma caixa por balão. A caixa encostada na borda da fatia só conta se nenhuma fatia viu o balão inteiro;
+    aí os pedaços do mesmo balão são somados."""
+    texto = lambda d: d["label"] != "bubble"
+    fica = []
+    for d in sorted(inteiras, key=lambda d: -d["score"]):
+        if not any(texto(d) == texto(k) and _cobre(d["box"], k["box"]) > 0.5 for k in fica):
+            fica.append(d)
+    soltas = []
+    for d in sorted(cortadas, key=lambda d: d["box"][1]):
+        if any(texto(d) == texto(k) and _cobre(d["box"], k["box"]) > 0.5 for k in fica):
+            continue
+        k = next((k for k in soltas if texto(d) == texto(k) and _cobre(d["box"], k["box"]) > 0.3), None)
+        if k:
+            a, b = k["box"], d["box"]
+            k["box"] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]; k["score"] = max(k["score"], d["score"])
+        else:
+            soltas.append(dict(d))
+    return sorted(fica + soltas, key=lambda d: -d["score"])
+
+
+def _detectar(img, threshold):
     if os.environ.get("MANGA_DETECTOR", "onnx") == "torch":
         return _detect_torch(img, threshold)
     labels, boxes, scores = _onnx().run(None, {
