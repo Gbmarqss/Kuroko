@@ -12,8 +12,9 @@ from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import config, fila, revisao
-from .documento import abrir_rgb
+from . import config, fila, revisao, tira
+from .documento import PAGINA, TIRA, abrir_rgb, gravar
+from .lang import ROTULO
 from .fila import JOBS, Job
 from .batch import safe, chap_label
 
@@ -228,6 +229,8 @@ async def criar_obra(req: Request):
         bib["lang_dst"] = d["to"]
     if d.get("credito"):
         bib["credito"] = d["credito"]
+    if d.get("formato") in (PAGINA, TIRA):
+        bib["formato"] = d["formato"]
     bp.write_text(json.dumps(bib, ensure_ascii=False, indent=1), encoding="utf-8")
     return {"id": root.name}
 
@@ -237,9 +240,19 @@ def obra(obra: str):
     root = pasta_obra(obra); bib = _json(root / "biblia.json", {})
     caps = sorted((root / "capitulos").glob("cap*"), key=lambda c: float(c.name[3:] or 0))
     return {"id": root.name, "nome": bib.get("series", root.name), "lang": bib.get("lang", "en"),
-            "to": bib.get("lang_dst", "pt-br"), "leitura": bib.get("leitura"), "credito": bib.get("credito", ""),
+            "to": bib.get("lang_dst", "pt-br"), "leitura": bib.get("leitura"), "credito": bib.get("credito", ""), "formato": bib.get("formato", PAGINA),
             "glossario": bib.get("glossary", []), "capitulos": [_resumo_cap(c) for c in caps],
             "jobs": [j.info() for j in JOBS.values() if j.obra == root.name][-10:]}
+
+
+@app.put("/api/obras/{obra}/formato")
+async def mudar_formato(obra: str, req: Request):
+    """Vale para os capítulos ainda não lidos; os já traduzidos ficam como estão."""
+    bp = pasta_obra(obra) / "biblia.json"; bib = _json(bp, {}); f = (await req.json()).get("formato")
+    if f not in (PAGINA, TIRA):
+        raise HTTPException(400, "formato inválido")
+    bib["formato"] = f; gravar(bp, json.dumps(bib, ensure_ascii=False, indent=1))
+    return {"formato": f}
 
 
 @app.put("/api/obras/{obra}/glossario")
@@ -289,7 +302,10 @@ async def novo_capitulo(obra: str, numero: str = Form(...), arquivos: list[Uploa
         n = _salvar_imagens(cdir / "input", lista)
     except Exception:            # nada pela metade: senão a nova tentativa diria "já existe"
         shutil.rmtree(cdir / "input" if ja_existia else cdir, ignore_errors=True); raise
-    return {"id": cdir.name, "paginas": n}
+    bp = root / "biblia.json"; bib = _json(bp, {}); adivinhou = tira.definir(bib, cdir)
+    if adivinhou:
+        gravar(bp, json.dumps(bib, ensure_ascii=False, indent=1))
+    return {"id": cdir.name, "paginas": n, "formato": bib.get("formato", PAGINA), "adivinhou": adivinhou}
 
 
 @app.delete("/api/obras/{obra}/capitulos/{cap}")
@@ -345,6 +361,11 @@ def retomar(jid: str):
 
 
 # ------------------------------------------------------------------ editor
+def _formato_cap(cdir, bib):
+    """O formato em que o capítulo foi lido; antes disso, o da obra."""
+    return _json(cdir / "work" / "documento.json", {}).get("tipo") or bib.get("formato", PAGINA)
+
+
 @app.get("/api/obras/{obra}/cap/{cap}")
 def capitulo(obra: str, cap: str):
     from PIL import Image
@@ -384,7 +405,7 @@ def capitulo(obra: str, cap: str):
     bib = _json(pasta_obra(obra) / "biblia.json", {})
     return {"obra": obra, "nome": bib.get("series", obra), "cap": cap, "numero": cap[3:], "lang": bib.get("lang", "en"),
             "to": bib.get("lang_dst", "pt-br"), "glossario": bib.get("glossary", []), "resumo": rel.get("summary", ""),
-            "paginas": paginas, "qc": rev["qc"], "historico": rev["historico"][-50:],
+            "formato": _formato_cap(cdir, bib), "paginas": paginas, "qc": rev["qc"], "historico": rev["historico"][-50:],
             "pendentes": [p.name for p in work.glob("pendente_*.json")]}
 
 
@@ -460,8 +481,9 @@ async def renderizar(obra: str, cap: str, req: Request):
 def exportar(obra: str, cap: str):
     root = pasta_obra(obra); cdir = pasta_cap(obra, cap); tag = f"Cap. {chap_label(cap[3:])} "
     novo = max((p.stat().st_mtime for p in (cdir / "output").glob("*.png")), default=0)
-    arquivos = [{"nome": f.name, "tipo": "CBZ" if f.suffix == ".cbz" else "PDF de prova", "tamanho": f.stat().st_size,
-                 "quando": f.stat().st_mtime, "desatualizado": f.stat().st_mtime < novo} for f in sorted(root.iterdir()) if f.is_file() and tag in f.name]
+    tipos = {".cbz": "CBZ", ".pdf": "PDF de prova", ".zip": "Fatias em JPG"}
+    arquivos = [{"nome": f.name, "tipo": tipos[f.suffix], "tamanho": f.stat().st_size,
+                 "quando": f.stat().st_mtime, "desatualizado": f.stat().st_mtime < novo} for f in sorted(root.iterdir()) if f.suffix in tipos and tag in f.name]
     r = _resumo_cap(cdir); cap_d = capitulo(obra, cap)
     nao_coube = sum(1 for p in cap_d["paginas"] for i in p["itens"] if i["coube"] is False)
     checks = [
@@ -472,7 +494,22 @@ def exportar(obra: str, cap: str):
         {"ok": r["aprovadas"] >= r["paginas"] > 0, "texto": "Páginas aprovadas", "detalhe": f'{r["aprovadas"]} de {r["paginas"]}'},
     ]
     return {"arquivos": arquivos, "checks": checks, "pasta": str(root), "paginas": r["paginas"],
+            "fatias": [{"id": k, "nome": v["nome"], "texto": v["texto"]} for k, v in tira.SAIDAS.items()] if cap_d["formato"] == TIRA else [],
             "credito": _json(root / "biblia.json", {}).get("credito", "")}
+
+
+@app.post("/api/obras/{obra}/cap/{cap}/fatias/{saida}")
+def gerar_fatias(obra: str, cap: str, saida: str):
+    """Corta o capítulo traduzido no tamanho da plataforma, sem partir balão, e guarda o .zip na pasta da obra."""
+    root = pasta_obra(obra); cdir = pasta_cap(obra, cap); bib = _json(root / "biblia.json", {})
+    if saida not in tira.SAIDAS:
+        raise HTTPException(400, "formato de saída desconhecido")
+    faltam = [p.stem for p in (cdir / "input").glob("*.png") if not (cdir / "output" / p.name).exists()]
+    if faltam:
+        raise HTTPException(409, "traduza o capítulo inteiro antes de exportar as fatias")
+    dest = root / (f"{safe(bib.get('series', root.name))} - Cap. {chap_label(cap[3:])} [{ROTULO.get(bib.get('lang_dst', 'pt-br'), '?')}]"
+                   f" - {tira.SAIDAS[saida]['nome']}.zip")
+    return {"arquivo": dest.name, **tira.fatiar(cdir, saida, dest)}
 
 
 @app.get("/api/obras/{obra}/arquivo/{nome}")

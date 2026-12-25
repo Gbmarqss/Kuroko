@@ -14,6 +14,7 @@ import cv2
 import numpy as np
 from fontTools.ttLib import TTFont
 from .texto import Fonte
+from . import fundo
 
 FONTS = Path(__file__).resolve().parent / "fonts"
 PT_CHARS = "ÃÁÂÀÉÊÍÓÔÕÚÇãáâàéêíóôõúç"
@@ -147,6 +148,9 @@ def _letter_like(mask, H):
 def text_style(page_img, item):
     """Cor do texto e contorno. Conta blocos do tamanho de uma letra em escuro e em claro:
     se as 'letras' são claras, é texto branco com contorno escuro."""
+    st = fundo.estilo(np.asarray(page_img), item["box"])      # fundo liso escuro ou colorido: mantém a cor original
+    if st:
+        return st
     g = np.array(page_img.convert("L"))
     dark_votes = bright_votes = 0
     for s in item.get("segments") or [{"box": item["box"]}]:

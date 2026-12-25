@@ -4,9 +4,10 @@ from functools import lru_cache
 from pathlib import Path
 import cv2
 import numpy as np
-from .lang import ja_chars
+from .lang import asiaticos
 from PIL import Image, ImageDraw
 from .texto import Fonte
+from . import fundo
 
 FONTS = Path(__file__).resolve().parent / "fonts"
 MIN_SIZE = 10
@@ -45,7 +46,7 @@ def clean_regions(item):
     """Fala: o texto todo. Texto livre: só palavras latinas lidas pelo OCR (preserva SFX japonês)."""
     if item["kind"] == "text_bubble":
         return [item["box"]]
-    if ja_chars(item.get("ocr")):
+    if asiaticos(item.get("ocr")):
         x0, y0, x1, y1 = item["box"]; mx, my = int(0.04 * (x1 - x0)) + 4, int(0.04 * (y1 - y0)) + 4
         return [[x0 - mx, y0 - my, x1 + mx, y1 + my]]
     segs = [s["box"] for s in item.get("segments", [])
@@ -136,8 +137,20 @@ def free_text_mask(arr, regions, pad=4):
 
 def clean(img: Image.Image, item, style):
     arr = np.array(img); H, W = arr.shape[:2]
+    f = fundo.analisar(arr, item["box"])
+    if item["kind"] == "text_bubble" and f is not None and (f.colorido or not f.claro):     # balão escuro, colorido ou sobre cor
+        if f.suave:
+            fundo.apagar(arr, f, item["box"], balao=True)
+            return Image.fromarray(arr), True
+        return Image.fromarray(lama_inpaint(arr, free_text_mask(arr, [item["box"]]))), False
     if item["kind"] == "text_bubble":
         m = bubble_text_mask(arr, item)
+        if f is not None and f.liso and fundo.degrade(f) > 6:               # claro, mas com degradê: uma cor só mancharia
+            h, w = f.longe.shape; r = m[f.y0:f.y0 + h, f.x0:f.x0 + w] > 0
+            arr[f.y0:f.y0 + h, f.x0:f.x0 + w][r] = f.cor[r].round().astype(np.uint8)
+            m[f.y0:f.y0 + h, f.x0:f.x0 + w] = 0
+            if not m.any():
+                return Image.fromarray(arr), True
         ring = cv2.dilate(m, np.ones((7, 7), np.uint8)) - m
         bg = arr[(ring > 0) & (cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY) > 128)]
         arr[m > 0] = np.median(bg, axis=0).astype(np.uint8) if len(bg) else 255
@@ -146,8 +159,14 @@ def clean(img: Image.Image, item, style):
     ring = cv2.dilate(mask, np.ones((9, 9), np.uint8)) - mask  # faixa logo em volta do texto
     bg = arr[ring > 0]; gray_bg = bg.mean(axis=1)
     plain = gray_bg.std() < 12 and np.median(gray_bg) > 200
-    if item["kind"] == "text_bubble" or plain:
+    if f is not None and f.liso and fundo.degrade(f) > 6 and fundo.apagavel(f, item["box"]):
+        fundo.apagar(arr, f, item["box"])
+        return Image.fromarray(arr), True
+    if plain:
         arr[mask > 0] = np.median(bg, axis=0).astype(np.uint8) if len(bg) else 255
+        return Image.fromarray(arr), True
+    if f is not None and f.liso and fundo.apagavel(f, item["box"]):            # narração sobre fundo liso escuro ou com degradê
+        fundo.apagar(arr, f, item["box"])
         return Image.fromarray(arr), True
     return Image.fromarray(lama_inpaint(arr, mask)), False
 
@@ -174,9 +193,12 @@ def area_mask(img: Image.Image, item, vizinhos=()):
         cy, cx = (y0 + y1) // 2 - by0, (x0 + x1) // 2 - bx0
         cy, cx = min(max(cy, 0), sub.shape[0] - 1), min(max(cx, 0), sub.shape[1] - 1)
         k = lab[cy, cx]
-        if k == 0:
-            return _rect(H, W, item["box"]), (x0 + x1) // 2
-        inner = (lab == k).astype(np.uint8)
+        if k == 0:                  # interior não é branco: segue a cor a partir do meio do texto (já apagado)
+            inner = fundo.interior(np.array(img), ((x0 + x1) // 2, (y0 + y1) // 2), (bx0, by0, bx1, by1)) & (1 - _tapar(sub.shape, vizinhos, proprio, bx0, by0))
+            if inner.sum() < 0.5 * (x1 - x0) * (y1 - y0):
+                return _rect(H, W, item["box"]), (x0 + x1) // 2
+        else:
+            inner = (lab == k).astype(np.uint8)
         margin = max(4, int(0.08 * min(inner.shape)))
         inner = cv2.erode(inner, np.ones((margin, margin), np.uint8))
         m = np.zeros((H, W), np.uint8); m[by0:by1, bx0:bx1] = inner
@@ -186,6 +208,14 @@ def area_mask(img: Image.Image, item, vizinhos=()):
     ux0 = min(r[0] for r in regs); uy0 = min(r[1] for r in regs); ux1 = max(r[2] for r in regs); uy1 = max(r[3] for r in regs)
     w = ux1 - ux0; box = [int(ux0 - 0.08 * w), uy0 - 2, int(ux1 + 0.08 * w), uy1 + 2]
     return _rect(H, W, box), (ux0 + ux1) // 2
+
+
+def _tapar(shape, vizinhos, proprio, bx0, by0):
+    """Máscara dos blocos de texto vizinhos no mesmo balão, menos a área do próprio texto."""
+    m = np.zeros(shape, np.uint8)
+    for vx0, vy0, vx1, vy1 in vizinhos:
+        m[max(0, vy0 - by0):max(0, vy1 - by0), max(0, vx0 - bx0):max(0, vx1 - bx0)] = 1
+    return m & (1 - proprio)
 
 
 def _rect(H, W, b):
@@ -259,9 +289,9 @@ def typeset(img: Image.Image, item, text_full, text_short, font_name, style, cap
         caps_est = [min(0.8 * bw, 0.85 * bh / n)]
     if caps_est:
         orig_cap = float(np.median(caps_est))
-    elif ja_chars(item.get("ocr")):
+    elif asiaticos(item.get("ocr")):
         # japonês: tamanho do ideograma ~ raiz(área / nº de caracteres); letra latina ~60% dele
-        orig_cap = 0.6 * (bw * bh / ja_chars(item["ocr"])) ** 0.5
+        orig_cap = 0.6 * (bw * bh / asiaticos(item["ocr"])) ** 0.5
     else:
         orig_cap = (item["box"][3] - item["box"][1]) * 0.5
     max_size = max(MIN_SIZE, int(orig_cap / cap_ratio(font_path)))
@@ -269,7 +299,7 @@ def typeset(img: Image.Image, item, text_full, text_short, font_name, style, cap
     floor = max(MIN_SIZE, int(max_size * 0.7))
     # 1º: completa até 70% do tamanho original; 2º: curta até 70%; depois as duas até o mínimo
     # japonês: o OCR lê o bloco inteiro (sem linhas), então não há nº de linhas original a respeitar
-    orig_lines = 99 if vertical or item["kind"] == "text_bubble" or ja_chars(item.get("ocr")) else _orig_lines(item)
+    orig_lines = 99 if vertical or item["kind"] == "text_bubble" or asiaticos(item.get("ocr")) else _orig_lines(item)
     plan = [(t, max_size, floor, orig_lines) for t in texts] + [(t, floor - 1, MIN_SIZE, orig_lines) for t in texts] \
          + [(t, max_size, MIN_SIZE, 99) for t in texts]
     for text, hi, lo, ml in plan:
@@ -344,7 +374,10 @@ def over_art(img: Image.Image, item, pad=12):
     ring = np.ones((y1 - y0, x1 - x0), bool)
     ring[pad:-pad or None, pad:-pad or None] = False
     bg = g[y0:y1, x0:x1][ring]
-    return not (len(bg) and bg.std() < 12 and np.median(bg) > 200)
+    if len(bg) and bg.std() < 12 and np.median(bg) > 200:
+        return False
+    f = fundo.analisar(np.asarray(img), item["box"], folga=pad)      # fundo liso de outra cor também não é desenho
+    return not (f is not None and f.liso and fundo.apagavel(f, item["box"]))
 
 
 def _wrap(text, font, maxw):

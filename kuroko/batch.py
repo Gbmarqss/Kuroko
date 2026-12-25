@@ -10,8 +10,9 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 from functools import partial
 from .biblia import arrumar
-from .documento import abrir_rgb, gravar
+from .documento import PAGINA, TIRA, abrir_rgb, gravar
 from .run import translate_chapter
+from .tira import definir, preparar
 from .proof import proof_pdf
 from . import metrics
 
@@ -69,6 +70,8 @@ def main(argv=None, adiar=None):
                     help="idioma de destino; fica na bíblia (padrão: o da bíblia, ou pt-br)")
     ap.add_argument("--leitura", default=None, choices=["rtl", "ltr"],
                     help="ordem de leitura; fica na bíblia (padrão: rtl p/ ja/en, ltr p/ os outros)")
+    ap.add_argument("--formato", default=None, choices=[PAGINA, TIRA],
+                    help="pagina (mangá, HQ) ou tira (webtoon, manhwa); fica na bíblia (padrão: o da bíblia; em obra nova, pelo tamanho das imagens)")
     a = ap.parse_args(argv); lib = Path(a.lib)
     if not safe(a.series):
         raise SystemExit("--series: dê um nome válido à obra")
@@ -94,14 +97,20 @@ def main(argv=None, adiar=None):
         os.environ["MANGA_DST_LANG"] = bible["lang_dst"]
         if a.leitura or bible.get("leitura"):
             bible["leitura"] = a.leitura or bible["leitura"]
-        os.environ["MANGA_LEITURA"] = bible.get("leitura") or leitura      # a obra anterior do lote não muda a desta
         t = time.time()
         if not (ch / "input").exists():
             (ch / "input").mkdir(parents=True)
             files = sorted(f for f in info["local"].iterdir() if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"))
             for k, f in enumerate(files, 1):
                 abrir_rgb(f).save(ch / "input" / f"{k:03d}.png")
-        print(f"=== {series} — capítulo {num}")
+        if a.formato:
+            bible["formato"] = a.formato
+        definir(bible, ch); tira = bible["formato"] == TIRA
+        # a obra anterior do lote não muda a desta; webtoon se lê da esquerda para a direita, mesmo em inglês
+        os.environ["MANGA_LEITURA"] = bible.get("leitura") or leitura or ("ltr" if tira else "")
+        print(f"=== {series} — capítulo {num}" + (" (tira contínua)" if tira else ""))
+        if tira:
+            preparar(ch)
         pages, review, m = translate_chapter(ch / "input", ch / "work", ch / "output", a.provider, bible, a.skip_extract,
                                              set(a.paginas.split(",")) if a.paginas else None, chap_label(num))
         gravar(bp, json.dumps(bible, ensure_ascii=False, indent=1))

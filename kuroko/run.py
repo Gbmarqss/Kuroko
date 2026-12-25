@@ -1,7 +1,7 @@
 """Tradução de um capítulo já baixado: python -m kuroko.run <pasta_paginas> <work> <saida> [--provider ...]"""
 import argparse, json, re
 from pathlib import Path
-from .documento import Documento, Paginas, EXT, gravar
+from .documento import Documento, Paginas, EXT, PAGINA, gravar
 from .limpa import camada
 from .biblia import guardar_resumo, para_ia
 from .extract import process_page, refine_page
@@ -20,6 +20,12 @@ def _katakana_only(t):
     import re
     t = re.sub(r"[\s!?！？…・ー〜~.。、\-―]", "", t or "")
     return bool(t) and all("\u30a0" <= c <= "\u30ff" or "\uff66" <= c <= "\uff9f" for c in t)
+
+
+def _medidas(info):
+    """Resultado do desenho para o relatório; rect (onde o texto ficou) serve para a exportação não cortar por cima."""
+    r = info.get("rect")
+    return {**{k: v for k, v in info.items() if k != "rect"}, **({"rect": [int(v) for v in r]} if r else {})}
 
 
 def split_sfx(it, translation):
@@ -48,7 +54,7 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
     if only:                              # página que ainda não tem resultado entra junto
         only = set(only) | {p.stem for p in paths if not (out / f"{p.stem}.png").exists()}
     imgs = Paginas(paths)                 # abre só as páginas que precisar
-    Documento.montar(src).salvar(work / "documento.json")
+    Documento.montar(src, bible.get("formato", PAGINA)).salvar(work / "documento.json")
     pages = []
     with metrics.medir("deteccao_ocr"):
         for p in paths:
@@ -134,12 +140,15 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
                 infos = [typeset(img, sub, w, w, fz["font"], fz["style"], caps=is_caps(it["ocr"]), allow_vertical=False)
                          for sub, w in parts]
                 info = dict(infos[0], fit=all(i["fit"] for i in infos))
+                rs = [i["rect"] for i in infos if i.get("rect")]
+                if rs:
+                    info["rect"] = [min(r[0] for r in rs), min(r[1] for r in rs), max(r[2] for r in rs), max(r[3] for r in rs)]
                 placed += [(sub, i) for (sub, _), i in zip(parts, infos)]
             else:
                 info = typeset(img, it, r["translation"], r["short"], fz["font"], fz["style"], caps=is_caps(it["ocr"]),
                                allow_vertical=not (is_ja() and it["kind"] == "text_bubble"), vizinhos=viz)
                 placed.append((it, info))
-            report.append({"page": p["page"], "id": it["id"], "src": r["ocr_fixed"], **{k: v for k, v in info.items() if k != "rect"},
+            report.append({"page": p["page"], "id": it["id"], "src": r["ocr_fixed"], **_medidas(info),
                            "font_src": fz["font_src"], "clean": "cor lisa" if plain else "LaMa",
                            "confidence": r["confidence"], "lint": r["lint"], "review": r["confidence"] < 0.6 or bool(r["lint"]) or not info["fit"]})
         # legendas de SFX/placas: depois de tudo, fugindo dos balões e textos já colocados
@@ -157,7 +166,7 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
             if info.get("rect"):
                 avoid.append(info["rect"])
             placed.append((it, info))
-            report.append({"page": p["page"], "id": it["id"], "src": r["ocr_fixed"], **{k: v for k, v in info.items() if k != "rect"},
+            report.append({"page": p["page"], "id": it["id"], "src": r["ocr_fixed"], **_medidas(info),
                            "font_src": "legenda SFX" if tipo == "nota" else "legenda discreta", "clean": "nenhuma", "confidence": r["confidence"], "lint": r["lint"],
                            "review": r["confidence"] < 0.6 or bool(r["lint"]) or not info["fit"]})
         qa = check_page(img, placed)
