@@ -123,7 +123,7 @@ def test_redesenhar_uma_pagina_gera_as_que_faltam(isolado):
         itens.append({"page": n, "id": 1, "ocr_fixed": "HELLO", "action": "translate", "translation": "OLÁ", "short": "OLÁ",
                       "confidence": 0.95, "needs_image": False, "note": "", "is_sfx": False})
     (c / "work" / "llm_bloco_001-002.json").write_text(json.dumps({"items": itens, "glossary": [], "chapter_summary": "resumo"}))
-    b = {}; rodar = lambda **k: translate_chapter(c / "input", c / "work", c / "output", "manual", b, True, cap="001", **k)
+    b = {}; rodar = lambda **k: translate_chapter(c / "input", c / "work", c / "output", "manual", b, True, **k)          # sem cap: sai da pasta cap001
     assert len(rodar(only={"002"})[0]) == 2
     antes = (c / "output" / "002.png").stat().st_mtime_ns
     rodar(only={"001"})

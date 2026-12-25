@@ -1,5 +1,5 @@
 """Tradução de um capítulo já baixado: python -m kuroko.run <pasta_paginas> <work> <saida> [--provider ...]"""
-import argparse, json
+import argparse, json, re
 from pathlib import Path
 from .documento import Documento, Paginas, EXT, gravar
 from .limpa import camada
@@ -40,10 +40,10 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
     """Traduz as páginas de src. Atualiza o dicionário bible (fontes, glossário, resumos) no lugar.
     Grava out/metricas.json e devolve (páginas, review, métricas).
     only = conjunto de páginas a redesenhar (as outras ficam como estão; usado pelo editor).
-    cap = nº do capítulo na bíblia (padrão: o nome da pasta)."""
+    cap = nº do capítulo na bíblia (padrão: tirado do nome da pasta)."""
     work.mkdir(parents=True, exist_ok=True); out.mkdir(parents=True, exist_ok=True)
     reset_stats(); metrics.ETAPAS.clear(); mon = metrics.Monitor().start()
-    cap = cap or src.resolve().parent.name
+    cap = cap or re.sub(r"^cap(?=\d)", "", src.resolve().parent.name)      # cap001 -> 001, como no batch
     paths = sorted(p for p in src.iterdir() if p.suffix.lower() in EXT)
     if only:                              # página que ainda não tem resultado entra junto
         only = set(only) | {p.stem for p in paths if not (out / f"{p.stem}.png").exists()}
