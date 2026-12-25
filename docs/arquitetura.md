@@ -19,7 +19,8 @@ páginas ─► tira (só webtoon) ─► detect ─► sfx (2ª passada) ─►
 | `kuroko/ocr_ko.py` | OCR de coreano, linha a linha |
 | `kuroko/fundo.py` | fundo de qualquer cor ou em degradê: apaga o texto sem mancha e descobre a cor da letra |
 | `kuroko/texto.py` | mede e desenha letras com HarfBuzz + FreeType: mesma largura, ligatura e kerning em Windows, Mac e Linux |
-| `kuroko/render.py` | máscara do texto, limpeza (cor lisa ou LaMa), área útil do balão, diagramação |
+| `kuroko/render.py` | máscara do texto, limpeza (cor lisa ou LaMa), área útil do balão, diagramação automática ou na moldura escolhida |
+| `kuroko/desenho.py` | desenha uma página inteira a partir do que foi lido, traduzido e editado; usado pelo capítulo e pelo editor |
 | `kuroko/limpa.py` | camada limpa (página sem os textos) guardada em `work/limpa/`; redesenhar não limpa de novo |
 | `kuroko/biblia.py` | resumos da obra, um por capítulo; a IA recebe só os dos capítulos anteriores |
 | `kuroko/qa.py` | checagens finais: transbordo, letra pequena, sobreposição |
@@ -27,7 +28,10 @@ páginas ─► tira (só webtoon) ─► detect ─► sfx (2ª passada) ─►
 | `kuroko/run.py` | executa um capítulo de ponta a ponta |
 | `kuroko/batch.py` | lote de capítulos, biblioteca por obra, CBZ com `ComicInfo.xml` |
 | `kuroko/provedores.py` | provedores sem chave do Kuroko: Claude Code e Codex CLI oficiais (subprocesso sem ferramentas), Gemini ([IA sem chave](ia-sem-chave.md)) |
-| `kuroko/revisao.py` | edições humanas (`work/revisao.json`): texto, fonte, estado, comentários, QC, histórico; aplicadas por cima da IA |
+| `kuroko/revisao.py` | edições humanas (`work/revisao.json`): texto, forma, estado, comentários, QC, histórico e desfazer; aplicadas por cima da IA |
+| `kuroko/edicao.py` | caixas criadas, juntadas, divididas e apagadas, e o pincel; a página "efetiva" que as outras etapas usam |
+| `kuroko/paginas.py` | mover, apagar, acrescentar e trocar páginas, levando junto tudo o que se sabe delas |
+| `kuroko/estudio.py` | o que o editor pede ao processo dele: redesenhar uma página e ler uma caixa nova |
 | `kuroko/config.py` | pasta da biblioteca e chaves no cofre do sistema (ou arquivo 0600) |
 | `kuroko/login.py` | login do OpenRouter pelo navegador (OAuth PKCE) |
 | `kuroko/mcp.py` | servidor MCP: o Claude Code do usuário lista, responde e redesenha os blocos pendentes |
@@ -122,6 +126,17 @@ A interface não traduz: ela põe a tarefa na fila e um segundo processo (`kurok
 - a chave ou o modelo da IA muda;
 - ele passa 10 minutos parado (`KUROKO_OCIOSO`, em segundos), para devolver a memória.
 
+O editor tem um segundo processo igual, só dele. Assim uma página é redesenhada em menos de um segundo mesmo com uma tradução
+longa rodando. Os dois nunca mexem no mesmo capítulo ao mesmo tempo.
+
 Ao redesenhar uma página, o PDF de prova é refeito 3 segundos depois da última edição, para não atrasar o editor.
 
 Se o programa fechar no meio, a tarefa volta como **interrompida**. O botão **Continuar** segue do capítulo em que parou e aproveita o que já foi lido e traduzido. Nada recomeça sozinho, porque pode gastar a cota da sua IA.
+
+## 10. Edições
+
+O que foi lido (`work/NNN.json`) e o que a IA respondeu (`work/respostas.json`) nunca são alterados pelo editor. As edições são
+uma camada à parte (`work/revisao.json`), e a página final é sempre a soma das três coisas. Por isso desfazer volta exatamente ao
+texto da IA, e redesenhar não precisa dela. Os passos do desfazer ficam em `work/desfazer.json`.
+
+O CBZ e o PDF não são refeitos a cada edição: a tela Exportar compara as datas e avisa.

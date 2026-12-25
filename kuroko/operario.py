@@ -3,6 +3,9 @@
 Carregar bibliotecas e modelos leva mais tempo que redesenhar uma página. Aqui eles são carregados uma vez
 e servem às tarefas seguintes. Cada linha da entrada é um pedido {"id", "args"} com os mesmos argumentos
 de `kuroko.batch`; a saída é o registro normal e, no fim, uma linha MARCA + id + código.
+
+A interface abre dois destes: um traduz os capítulos e o outro atende o editor (pedidos {"id", "fn", "kw"}, ver
+estudio.py), para a página aberta responder na hora mesmo com uma tradução longa rodando.
 """
 import json, os, queue, sys, threading, traceback
 
@@ -23,6 +26,8 @@ def _executar(fn):
         if isinstance(e.code, str):
             print(e.code, flush=True); return 1
         return e.code or 0
+    except ValueError as e:                    # recusa explicada (o editor mostra esta linha)
+        traceback.print_exc(file=sys.stdout); print(e, flush=True); return 1
     except Exception:
         traceback.print_exc(file=sys.stdout); return 1
 
@@ -31,7 +36,6 @@ def main():
     entrada = _entrada()
     from . import config
     config.terminal_utf8()
-    from . import batch
     fila = queue.Queue(); ocupado = threading.Event()
 
     def ler():
@@ -49,13 +53,21 @@ def main():
             _executar(adiados.pop(next(iter(adiados)))); continue
         if linha is None:
             break
-        ped = json.loads(linha); base = dict(os.environ)
+        ped = json.loads(linha); base = dict(os.environ); saida = {}
+
+        def tarefa():
+            if "fn" in ped:
+                from . import estudio
+                saida["r"] = estudio.FUNCOES[ped["fn"]](**ped["kw"])
+            else:
+                from . import batch
+                batch.main(ped["args"], adiar=adiados)
         try:
-            cod = _executar(lambda: batch.main(ped["args"], adiar=adiados))
+            cod = _executar(tarefa)
         finally:                               # idioma, leitura etc. são por obra: não vazam para a próxima
             os.environ.clear(); os.environ.update(base)
         ocupado.clear()
-        print(f"\n{MARCA} {ped['id']} {cod}", flush=True)
+        print(f"\n{MARCA} {ped['id']} {cod} {json.dumps(saida.get('r'))}", flush=True)
     for fn in adiados.values():
         _executar(fn)
 

@@ -2,45 +2,16 @@
 import argparse, json, re
 from pathlib import Path
 from .documento import Documento, Paginas, EXT, gravar
-from .limpa import camada
 from .tira import do_capitulo
 from .biblia import guardar_resumo, para_ia
 from .extract import process_page, refine_page
-from .llm import review_translate, escalate_with_crops, lint, STATS, reset_stats
-from . import metrics, sfx_br
+from .llm import review_translate, escalate_with_crops, traduzir_avulsos, lint, STATS, reset_stats
+from . import metrics, desenho, edicao
+from .desenho import guardar_respostas
 from .fontmatch import resolve_fonts
-from .render import typeset, typeset_note, typeset_caption, over_art, is_caps
-from .lang import is_ja, classic, SRC_LANGS, DST_LANGS
+from .lang import rtl, SRC_LANGS, DST_LANGS
 import os
-from .qa import check_page
 from . import revisao
-
-
-def _katakana_only(t):
-    """SFX desenhado dentro de forma de balão (ex.: プルルル do telefone): só katakana/símbolos."""
-    import re
-    t = re.sub(r"[\s!?！？…・ー〜~.。、\-―]", "", t or "")
-    return bool(t) and all("\u30a0" <= c <= "\u30ff" or "\uff66" <= c <= "\uff9f" for c in t)
-
-
-def _medidas(info):
-    """Resultado do desenho para o relatório; rect (onde o texto ficou) serve para a exportação não cortar por cima."""
-    r = info.get("rect")
-    return {**{k: v for k, v in info.items() if k != "rect"}, **({"rect": [int(v) for v in r]} if r else {})}
-
-
-def split_sfx(it, translation):
-    """SFX repetido e espalhado (várias palavras soltas, uma por segmento do OCR) com tradução de
-    mesmo nº de palavras: devolve [(sub-item, palavra)] para diagramar cada uma no seu lugar."""
-    import re
-    if it["kind"] != "text_free":
-        return None
-    segs = [s for s in it.get("segments", []) if len(re.sub(r"[^A-Za-z]", "", s["text"])) >= 2]
-    words = translation.split()
-    if len(segs) < 2 or len(words) != len(segs) or any(len(s["text"].split()) != 1 for s in segs):
-        return None
-    segs = sorted(segs, key=lambda s: (round(s["box"][1] / 40), s["box"][0]))
-    return [(dict(it, box=s["box"], segments=[s]), w) for s, w in zip(segs, words)]
 
 
 def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: dict, skip_extract=False, only=None, cap=None):
@@ -78,101 +49,37 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
             res[(r["page"], r["id"])] = r
     for r in res.values():
         r.setdefault("lint", lint(r))
-    n_hum = revisao.aplicar(res, pages, work, lint)      # edições feitas no editor valem mais que a IA
+    ed = revisao.ler(work); pages = [edicao.pagina(work, p["page"], ed, rtl(), p) for p in pages]
+    for r in traduzir_avulsos([p for p in pages if not only or p["page"] in only], ed, ctx, work, provider, res):
+        r["lint"] = lint(r); res[(r["page"], r["id"])] = r
+    guardar_respostas(work, res)
+    valem = {(p["page"], it["id"]) for p in pages for it in p["items"]}      # caixas apagadas no editor saem
+    res = {k: r for k, r in res.items() if k in valem}
+    if not review["chapter_summary"] and (out / "relatorio.json").exists():      # páginas trocadas de lugar: o resumo não muda
+        review["chapter_summary"] = json.loads((out / "relatorio.json").read_text(encoding="utf-8")).get("summary", "")
+    n_hum = revisao.aplicar(res, pages, work, lint, ed)      # edições feitas no editor valem mais que a IA
     if n_hum:
         print(f"[revisão] {n_hum} textos editados à mão aplicados")
     _ia.__exit__(None, None, None)
 
-    # SFX: dicionário PT-BR (mesma escolha em todos os capítulos, sem IA) conforme MANGA_SFX_MODO
-    sfx_stats = {"dicionario": 0, "mantidos": 0, "ia": 0}
-    sfx_keys = set()          # itens que são SFX (não viram legenda discreta)
-    for p in pages:
-        for it in p["items"]:
-            r = res.get((p["page"], it["id"]))
-            if is_ja():   # dicionário de SFX é de inglês; em japonês vale o is_sfx da IA
-                if r and r.get("action") == "translate" and r.get("is_sfx") and (it["kind"] != "text_bubble"
-                                                                         or _katakana_only(r.get("ocr_fixed") or it["ocr"])):
-                    m = os.environ.get("MANGA_SFX_JA", "legenda")
-                    if m == "manter":
-                        r["action"] = "keep"; sfx_stats["mantidos"] += 1
-                    else:
-                        r["sfx_ja"] = m; sfx_stats["ia"] += 1
-                    sfx_keys.add((p["page"], it["id"]))
-                continue
-            k = sfx_br.apply(it, r) if r and classic() and not r.get("humano") else None   # dicionário é EN -> PT-BR
-            if k or (r and r.get("is_sfx")) or it.get("sfx_pass"):
-                sfx_keys.add((p["page"], it["id"]))
-            if k:
-                sfx_stats[{"dicionario": "dicionario", "mantido": "mantidos", "ia": "ia"}[k]] += 1
+    sfx_stats, sfx_keys = desenho.separar_sfx(pages, res)
 
     # fonte e estilo por visão computacional (sem IA), com voto por capítulo + bíblia
     with metrics.medir("fontes"):
         fonts, learned = resolve_fonts([p for p in pages if not only or p["page"] in only], imgs, res, bible)
-        revisao.fontes(fonts, work)
+        revisao.fontes(fonts, work, ed)
     _rd = metrics.medir("limpeza_diagramacao"); _rd.__enter__()
 
     report, outputs = [], []
     origem = {p.stem: p.name for p in paths}
-    arte = os.environ.get("MANGA_TEXTO_ARTE", "discreto")
     old_rep = []
     if only and (out / "relatorio.json").exists():
         old_rep = [r for r in json.loads((out / "relatorio.json").read_text(encoding="utf-8")).get("items", []) if r.get("page") not in only]
     for p in pages:
         if only and p["page"] not in only:
             outputs.append(out / f'{p["page"]}.png'); continue
-        original = imgs[p["page"]]; placed, notes, plano = [], [], []
-        for it in p["items"]:
-            key = (p["page"], it["id"]); r = res.get(key)
-            if not r or r["action"] != "translate" or not r["translation"].strip():
-                continue
-            fz = fonts[key]
-            if r.get("sfx_ja") == "legenda":   # SFX desenhado fica; legenda vai por último (nada a apaga)
-                notes.append((it, r, "nota")); continue
-            if (it["kind"] == "text_free" and key not in sfx_keys and arte == "discreto"
-                    and over_art(original, it)):        # texto sobre a arte: legenda discreta, arte intacta
-                notes.append((it, r, "legenda")); continue
-            plano.append((it, r, fz))
-        img, lisos = camada(work, src / origem[p["page"]], original, [(it, fz["style"]) for it, _, fz in plano])
-        for it, r, fz in plano:
-            plain = lisos[it["id"]]
-            viz = [o["box"] for o, _, _ in plano if o is not it and o["kind"] == "text_bubble"]
-            parts = split_sfx(it, r["translation"])
-            if parts:      # "BONK BONK BONK" espalhado: cada palavra vai no lugar da sua
-                infos = [typeset(img, sub, w, w, fz["font"], fz["style"], caps=is_caps(it["ocr"]), allow_vertical=False)
-                         for sub, w in parts]
-                info = dict(infos[0], fit=all(i["fit"] for i in infos))
-                rs = [i["rect"] for i in infos if i.get("rect")]
-                if rs:
-                    info["rect"] = [min(r[0] for r in rs), min(r[1] for r in rs), max(r[2] for r in rs), max(r[3] for r in rs)]
-                placed += [(sub, i) for (sub, _), i in zip(parts, infos)]
-            else:
-                info = typeset(img, it, r["translation"], r["short"], fz["font"], fz["style"], caps=is_caps(it["ocr"]),
-                               allow_vertical=not (is_ja() and it["kind"] == "text_bubble"), vizinhos=viz)
-                placed.append((it, info))
-            report.append({"page": p["page"], "id": it["id"], "src": r["ocr_fixed"], **_medidas(info),
-                           "font_src": fz["font_src"], "clean": "cor lisa" if plain else "LaMa",
-                           "confidence": r["confidence"], "lint": r["lint"], "review": r["confidence"] < 0.6 or bool(r["lint"]) or not info["fit"]})
-        # legendas de SFX/placas: depois de tudo, fugindo dos balões e textos já colocados
-        tr = {i for (pg, i), r in res.items() if pg == p["page"] and r["action"] == "translate"}
-        avoid = [i["box"] for i in p["items"] if i["id"] in tr] + [i["bubble"] for i in p["items"] if i.get("bubble")] \
-              + [inf["rect"] for _, inf in placed if inf.get("rect")]
-        for it, r, tipo in notes:
-            others = [a for a in avoid if a != it["box"]]
-            if tipo == "nota":
-                info = typeset_note(img, it, r["short"] or r["translation"], avoid=others)
-            else:
-                txt = r["translation"] if len(r["translation"]) <= 170 else (r["short"] or r["translation"])
-                info = typeset_caption(img, it, txt, os.environ.get("MANGA_FONTE_LEGENDA", "ComicNeue-Bold.ttf"), avoid=others,
-                                       caps=is_caps(it["ocr"]))
-            if info.get("rect"):
-                avoid.append(info["rect"])
-            placed.append((it, info))
-            report.append({"page": p["page"], "id": it["id"], "src": r["ocr_fixed"], **_medidas(info),
-                           "font_src": "legenda SFX" if tipo == "nota" else "legenda discreta", "clean": "nenhuma", "confidence": r["confidence"], "lint": r["lint"],
-                           "review": r["confidence"] < 0.6 or bool(r["lint"]) or not info["fit"]})
-        qa = check_page(img, placed)
-        for q in qa:
-            report.append({"page": p["page"], "qa": q})
+        img, linhas = desenho.desenhar(p, res, fonts, sfx_keys, imgs[p["page"]], src / origem[p["page"]], work, ed)
+        report += linhas
         img.save(out / f'{p["page"]}.png', compress_level=3); outputs.append(out / f'{p["page"]}.png')
 
     _rd.__exit__(None, None, None)

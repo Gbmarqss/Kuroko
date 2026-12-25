@@ -53,6 +53,15 @@ def package(series, number, pages, summary, url, dest: Path):
     return dest
 
 
+def ambiente(bible, work, leitura=""):
+    """Idiomas e ordem de leitura da obra, onde o resto do programa os procura. Devolve True se o capítulo é uma tira."""
+    tira = do_capitulo(work, bible) == TIRA
+    os.environ["MANGA_SRC_LANG"] = bible.get("lang", "en"); os.environ["MANGA_DST_LANG"] = bible.get("lang_dst", "pt-br")
+    # a obra anterior do lote não muda a desta; webtoon se lê da esquerda para a direita, mesmo em inglês
+    os.environ["MANGA_LEITURA"] = bible.get("leitura") or leitura or ("ltr" if tira else "")
+    return tira
+
+
 def main(argv=None, adiar=None):
     """adiar: dicionário onde o redesenho de páginas deixa o PDF de prova para depois (ver operario.py)."""
     from . import config
@@ -105,9 +114,7 @@ def main(argv=None, adiar=None):
                 abrir_rgb(f).save(ch / "input" / f"{k:03d}.png")
         if a.formato:
             bible["formato"] = a.formato
-        definir(bible, ch); tira = do_capitulo(ch / "work", bible) == TIRA
-        # a obra anterior do lote não muda a desta; webtoon se lê da esquerda para a direita, mesmo em inglês
-        os.environ["MANGA_LEITURA"] = bible.get("leitura") or leitura or ("ltr" if tira else "")
+        definir(bible, ch); tira = ambiente(bible, ch / "work", leitura)
         print(f"=== {series} — capítulo {num}" + (" (tira contínua)" if tira else ""))
         if tira:
             preparar(ch)

@@ -469,8 +469,8 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
         want_ids = [(p["page"], it["id"]) for p in chunk for it in p["items"]]
         if ck.exists():                      # bloco já traduzido numa execução anterior: não gasta API
             out = json.loads(ck.read_text(encoding="utf-8")); _from_cache(out)
-        elif want_ids and all(k in old for k in want_ids):   # mesmos textos, blocos de outro tamanho
-            out = {"items": [dict(old[k], page=k[0]) for k in want_ids], "glossary": [], "chapter_summary": ""}
+        elif any(k in old for k in want_ids):   # blocos de outro tamanho, ou páginas trocadas de lugar no editor
+            out = {"items": [dict(old[k], page=k[0]) for k in want_ids if k in old], "glossary": [], "chapter_summary": ""}
             STATS["blocos_cache"] += 1
         else:
             content = montar()
@@ -498,11 +498,12 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
             xk = workdir / f'llm_extra_{chunk[0]["page"]}-{chunk[-1]["page"]}.json'
             xp = workdir / f'pendente_extra_{chunk[0]["page"]}-{chunk[-1]["page"]}.json'
             xc = [{"type": "text", "text": chapter_payload(sub, b, prev)}]
-            if xk.exists():
-                xo = json.loads(xk.read_text(encoding="utf-8")); _from_cache(xo)
-            else:
+            ja = json.loads(xk.read_text(encoding="utf-8")) if xk.exists() else {"items": []}
+            if any((str(r.get("page")), r.get("id")) in missing for r in ja["items"]):
+                xo = ja; _from_cache(xo)
+            else:                            # ainda não pedidos (ou o arquivo é de um pedido anterior, de outros itens)
                 try:
-                    xo = call_llm(xc, provider); _save(xk, xo); xp.unlink(missing_ok=True)
+                    xo = call_llm(xc, provider); _save(xk, dict(xo, items=ja["items"] + xo.get("items", []))); xp.unlink(missing_ok=True)
                 except Exception as e:
                     print(f"[llm] extra {xk.name} PENDENTE: {str(e)[:120]}", flush=True)
                     STATS["blocos_pendentes"] += 1
@@ -535,6 +536,34 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
     result = {"items": items, "glossary": glossary, "chapter_summary": " ".join(s for s in summaries if s)}
     cache.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     return result
+
+
+def traduzir_avulsos(pages, ed, bible, workdir: Path, provider, res):
+    """Caixas que o usuário mandou a IA traduzir no editor (campo "ia" = texto original a traduzir).
+    Cada texto é pedido uma vez só (llm_caixas.json). Erro interrompe com o motivo: foi um pedido direto."""
+    f = workdir / "llm_caixas.json"; feitas = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    quer = {(p["page"], it["id"]): t for p in pages for it in p["items"]
+            if (t := ed["itens"].get(f'{p["page"]}#{it["id"]}', {}).get("ia"))}
+    falta = {k for k, t in quer.items() if feitas.get(f"{k[0]}#{k[1]}", {}).get("texto") != t}
+    if falta:
+        sub = [dict(p, items=[dict(it, ocr=quer[p["page"], it["id"]], ocr_conf=1.0) for it in p["items"] if (p["page"], it["id"]) in falta]) for p in pages]
+        sub = [p for p in sub if p["items"]]; ate = max(p["page"] for p in sub)
+        prev = [f'{r["ocr_fixed"]} => {r["translation"]}' for k, r in sorted(res.items()) if r["action"] == "translate" and k[0] <= ate]
+        try:
+            out = call_llm([{"type": "text", "text": chapter_payload(sub, bible, prev)}], provider)
+        except Exception as e:
+            raise SystemExit(f"a IA não respondeu: {str(e)[:300]}")
+        its = out.get("items", []); ordem = [(p["page"], it["id"]) for p in sub for it in p["items"]]
+        if {(str(r.get("page")), r.get("id")) for r in its} != falta and len(its) == len(ordem):      # errou os ids: casa pela ordem
+            for r, (pg, i) in zip(its, ordem):
+                r["page"], r["id"] = pg, i
+        for r in its:
+            k = (str(r.get("page")), r.get("id"))
+            if k in falta:
+                r["page"] = k[0]; feitas[f"{k[0]}#{k[1]}"] = {"texto": quer[k], "resposta": r}
+        gravar(f, json.dumps(feitas, ensure_ascii=False, indent=1))
+        print(f"[llm] {len(its)} caixa(s) traduzida(s) a pedido")
+    return [dict(feitas[f"{k[0]}#{k[1]}"]["resposta"]) for k in quer if f"{k[0]}#{k[1]}" in feitas]
 
 
 def escalate_with_crops(flagged, pages_img, pages, bible, workdir: Path, provider="anthropic"):

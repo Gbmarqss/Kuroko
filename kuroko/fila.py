@@ -23,6 +23,7 @@ class Operario:
 
     def __init__(self):
         self.proc = self.env = None; self._relogio = None; self._trava = threading.Lock()
+        self.vez = threading.Lock()          # um pedido por vez
 
     def _ligar(self, env):
         with self._trava:
@@ -36,7 +37,15 @@ class Operario:
             self.proc, self.env = p, env
         return p
 
-    def rodar(self, jid, args, env, linha, cancelado=lambda: False):
+    def pedir(self, fn, **kw):
+        """Chama uma função de estudio.py e devolve o resultado. Erro vira RuntimeError com a última linha do registro."""
+        env = dict(os.environ); env["PYTHONUNBUFFERED"] = env["PYTHONUTF8"] = "1"; reg = []
+        with self.vez:
+            if self.rodar(secrets.token_hex(4), None, env, reg.append, pedido={"fn": fn, "kw": kw}):
+                raise RuntimeError(next((l for l in reversed(reg) if l.strip()), "o processo do editor parou"))
+            return self.resposta
+
+    def rodar(self, jid, args, env, linha, cancelado=lambda: False, pedido=None):
         """Executa um pedido; chama linha(texto) para cada linha do registro. Devolve o código de saída."""
         if self._relogio:
             self._relogio.cancel()
@@ -44,16 +53,16 @@ class Operario:
         if cancelado():
             return 1
         try:
-            p.stdin.write(json.dumps({"id": jid, "args": args}) + "\n"); p.stdin.flush()
+            p.stdin.write(json.dumps({"id": jid, **(pedido or {"args": args})}) + "\n"); p.stdin.flush()
         except OSError:
             pass                                # caiu ao ligar: o motivo está na saída, lida abaixo
         cod = None
         for l in p.stdout:
             l = l.rstrip()
             if l.startswith(MARCA):
-                _, i, c = l.split(" ")
+                _, i, c, r = l.split(" ", 3)
                 if i == jid:
-                    cod = int(c); break
+                    cod = int(c); self.resposta = json.loads(r); break
             elif l:
                 linha(l)
         if cod is None:                         # terminou sem responder: caiu ou foi cancelado
@@ -62,11 +71,11 @@ class Operario:
         return cod
 
     def descansar(self):
-        if _VEZ.acquire(blocking=False):        # ninguém rodando
+        if self.vez.acquire(blocking=False):        # ninguém rodando
             try:
                 self.desligar(calma=True)
             finally:
-                _VEZ.release()
+                self.vez.release()
 
     def desligar(self, calma=False):
         with self._trava:
@@ -86,10 +95,10 @@ class Operario:
 
 
 JOBS: dict = {}
-OPERARIO = Operario()
-_VEZ = threading.Lock()          # um por vez: modelos pesados de CPU/GPU não brigam
+OPERARIO = Operario()            # traduz, um capítulo por vez: modelos pesados de CPU/GPU não brigam
+ESTUDIO = Operario()             # atende o editor
 _ESTADO = threading.RLock()
-atexit.register(OPERARIO.desligar)
+atexit.register(OPERARIO.desligar); atexit.register(ESTUDIO.desligar)
 
 
 class Job:
@@ -181,10 +190,23 @@ def enfileirar(job: Job):
     JOBS[job.id] = job; salvar()
 
     def vez():
-        with _VEZ:
+        with OPERARIO.vez:
             job.rodar()
     threading.Thread(target=vez, daemon=True).start()
     return job.info()
+
+
+def ocupado(obra, cap=None):
+    """Tarefa em andamento nesta obra (ou neste capítulo dela), ou None."""
+    return next((j for j in JOBS.values() if j.estado in ATIVOS and j.obra == obra and (cap is None or cap in j.caps[j.feitos:])), None)
+
+
+def renomear(obra, nova, serie):
+    """A obra mudou de nome: as tarefas dela na lista continuam apontando para o lugar certo."""
+    for j in JOBS.values():
+        if j.obra == obra:
+            j.obra, j.serie = nova, serie
+    salvar()
 
 
 def cancelar(job: Job):

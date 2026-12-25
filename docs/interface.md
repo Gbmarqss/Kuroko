@@ -27,15 +27,45 @@ Um modo por função da equipe. O painel da direita mostra só o que aquela pess
 
 | Modo | Quem usa | O que tem |
 |---|---|---|
-| **Tradução** | tradutor | original (dá para corrigir o OCR), tradução, versão curta, "manter o original", falas anterior e seguinte, termos do glossário que aparecem no texto, nota da IA, nota interna |
+| **Tradução** | tradutor | original (dá para corrigir o OCR), tradução, versão curta, manter ou só apagar o original, pedir a tradução de um texto só à IA, falas anterior e seguinte, termos do glossário que aparecem no texto, nota da IA, nota interna |
 | **Revisão** | revisor | original × tradução, diferença entre o texto da IA e o editado, **por que conferir** (confiança baixa, não coube, inglês que sobrou...), revisado/aprovado, comentários, histórico do texto |
-| **Letreiramento** | letrista | fonte (automática ou escolhida), se coube no balão, versão usada na página, avisos de QA da página, redesenhar |
+| **Letreiramento** | letrista | mover, redimensionar e girar o texto direto na página; fonte, tamanho, cor, contorno e maiúsculas; pincel de limpeza; se coube no balão e os avisos da página |
 | **QC** | controle de qualidade | clique na página para marcar um problema no lugar exato, com categoria e gravidade; estados aberto → corrigido → verificado; aprovar a página |
 
-Tudo é salvo sozinho em `capitulos/capNNN/work/revisao.json` (com histórico de quem mudou o quê).
-As edições entram na página quando você clica em **Redesenhar**: só aquela página é refeita, usando o
-OCR e as respostas da IA que já estão guardados, sem gastar IA de novo. O texto editado à mão vale mais
-que o da IA e não é trocado pelo dicionário de SFX.
+## Editar na própria página
+
+O que aparece no centro **é a página final**. Cada edição é salva na hora e a página se redesenha em menos
+de um segundo, sem gastar IA. Funciona igual em páginas de mangá e na tira contínua do webtoon.
+
+![Letreiramento: o texto escolhido com as alças de tamanho e giro](img/interface/letreiramento.png)
+
+| Para | Como |
+|---|---|
+| Mover o texto | modo Letreiramento: arraste, ou use as setas (`Shift` anda 10 px) |
+| Mudar o tamanho da área ou girar | alças em volta do texto; a letra se ajusta à área |
+| Voltar atrás em tudo o que mexeu num texto | **Voltar ao automático** no painel |
+| Criar uma caixa | ferramenta **Nova caixa** e arraste; o texto embaixo é lido sozinho |
+| Juntar caixas | marque com `Shift` + clique e **Juntar** |
+| Dividir ou apagar uma caixa | botões ao lado da caixa escolhida; apagar deixa o original na página |
+| Limpar uma sobra | **Pincel**: apagar (usa o fundo em volta), pintar com uma cor (`Alt` + clique pega a cor da página) ou restaurar o desenho original |
+| Desfazer | `Ctrl+Z`, quantas vezes precisar, mesmo depois de fechar o programa |
+
+O capítulo todo rola de forma contínua, e só as páginas perto da tela são carregadas. O zoom com `Ctrl` + roda do mouse segue
+o cursor, e o botão do meio arrasta a página.
+
+### Páginas e obras
+
+Nas miniaturas, arraste para mudar a ordem; o menu **⋯** de cada uma acrescenta, troca a imagem ou apaga. Traduções e
+edições acompanham a página. Ao trocar a imagem por outra versão da mesma página (de maior resolução, por exemplo), dá para
+manter os textos no lugar. O menu **⋯** ao lado do nome da obra muda o nome ou apaga a obra inteira.
+
+Enquanto uma tradução roda no capítulo, dá para continuar editando os textos. Mudar as páginas espera ela terminar.
+
+### Onde fica gravado
+
+As edições ficam em `capitulos/capNNN/work/revisao.json`, separadas do que foi lido e do que a IA respondeu, com o
+histórico de quem mudou o quê. O texto editado à mão vale mais que o da IA e não é trocado pelo dicionário de SFX. CBZ, PDF
+e fatias são refeitos na tela Exportar, que avisa quando estão desatualizados.
 
 ## Atalhos
 
@@ -53,6 +83,11 @@ Os atalhos ficam nas dicas dos botões e na janela **?**, não escritos nos bot�
 | Prévia no celular (só em [webtoon](webtoon.md)) | `C` |
 | Só o que precisa de atenção | `A` |
 | Mostrar/ocultar as caixas | `B` |
+| Selecionar, nova caixa, pincel | `V`, `N`, `P` |
+| Juntar, dividir, apagar caixas | `M`, `D`, `Delete` |
+| Desfazer, refazer | `Ctrl+Z`, `Ctrl+Shift+Z` |
+| Tamanho do pincel | `[` `]` |
+| Página inteira, tamanho real | `Ctrl+0`, `Ctrl+1` |
 | Redesenhar a página | `R` |
 | Paleta de comandos | `Ctrl+K` |
 | Atalhos | `?` |
@@ -62,4 +97,5 @@ Tema claro e escuro no botão ☀/☾ do canto (segue o sistema na primeira vez)
 ## API local
 
 A interface usa uma API REST em `/api/...` (obras, capítulos, tarefas, edições, QC, exportação).
-O código está em `kuroko/app.py`; a página em `kuroko/web/` (HTML, CSS e JS sem etapa de build).
+O código está em `kuroko/app.py`; a página em `kuroko/web/` (HTML, CSS e JS sem etapa de build): `app.js` tem as telas, `editor.js` o editor, `palco.js` as páginas e tudo o que se arrasta
+sobre elas, `comum.js` as peças que todos usam.
