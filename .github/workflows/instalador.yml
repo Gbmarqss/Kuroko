@@ -69,13 +69,8 @@ jobs:
           Rename-Item kuroko\fora.txt __init__.py; exit $r
         env:
           KUROKO_E2E: "1"
-      - name: Acrescentar o leitor de japonês
-        shell: pwsh
-        run: |
-          $py = "$env:APP\python"; $antes = (Get-ChildItem $py -Recurse -File | Measure-Object Length -Sum).Sum
-          & "$py\python.exe" -m pip install --no-warn-script-location --progress-bar off "manga-ocr>=0.1.14"; if ($LASTEXITCODE) { exit 1 }
-          & "$py\python.exe" -c "import manga_ocr, torch, onnxruntime, cv2, kuroko.app; print('torch', torch.__version__)"; if ($LASTEXITCODE) { exit 1 }
-          "o leitor de japonês ocupa $([math]::Round(((Get-ChildItem $py -Recurse -File | Measure-Object Length -Sum).Sum - $antes)/1MB)) MB"
+      - name: Acrescentar o leitor de japonês e ler uma frase
+        run: '& "$env:APP\python\python.exe" packaging/windows/testar_japones.py'
       - name: Desinstalar não deixa sobra nem apaga as obras
         shell: pwsh
         run: |

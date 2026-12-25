@@ -179,7 +179,7 @@ def instalar_japones():
     def rodar():
         ult = ""
         try:
-            p = subprocess.Popen([config.python(), "-m", "pip", "install", "--no-warn-script-location", "--disable-pip-version-check", "--progress-bar", "off", "manga-ocr>=0.1.14"],
+            p = subprocess.Popen(config.instalar_japones(),
                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", **config.SEM_TERMINAL)
             for l in p.stdout:
                 if l.strip():

@@ -159,6 +159,8 @@ def medir():
 
 
 def _diagnostico():
+    from .config import terminal_utf8
+    terminal_utf8()
     print(f"MANGA_DEVICE={pedido()}")
     print("Providers do ONNX Runtime instalados:", ", ".join(NOME.get(p, p) for p in disponiveis()))
     print("Ordem que o Kuroko vai tentar:", " → ".join(NOME.get(p, p) for p in candidatos()))

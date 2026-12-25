@@ -34,6 +34,14 @@ def python() -> str:
     return str(p.with_name("python.exe")) if p.name.lower() == "pythonw.exe" else str(p)
 
 
+def instalar_japones() -> list:
+    """Comando que acrescenta o leitor de japonês. Uma dependência (unidic-lite) só existe em código-fonte, e o Python do
+    instalador não aceita a compilação isolada do pip: ele já traz o setuptools para compilar direto."""
+    from importlib.util import find_spec
+    return [python(), "-m", "pip", "install", "--no-warn-script-location", "--disable-pip-version-check", "--progress-bar", "off",
+            *(["--no-build-isolation"] if find_spec("setuptools") else []), "manga-ocr>=0.1.14"]
+
+
 def versao() -> str:
     from importlib.metadata import PackageNotFoundError, version
     try:
