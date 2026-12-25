@@ -238,6 +238,8 @@ def test_obra_antiga_continua_em_paginas(tmp_path):
     b = {}; assert definir(b, cap("nova", 1)) and b["formato"] == "tira"
     b = {}; assert not definir(b, cap("lida", 1, True)) and b["formato"] == "pagina"
     cap("velha", 1, True); b = {}; assert not definir(b, cap("velha", 2)) and b["formato"] == "pagina"
+    c = cap("caiu", 1); (c / "work").mkdir(exist_ok=True); (c / "work" / "tira.json").write_text("{}")
+    b = {}; assert definir(b, c) and b["formato"] == "tira"                                      # interrompida: retoma como tira
 
 
 def test_lote_em_tira_le_da_esquerda(tmp_path, monkeypatch):
