@@ -493,15 +493,17 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
         missing = want - {(r["page"], r["id"]) for r in got}
         if missing and got:
             # itens novos (ex.: SFX da 2ª passada) num bloco já traduzido: pede só eles
-            sub = [dict(p, items=[it for it in p["items"] if (p["page"], it["id"]) in missing]) for p in chunk]
-            sub = [p for p in sub if p["items"]]
             xk = workdir / f'llm_extra_{chunk[0]["page"]}-{chunk[-1]["page"]}.json'
             xp = workdir / f'pendente_extra_{chunk[0]["page"]}-{chunk[-1]["page"]}.json'
-            xc = [{"type": "text", "text": chapter_payload(sub, b, prev)}]
             ja = json.loads(xk.read_text(encoding="utf-8")) if xk.exists() else {"items": []}
-            if any((str(r.get("page")), r.get("id")) in missing for r in ja["items"]):
-                xo = ja; _from_cache(xo)
-            else:                            # ainda não pedidos (ou o arquivo é de um pedido anterior, de outros itens)
+            extra = [r for r in ja["items"] if (str(r.get("page")), r.get("id")) in missing]
+            if extra:
+                _from_cache(ja)
+            pedir = missing - {(str(r["page"]), r["id"]) for r in extra}; xo = {"items": []}
+            sub = [dict(p, items=[it for it in p["items"] if (p["page"], it["id"]) in pedir]) for p in chunk]
+            sub = [p for p in sub if p["items"]]
+            if sub:                          # os que ainda não têm resposta (nem num pedido anterior)
+                xc = [{"type": "text", "text": chapter_payload(sub, b, prev)}]
                 try:
                     xo = call_llm(xc, provider); _save(xk, dict(xo, items=ja["items"] + xo.get("items", []))); xp.unlink(missing_ok=True)
                 except Exception as e:
@@ -509,13 +511,13 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
                     STATS["blocos_pendentes"] += 1
                     xp.write_text(json.dumps({"prompt": xc[0]["text"], "arquivo_resposta": xk.name,
                                               "schema": SCHEMA}, ensure_ascii=False, indent=1), encoding="utf-8")
-                    xo = {"items": []}
-            extra = [r for r in xo.get("items", []) if (str(r.get("page")), r.get("id")) in missing]
+            novos = [r for r in xo.get("items", []) if (str(r.get("page")), r.get("id")) in pedir]
             order = [(p["page"], it["id"]) for p in sub for it in p["items"]]
-            if not extra and len(xo.get("items", [])) == len(order):   # modelo errou os ids: casa pela ordem
-                extra = xo["items"]
-                for r, (pg, i) in zip(extra, order):
+            if not novos and len(xo.get("items", [])) == len(order):   # modelo errou os ids: casa pela ordem
+                novos = xo["items"]
+                for r, (pg, i) in zip(novos, order):
                     r["page"], r["id"] = pg, i
+            extra += novos
             for r in extra:
                 r["page"] = str(r["page"])
             got += extra

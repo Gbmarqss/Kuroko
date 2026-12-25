@@ -252,6 +252,19 @@ def test_trocar_a_imagem(cap):
 
 
 # ------------------------------------------------------------------ IA
+def test_pede_de_novo_so_o_que_a_ia_esqueceu(isolado, monkeypatch):
+    """Bloco com 1 de 3 respostas: a IA esquece um dos dois que faltam; na vez seguinte só esse é pedido."""
+    from kuroko import llm
+    w = isolado; its = [{"id": i, "kind": "text_bubble", "box": [0, 0, 9, 9], "bubble": None, "ocr": f"T{i}", "ocr_conf": .9, "flags": [], "segments": []} for i in (1, 2, 3)]
+    r = lambda i: {"page": "001", "id": i, "ocr_fixed": f"T{i}", "action": "translate", "translation": f"R{i}", "short": f"R{i}", "confidence": .9, "needs_image": False, "note": "", "is_sfx": False}
+    (w / "llm_bloco_001-001.json").write_text(json.dumps({"items": [r(1)], "glossary": [], "chapter_summary": ""}))
+    pedidos = []; responde = [[r(2)], [r(3)]]
+    monkeypatch.setattr(llm, "call_llm", lambda c, p, escalate=False: (pedidos.append(c[0]["text"]), {"items": responde[len(pedidos) - 1], "glossary": [], "chapter_summary": ""})[1])
+    rodar = lambda: sorted(x["translation"] for x in llm.review_translate([{"page": "001", "size": [9, 9], "items": its}], {}, w, "gemini")["items"])
+    assert rodar() == ["R1", "R2"] and rodar() == ["R1", "R2", "R3"] == rodar()
+    assert len(pedidos) == 2 and "T3" in pedidos[1] and "T2" not in pedidos[1]
+
+
 def test_so_pede_a_ia_o_que_falta(cap, monkeypatch):
     from kuroko import llm
     novas_paginas(cap, 2); w = cap / "work"; paginas.arranjar(cap, ["002", "001"]); pedidos = []
@@ -293,7 +306,10 @@ def test_api_do_editor(cli, cap):
     u = cli.post(f"{BASE}/historico/desfazer").json(); assert u["rotulo"] == "juntar caixas" and len(u["pagina"]["itens"]) == 3
     assert len(cli.post(f"{BASE}/historico/refazer").json()["pagina"]["itens"]) == 2
     assert cli.post(f"{BASE}/pincel/001", json={"modo": "cor", "r": 5, "pts": [[5, 5]], "cor": "#000000"}).json()["pagina"]["pincel"] == 1
+    from kuroko.app import arquivo_limpo
+    cli.post(f"{BASE}/paginas/001/desenhar"); assert arquivo_limpo(cap / "work", "001").name == "001.pincel.png"
     assert cli.delete(f"{BASE}/pincel/001").json()["pagina"]["pincel"] == 0
+    cli.post(f"{BASE}/paginas/001/desenhar"); assert arquivo_limpo(cap / "work", "001").name == "001.png"      # a camada mostrada é a sem pincel
     assert cli.put(f"{BASE}/itens/001/1", json={"desl": [0, 0]}).json()["pagina"]["itens"][0]["editado"] == {"giro": 10.0}
 
 

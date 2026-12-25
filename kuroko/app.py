@@ -468,16 +468,16 @@ def _paginas(cdir: Path, bib, so=None):
                           "estado": ed.get("estado") or ("traduzido" if t or humano else "rascunho"), "humano": bool(t.get("humano")),
                           "editado": {c: ed[c] for c in CAMPOS_EDITOR if c in ed},
                           "nota": ed.get("nota", ""), "comentarios": ed.get("comentarios", [])})
-        saida = cdir / "output" / f"{pg}.png"; limpa = arquivo_limpo(work, pg)
+        saida = cdir / "output" / f"{pg}.png"; limpa = arquivo_limpo(work, pg, rev)
         out.append({"id": pg, "w": W, "h": H, "itens": itens, "qa": qa.get(pg, []), "traduzida": saida.exists(), "lida": (work / f"{pg}.json").exists(), "aprovada": revisao.aprovada(rev, pg),
                     "pincel": len(rev["pincel"].get(pg, {})), "limpa": limpa.stat().st_mtime_ns // 10**6 if limpa else 0,
                     "v": saida.stat().st_mtime_ns // 10**6 if saida.exists() else 0, "v0": img.stat().st_mtime_ns // 10**6})
     return out
 
 
-def arquivo_limpo(work, pg):
+def arquivo_limpo(work, pg, rev=None):
     from .limpa import arquivo
-    return arquivo(work, pg)
+    return arquivo(work, pg, bool((rev or revisao.ler(work))["pincel"].get(pg)))
 
 
 @app.get("/api/obras/{obra}/cap/{cap}")

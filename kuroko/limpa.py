@@ -71,10 +71,11 @@ def camada(work: Path, origem: Path, original: Image.Image, plano, tracos=()):
     return img, lisos
 
 
-def arquivo(work: Path, page):
-    """A camada limpa mais recente da página (com o pincel, se houver), ou None."""
-    fs = [f for f in (work / "limpa" / f"{page}.png", work / "limpa" / f"{page}.pincel.png") if f.exists()]
-    return max(fs, key=lambda f: f.stat().st_mtime_ns, default=None)
+def arquivo(work: Path, page, com_pincel):
+    """A camada limpa que vale agora, ou None. com_pincel = a página tem pinceladas (o arquivo delas fica guardado
+    mesmo depois de apagadas, para o desfazer ser rápido)."""
+    nomes = ([f"{page}.pincel.png"] if com_pincel else []) + [f"{page}.png"]
+    return next((f for n in nomes if (f := work / "limpa" / n).exists()), None)
 
 
 def _mascara(traco, H, W):
