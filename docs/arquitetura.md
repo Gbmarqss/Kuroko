@@ -1,7 +1,7 @@
 # Como funciona por dentro
 
 ```
-páginas ─► detect ─► sfx (2ª passada) ─► ocr ─► llm (texto) ─► lint ─► escalonamento (recorte) ─►
+páginas ─► tira (só webtoon) ─► detect ─► sfx (2ª passada) ─► ocr ─► llm (texto) ─► lint ─► escalonamento (recorte) ─►
            fontmatch ─► render (limpa + diagrama) ─► qa ─► CBZ + PDF de prova + bíblia
 ```
 
@@ -14,7 +14,14 @@ páginas ─► detect ─► sfx (2ª passada) ─► ocr ─► llm (texto) �
 | `kuroko/ocr.py` | RapidOCR, notas de qualidade, separação de palavras grudadas, releitura do que for suspeito |
 | `kuroko/llm.py` | monta os pedidos, chama o provedor, guarda o cache por bloco, marca pendentes, faz a checagem `lint` e o escalonamento |
 | `kuroko/fontmatch.py` | identifica fonte e estilo (cor, contorno) comparando o traço das letras |
+| `kuroko/documento.py` | modelo do capítulo: páginas soltas ou tira contínua (webtoon), coordenadas e recorte entre arquivos |
+| `kuroko/tira.py` | webtoon: tira os cortes de entrada de cima dos balões e gera as fatias de saída por plataforma ([webtoon](webtoon.md)) |
+| `kuroko/ocr_ko.py` | OCR de coreano, linha a linha |
+| `kuroko/fundo.py` | fundo de qualquer cor ou em degradê: apaga o texto sem mancha e descobre a cor da letra |
+| `kuroko/texto.py` | mede e desenha letras com HarfBuzz + FreeType: mesma largura, ligatura e kerning em Windows, Mac e Linux |
 | `kuroko/render.py` | máscara do texto, limpeza (cor lisa ou LaMa), área útil do balão, diagramação |
+| `kuroko/limpa.py` | camada limpa (página sem os textos) guardada em `work/limpa/`; redesenhar não limpa de novo |
+| `kuroko/biblia.py` | resumos da obra, um por capítulo; a IA recebe só os dos capítulos anteriores |
 | `kuroko/qa.py` | checagens finais: transbordo, letra pequena, sobreposição |
 | `kuroko/proof.py` | PDF de prova original \| tradução com marcações |
 | `kuroko/run.py` | executa um capítulo de ponta a ponta |
@@ -24,13 +31,16 @@ páginas ─► detect ─► sfx (2ª passada) ─► ocr ─► llm (texto) �
 | `kuroko/config.py` | pasta da biblioteca e chaves no cofre do sistema (ou arquivo 0600) |
 | `kuroko/login.py` | login do OpenRouter pelo navegador (OAuth PKCE) |
 | `kuroko/mcp.py` | servidor MCP: o Claude Code do usuário lista, responde e redesenha os blocos pendentes |
-| `kuroko/app.py`, `kuroko/web/` | interface: API local (FastAPI, só 127.0.0.1), fila de tarefas e editor no navegador ([interface](interface.md)) |
+| `kuroko/app.py`, `kuroko/web/` | interface: API local (FastAPI, só 127.0.0.1) e editor no navegador ([interface](interface.md)) |
+| `kuroko/fila.py` | fila de tarefas, uma por vez, gravada em `fila.json` na pasta de configuração |
+| `kuroko/operario.py` | processo que fica ligado com os modelos carregados e executa as tarefas da fila |
 | `kuroko/sfx_br.py` | política de SFX: dicionário som/descritivo PT-BR e modos ([SFX](sfx.md)) |
 | `kuroko/metrics.py` | tempo por etapa, tokens, CPU/RAM/GPU, contagens, resumo e histórico CSV ([métricas](metricas.md)) |
 
 ## 1. Detecção
 
 O modelo [`ogkalu/comic-text-and-bubble-detector`](https://huggingface.co/ogkalu/comic-text-and-bubble-detector) roda com limiar 0.2.
+Imagem mais alta que 1,75× a largura é lida em fatias com sobreposição, e as detecções partidas na emenda são juntadas.
 Uma detecção fraca (< 0.4) só fica se o OCR ler uma palavra real nela. Caixas duplicadas são unidas.
 A ordem de leitura é a do mangá: faixas de cima para baixo e, em cada faixa, da direita para a esquerda.
 
@@ -50,6 +60,7 @@ Texto pequeno ou inclinado costuma escapar da detecção na página inteira. A 2
 RapidOCR (modelos do PaddleOCR em ONNX), em recortes ampliados 2x.
 Toda leitura passa pelo `wordfreq`: palavra inexistente em inglês indica erro de OCR. Nesse caso, a leitura é refeita com 4 pré-processamentos (margem e escala) e fica a que tem mais palavras reais.
 Palavras grudadas ("FOUNDIT") são separadas por programação dinâmica sobre a frequência das palavras. Nomes japoneses em romaji não são quebrados.
+Legenda de uma linha muito larga (mais de 7× a altura) que volta vazia é lida em partes, cortadas entre as palavras.
 
 ### Japonês
 
@@ -82,6 +93,7 @@ Cada tipo de texto (fala, narração, texto contornado) usa **uma fonte por cap�
 ## 6. Limpeza e diagramação
 
 - **Balão:** apaga o retângulo do texto dentro do miolo branco do balão. Traços escuros que saem do retângulo (arte, contorno) ficam.
+- **Fundo escuro, colorido ou em degradê:** a cor do fundo é aproximada por uma superfície suave; o que se afasta dela é letra e é trocado por ela. O contorno do balão e o que está atrás dele não são tocados.
 - **Texto sobre desenho:** a máscara pega as letras (escuras, ou brancas contornadas) e o [LaMa de mangá](https://huggingface.co/ogkalu/lama-manga-onnx-dynamic) reconstrói a arte por baixo.
 - **Encaixe:** área real do balão (não o retângulo), tamanho da letra igual ao do original e quebra de linha equilibrada. Usa a versão curta se a completa não couber.
 - **Vertical:** uma palavra curta numa caixa alta e estreita ("AAH!") é empilhada uma letra por linha.
@@ -93,5 +105,23 @@ Cada tipo de texto (fala, narração, texto contornado) usa **uma fonte por cap�
 
 ```json
 {"series": "...", "glossary": [{"term": "...", "pt": "..."}],
- "summaries": ["resumo cap 1", "resumo cap 2"], "fonts": {"dialogue": "ComicRelief-Bold.ttf", ...}}
+ "summaries": [{"cap": "001", "resumo": "..."}, {"cap": "002", "resumo": "..."}], "fonts": {"dialogue": "ComicRelief-Bold.ttf", ...}}
 ```
+
+## 8. Webtoon
+
+Cada arquivo continua sendo um bloco com balões inteiros, então as outras etapas são as mesmas da página. O que garante
+isso é `tira.preparar`: ele só roda o detector em volta dos cortes que não caem em área lisa, muda o corte para o lugar
+livre mais perto e confirma que ali não há balão. É seguro interromper (a troca de pastas é retomada) e rodar de novo.
+
+## 9. Fila e processo de tradução
+
+A interface não traduz: ela põe a tarefa na fila e um segundo processo (`kuroko.operario`) executa. Ele fica ligado entre uma tarefa e outra, então os modelos são carregados uma vez só. É refeito quando:
+
+- a tarefa é cancelada;
+- a chave ou o modelo da IA muda;
+- ele passa 10 minutos parado (`KUROKO_OCIOSO`, em segundos), para devolver a memória.
+
+Ao redesenhar uma página, o PDF de prova é refeito 3 segundos depois da última edição, para não atrasar o editor.
+
+Se o programa fechar no meio, a tarefa volta como **interrompida**. O botão **Continuar** segue do capítulo em que parou e aproveita o que já foi lido e traduzido. Nada recomeça sozinho, porque pode gastar a cota da sua IA.

@@ -19,7 +19,7 @@ de comando na mesma obra.
 | **Início** | obras, escolha da IA (login ou chave) e o que esta máquina tem (GPU ou CPU) |
 | **Obra** | capítulos com etapa (novo, IA pendente, em revisão, pronto, aprovado), envio de páginas (imagens, `.cbz`, `.zip`, arrastando), fila de tradução com progresso e cancelar, glossário da obra |
 | **Editor** | a página no centro, a lista de textos à esquerda e um único painel à direita que muda com o modo |
-| **Exportar** | checagens antes de publicar, CBZ, PDF de prova, PNGs em `.zip`, abrir a pasta |
+| **Exportar** | checagens antes de publicar, CBZ, PDF de prova, PNGs em `.zip`, fatias para plataformas de webtoon, abrir a pasta |
 
 ## Modos do editor
 
@@ -50,6 +50,7 @@ Os atalhos ficam nas dicas dos botões e na janela **?**, não escritos nos bot�
 | Modos Tradução, Revisão, Letreiramento, QC | `1` `2` `3` `4` |
 | Ver o original enquanto segura | `Espaço` |
 | Original, tradução, lado a lado | `O`, `T`, `L` |
+| Prévia no celular (só em [webtoon](webtoon.md)) | `C` |
 | Só o que precisa de atenção | `A` |
 | Mostrar/ocultar as caixas | `B` |
 | Redesenhar a página | `R` |

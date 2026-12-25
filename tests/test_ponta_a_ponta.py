@@ -34,3 +34,20 @@ def test_traduz_pela_interface(isolado, cli_falsa):
     assert c.get(base).json()["paginas"][0]["itens"][0]["humano"]
     cbz = next((isolado / "lib" / nome).glob("*.cbz"))
     assert "Cap001_p001.png" in zipfile.ZipFile(cbz).namelist()
+
+
+def test_tira_com_o_detector_de_verdade(tmp_path):
+    """Dois arquivos cortados no meio de um balão: o corte sai de cima dele e nenhum pixel muda."""
+    import numpy as np
+    from PIL import Image
+    from kuroko import tira
+    from kuroko.detect import detect
+    subprocess.run([sys.executable, str(RAIZ / "docs" / "demo" / "gerar_pagina_demo.py"), str(tmp_path / "p")], check=True)
+    im = Image.open(next((tmp_path / "p").glob("*.png"))).convert("RGB")
+    a, b = next((d["box"][1], d["box"][3]) for d in detect(im) if d["label"] == "bubble")
+    meio = (a + b) // 2; ent = tmp_path / "cap" / "input"; ent.mkdir(parents=True)
+    im.crop((0, 0, im.width, meio)).save(ent / "001.png"); im.crop((0, meio, im.width, im.height)).save(ent / "002.png")
+    assert tira.preparar(tmp_path / "cap")
+    novas = [np.asarray(Image.open(p).convert("RGB")) for p in sorted(ent.glob("*.png"))]
+    y = np.cumsum([n.shape[0] for n in novas])[:-1]
+    assert np.array_equal(np.concatenate(novas), np.asarray(im)) and not any(a < c < b for c in y)
