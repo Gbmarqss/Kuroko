@@ -5,7 +5,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 from .lang import ja_chars
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
+from .texto import Fonte
 
 FONTS = Path(__file__).resolve().parent / "fonts"
 MIN_SIZE = 10
@@ -152,9 +153,10 @@ def clean(img: Image.Image, item, style):
 
 
 # ---------------------------------------------------------------- área útil
-def area_mask(img: Image.Image, item):
+def area_mask(img: Image.Image, item, vizinhos=()):
     """Máscara onde o texto pode ir.
     Fala: interior branco real do balão (flood fill a partir do texto), com margem.
+    vizinhos: caixas dos outros textos que ainda serão desenhados (dois blocos no mesmo balão não se invadem).
     Texto livre: a região do texto original, um pouco mais larga."""
     H, W = img.height, img.width
     x0, y0, x1, y1 = item["box"]
@@ -163,6 +165,10 @@ def area_mask(img: Image.Image, item):
         bx0, by0, bx1, by1 = item.get("bubble") or [x0 - 40, y0 - 40, x1 + 40, y1 + 40]
         bx0, by0, bx1, by1 = max(0, bx0), max(0, by0), min(W, bx1), min(H, by1)
         sub = (g[by0:by1, bx0:bx1] > 200).astype(np.uint8)
+        proprio = np.zeros_like(sub); proprio[max(0, y0 - by0):max(0, y1 - by0), max(0, x0 - bx0):max(0, x1 - bx0)] = 1
+        for vx0, vy0, vx1, vy1 in vizinhos:
+            c = np.s_[max(0, vy0 - by0):max(0, vy1 - by0), max(0, vx0 - bx0):max(0, vx1 - bx0)]
+            sub[c] &= proprio[c]
         sub = cv2.morphologyEx(sub, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
         n, lab = cv2.connectedComponents(sub, 8)
         cy, cx = (y0 + y1) // 2 - by0, (x0 + x1) // 2 - bx0
@@ -205,11 +211,10 @@ def _span(mask, ya, yb, cx):
 # ---------------------------------------------------------------- encaixe
 @lru_cache(None)
 def cap_ratio(font_path):
-    f = ImageFont.truetype(font_path, 100); b = f.getbbox("H")
-    return (b[3] - b[1]) / 100
+    return Fonte(font_path, 1).altura("H")
 
 
-def try_layout(draw, words, font, mask, cx, lh, max_lines=99, min_lines=1, one_per_line=False):
+def try_layout(words, font, mask, cx, lh, max_lines=99, min_lines=1, one_per_line=False):
     ys, _ = np.nonzero(mask)
     if len(ys) == 0:
         return None
@@ -226,7 +231,7 @@ def try_layout(draw, words, font, mask, cx, lh, max_lines=99, min_lines=1, one_p
             l, r = sp; cur = ""
             while i < len(words):
                 t = (cur + " " + words[i]).strip()
-                if draw.textlength(t, font=font) <= (r - l) and not (one_per_line and cur):
+                if font.largura(t) <= (r - l) and not (one_per_line and cur):
                     cur = t; i += 1
                 else:
                     break
@@ -238,9 +243,9 @@ def try_layout(draw, words, font, mask, cx, lh, max_lines=99, min_lines=1, one_p
     return None
 
 
-def typeset(img: Image.Image, item, text_full, text_short, font_name, style, caps=True, allow_vertical=True):
-    draw = ImageDraw.Draw(img); font_path = str(FONTS / font_name)
-    mask, cx = area_mask(img, item)
+def typeset(img: Image.Image, item, text_full, text_short, font_name, style, caps=True, allow_vertical=True, vizinhos=()):
+    font_path = str(FONTS / font_name)
+    mask, cx = area_mask(img, item, vizinhos)
     bw, bh = item["box"][2] - item["box"][0], item["box"][3] - item["box"][1]
     one_word = len(text_full.split()) == 1 and len(text_full) <= 8
     vertical = allow_vertical and bh > 1.8 * bw and one_word
@@ -276,13 +281,13 @@ def typeset(img: Image.Image, item, text_full, text_short, font_name, style, cap
             words = list(core) or [t]
             words[-1] += tail
         for size in range(hi, lo - 1, -1):
-            f = ImageFont.truetype(font_path, size)
+            f = Fonte(font_path, size)
             if vertical and len(words) > 1:
                 lh = max(1, int(size * 0.95))
-                lines = try_layout(draw, words, f, mask, cx, lh, len(words), len(words), one_per_line=True)
+                lines = try_layout(words, f, mask, cx, lh, len(words), len(words), one_per_line=True)
             else:
                 lh = max(1, int(size * 1.12))
-                lines = try_layout(draw, words, f, mask, cx, lh, ml)
+                lines = try_layout(words, f, mask, cx, lh, ml)
             if lines:
                 stroke = 0
                 if style["outlined"]:
@@ -291,13 +296,13 @@ def typeset(img: Image.Image, item, text_full, text_short, font_name, style, cap
                     stroke = max(1, size // 12)
                 box = [10 ** 9, 10 ** 9, -1, -1]
                 for line, l, r, y in lines:
-                    x = l + ((r - l) - draw.textlength(line, font=f)) / 2
-                    draw.text((x, y), line, font=f, fill=style["fill"], stroke_width=stroke, stroke_fill=style["stroke"])
-                    bb = draw.textbbox((x, y), line, font=f, stroke_width=stroke)
+                    x = l + ((r - l) - f.largura(line)) / 2
+                    f.desenhar(img, x, y, line, style["fill"], stroke, style["stroke"])
+                    bb = f.caixa(line, x, y, stroke)
                     box = [min(box[0], bb[0]), min(box[1], bb[1]), max(box[2], bb[2]), max(box[3], bb[3])]
                 return {"fit": True, "used": t, "size": size, "max_size": max_size, "font": font_name, "rect": box}
     if vertical:   # empilhado não coube: tenta na horizontal
-        return typeset(img, item, text_full, text_short, font_name, style, caps, allow_vertical=False)
+        return typeset(img, item, text_full, text_short, font_name, style, caps, allow_vertical=False, vizinhos=vizinhos)
     return {"fit": False, "used": text_full, "font": font_name}
 
 
@@ -308,22 +313,21 @@ def _overlap(a, b):
 def typeset_note(img: Image.Image, item, text, font_name="Anton-Regular.ttf", avoid=()):
     """Legenda de SFX japonês: a arte original fica intacta e a tradução vai pequena ao lado,
     como nas edições BR. Tenta embaixo, em cima, à esquerda e à direita da onomatopeia."""
-    draw = ImageDraw.Draw(img); W, H = img.size
+    W, H = img.size
     x0, y0, x1, y1 = item["box"]; bw = x1 - x0
     size = int(min(max(18, 0.32 * min(bw, y1 - y0)), 40))
     t = text.upper()
     while size >= 14:
-        f = ImageFont.truetype(str(FONTS / font_name), size)
-        tw = draw.textlength(t, font=f); bb = f.getbbox(t); th = bb[3] - bb[1]
+        f = Fonte(FONTS / font_name, size)
+        tw = f.largura(t); bb = f.caixa(t); th = bb[3] - bb[1]
         cx = (x0 + x1) / 2
         for x, y in ((cx - tw / 2, y1 + 4), (cx - tw / 2, y0 - th - 8), (x0 - tw - 6, (y0 + y1) / 2 - th / 2),
                      (x1 + 6, (y0 + y1) / 2 - th / 2)):
             r0 = [x - 4, y - 4, x + tw + 4, y + th + bb[1] + 4]
             if x >= 2 and y >= 2 and x + tw <= W - 2 and y + th + bb[1] <= H - 2 and not any(_overlap(r0, a) for a in avoid):
                 sw = max(2, size // 8)
-                draw.text((x, y), t, font=f, fill="black", stroke_width=sw, stroke_fill="white")
-                r = draw.textbbox((x, y), t, font=f, stroke_width=sw)
-                return {"fit": True, "used": t, "size": size, "max_size": size, "font": font_name, "rect": list(r)}
+                f.desenhar(img, x, y, t, "black", sw, "white")
+                return {"fit": True, "used": t, "size": size, "max_size": size, "font": font_name, "rect": f.caixa(t, x, y, sw)}
         size -= 2
     if avoid:      # não achou lugar livre: aceita sobrepor a arte (melhor que não traduzir)
         return typeset_note(img, item, text, font_name)
@@ -343,11 +347,11 @@ def over_art(img: Image.Image, item, pad=12):
     return not (len(bg) and bg.std() < 12 and np.median(bg) > 200)
 
 
-def _wrap(draw, text, font, maxw):
+def _wrap(text, font, maxw):
     lines, cur = [], ""
     for w in text.split():
         t = (cur + " " + w).strip()
-        if cur and draw.textlength(t, font=font) > maxw:
+        if cur and font.largura(t) > maxw:
             lines.append(cur); cur = w
         else:
             cur = t
@@ -364,9 +368,9 @@ def typeset_caption(img: Image.Image, item, text, font_name, avoid=(), caps=True
     maxw = int(min(max(bw, 0.24 * W), 0.42 * W))
     size = int(min(max(18, 0.02 * W), 34))
     while size >= 12:
-        f = ImageFont.truetype(str(FONTS / font_name), size); pad = max(5, size // 3); lh = int(size * 1.18)
-        lines = _wrap(draw, t, f, maxw - 2 * pad)
-        bwid = int(max(draw.textlength(l, font=f) for l in lines)) + 2 * pad; bhei = lh * len(lines) + 2 * pad
+        f = Fonte(FONTS / font_name, size); pad = max(5, size // 3); lh = int(size * 1.18)
+        lines = _wrap(t, f, maxw - 2 * pad)
+        bwid = int(max(f.largura(l) for l in lines)) + 2 * pad; bhei = lh * len(lines) + 2 * pad
         cx = (x0 + x1) / 2
         cands = [(cx - bwid / 2, y1 + 6), (cx - bwid / 2, y0 - bhei - 6), (x0 - bwid - 6, y0), (x1 + 6, y0),
                  (x0 + 4, y0 + 4), (x1 - bwid - 4, y0 + 4)]
@@ -375,8 +379,8 @@ def typeset_caption(img: Image.Image, item, text, font_name, avoid=(), caps=True
             if bx >= 2 and by >= 2 and r[2] <= W - 2 and r[3] <= H - 2 and not any(_overlap(r, a) for a in avoid):
                 draw.rounded_rectangle(r, radius=max(4, size // 3), fill=(255, 255, 255, 235), outline=(0, 0, 0, 255), width=2)
                 for k, l in enumerate(lines):
-                    lx = bx + (bwid - draw.textlength(l, font=f)) / 2
-                    draw.text((lx, by + pad + k * lh), l, font=f, fill="black")
+                    lx = bx + (bwid - f.largura(l)) / 2
+                    f.desenhar(img, lx, by + pad + k * lh, l, "black")
                 return {"fit": True, "used": t, "size": size, "max_size": size, "font": font_name, "rect": r}
         size -= 2
     if avoid:      # sem lugar livre: aceita encostar em outro texto
