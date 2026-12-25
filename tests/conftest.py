@@ -54,3 +54,10 @@ def pagina_falsa(lib: Path, obra="Obra Teste", cap="cap001"):
         {"page": "001", "id": 1, "ocr_fixed": "HELLO!", "action": "translate", "translation": "OLÁ!", "short": "OI!",
          "confidence": 0.95, "needs_image": False, "note": "", "is_sfx": False}], "glossary": [], "chapter_summary": ""}))
     return c
+
+
+def responder_tudo(cap: Path):
+    """Todos os textos lidos do capítulo passam a ter resposta da IA guardada."""
+    import json
+    its = [{"page": f.stem, "id": i["id"]} for f in (cap / "work").glob("[0-9][0-9][0-9].json") for i in json.loads(f.read_text(encoding="utf-8"))["items"]]
+    (cap / "work" / "llm_extra_001-001.json").write_text(json.dumps({"items": its}))

@@ -53,14 +53,20 @@ jobs:
           $app = "$env:LOCALAPPDATA\Programs\Kuroko"; "APP=$app" | Out-File -Append $env:GITHUB_ENV
           foreach ($a in "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Kuroko.lnk", "$([Environment]::GetFolderPath('Desktop'))\Kuroko.lnk") { if (!(Test-Path $a)) { "faltou $a"; exit 1 } }
       - name: Abrir pelo atalho, usar e fechar
-        run: python packaging/windows/testar_instalado.py $env:APP
+        shell: pwsh
+        run: |
+          & "$env:APP\python\python.exe" -m kuroko.device      # mostra por que a placa de vídeo entrou ou não
+          python packaging/windows/testar_instalado.py $env:APP; if ($LASTEXITCODE) { exit 1 }
+          $sobra = Get-Process python, pythonw -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$env:APP*" }
+          if ($sobra) { "sobrou processo aberto"; $sobra; exit 1 }
       - name: Traduzir uma página com o Kuroko instalado
         shell: pwsh
         run: |
           & "$env:APP\python\python.exe" -m pip install -q --no-warn-script-location pytest; if ($LASTEXITCODE) { exit 1 }
-          Rename-Item kuroko kuroko_do_repositorio      # garante que o testado é o instalado
+          Rename-Item kuroko\__init__.py fora.txt      # sem ele, o Python usa o Kuroko instalado (as fontes da demo ficam)
+          & "$env:APP\python\python.exe" -c "import kuroko, sys; print(kuroko.__file__); sys.exit('site-packages' not in kuroko.__file__)"; if ($LASTEXITCODE) { exit 1 }
           & "$env:APP\python\python.exe" -m pytest -q tests/test_ponta_a_ponta.py; $r = $LASTEXITCODE
-          Rename-Item kuroko_do_repositorio kuroko; exit $r
+          Rename-Item kuroko\fora.txt __init__.py; exit $r
         env:
           KUROKO_E2E: "1"
       - name: Acrescentar o leitor de japonês

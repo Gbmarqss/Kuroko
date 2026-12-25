@@ -186,10 +186,14 @@ def trocar(cap: Path, pg: str, img, manter: bool):
     if manter and abs((img.width / W) / (img.height / H) - 1) > 0.01:
         raise ValueError("a imagem nova tem outra proporção: não dá para manter os textos no lugar")
     tmp = cap / "input" / f"~{pg}.tmp"; img.save(tmp, "PNG", compress_level=3)
+    nova = cap / "input" / f"{pg}.png"
     try:
+        os.replace(tmp, nova)               # a antiga só sai com a nova já no lugar
         if velha.suffix.lower() != ".png":
-            velha.unlink()
-        os.replace(tmp, cap / "input" / f"{pg}.png")
+            try:
+                velha.unlink()
+            except OSError:
+                nova.unlink(missing_ok=True); raise
     except OSError:
         tmp.unlink(missing_ok=True); raise ValueError("a imagem da página está em uso por outro programa; feche-o e tente de novo")
     for f in _arquivos(cap, pg):

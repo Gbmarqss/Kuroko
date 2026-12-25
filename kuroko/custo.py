@@ -49,19 +49,18 @@ def _historico(lib: Path, modelo):
 def sem_resposta(cdir: Path) -> int:
     """Quantas páginas do capítulo ainda precisam da IA. As outras saem do que já foi respondido, sem gastar."""
     from . import paginas
-    work = cdir / "work"; feitas = set()
+    work = cdir / "work"; feitas = set()                 # (página, id): resposta pela metade ainda custa
     for f in (*work.glob("llm_bloco_*.json"), *work.glob("llm_extra_*.json"), *work.glob("respostas.json")):
         try:
-            d = json.loads(f.read_text(encoding="utf-8")); feitas |= {str(r["page"]) for r in (d if isinstance(d, list) else d.get("items", []))}
+            d = json.loads(f.read_text(encoding="utf-8")); feitas |= {(str(r["page"]), r["id"]) for r in (d if isinstance(d, list) else d.get("items", []))}
         except (OSError, ValueError, KeyError):
             continue
     n = 0
     for p in paginas.nomes(cdir):
         try:
-            vazia = not json.loads((work / f"{p}.json").read_text(encoding="utf-8"))["items"]
+            n += any((p, it["id"]) not in feitas for it in json.loads((work / f"{p}.json").read_text(encoding="utf-8"))["items"])
         except (OSError, ValueError, KeyError):
-            vazia = False
-        n += p not in feitas and not vazia
+            n += 1                                      # ainda não lida
     return n
 
 

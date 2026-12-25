@@ -113,7 +113,8 @@ def test_preco_e_previsao(cli, cap, monkeypatch):
     assert custo.preco("claude-sonnet-5-5") == (2, 10) and custo.preco("claude-opus-5-20260101") == (5, 25) and custo.preco("outro") is None
     assert custo.usd((2, 10), 1_000_000, 100_000) == 3 and custo.usd(None, 1, 1) is None
     est = lambda prov, *c: cli.post(f"{OBRA}/estimar", json={"capitulos": list(c or ["cap001"]), "provedor": prov}).json()
-    assert est("anthropic")["paginas"] == 0                                                          # já respondido: não gasta de novo
+    from conftest import responder_tudo
+    responder_tudo(cap); assert est("anthropic")["paginas"] == 0                                                          # já respondido: não gasta de novo
     novo = cap.with_name("cap002"); (novo / "input").mkdir(parents=True); [shutil.copy(cap / "input" / "001.png", novo / "input" / f"{k:03d}.png") for k in (1, 2)]
     e = est("anthropic", "cap001", "cap002"); assert e["paginas"] == 2 and e["tipo"] == "api" and 0 < e["usd"] < .1 and not e["medido"]
     assert [est(p, "cap002")["tipo"] for p in ("codex", "claude-code", "gemini", "local", "manual")] == ["plano", "plano", "chave", "local", "manual"]
@@ -135,3 +136,10 @@ def test_fila_soma_o_custo_e_abre_tarefa_antiga(isolado):
         j._linha(l)
     assert j.info()["usd"] == pytest.approx(.0412); d = j.dados(); assert fila.Job.de_disco(d).usd == pytest.approx(.0412)
     d.pop("usd"); assert fila.Job.de_disco(d).usd == 0 and "custou US$" in open(metrics.__file__, encoding="utf-8").read()
+
+
+def test_pagina_respondida_pela_metade_ainda_conta_no_custo(tmp_path):
+    from kuroko import custo
+    from conftest import pagina_falsa, responder_tudo
+    c = pagina_falsa(tmp_path); assert custo.sem_resposta(c) == 1                                  # o item 2 ficou sem resposta
+    responder_tudo(c); assert custo.sem_resposta(c) == 0

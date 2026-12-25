@@ -40,5 +40,3 @@ m = pedir("/api/medir", "POST"); print("velocidade:", m); assert any(x["id"] == 
 assert subprocess.run([str(pyw), "-m", "kuroko.janela"], cwd=app, timeout=60).returncode == 0; print("ok: segundo clique no atalho não abre outro servidor")
 subprocess.run(["taskkill", "/F", "/IM", "msedge.exe"], capture_output=True)
 esperar("encerra sozinho ao fechar a janela", lambda: p.poll() is not None, 90); assert p.returncode == 0
-sobra = subprocess.run(["tasklist", "/FI", "IMAGENAME eq python.exe", "/FO", "CSV", "/V"], capture_output=True, text=True, errors="replace").stdout
-print(sobra)
