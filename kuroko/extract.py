@@ -3,6 +3,7 @@ import json, sys
 from pathlib import Path
 from PIL import Image
 from .detect import detect
+from .documento import gravar
 from .ocr import ocr_crop, ocr_best, suspicious
 from .sfx import find_small_sfx
 from .ocr_ja import ocr_crop_ja
@@ -73,7 +74,7 @@ def process_page(path: Path, workdir: Path):
                       "det_score": d["score"], **{"ocr": r["text"], "ocr_conf": r["conf"], "flags": r["flags"], "segments": r["segments"]}, "refined": True})
     data = {"page": path.stem, "size": img.size, "lang": src(), "items": items, "n_bubbles": len(bubbles)}
     sfx_pass(data, img)
-    (workdir / f"{path.stem}.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    gravar(workdir / f"{path.stem}.json", json.dumps(data, ensure_ascii=False, indent=1))
     return data
 
 if __name__ == "__main__":
@@ -125,5 +126,5 @@ def refine_page(data, img, workdir: Path):
         if b is not r:
             it.update({"ocr": b["text"], "ocr_conf": b["conf"], "flags": b["flags"], "segments": b["segments"]})
     if changed:
-        (workdir / f'{data["page"]}.json').write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        gravar(workdir / f'{data["page"]}.json', json.dumps(data, ensure_ascii=False, indent=1))
     return data

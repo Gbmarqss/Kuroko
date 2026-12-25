@@ -19,6 +19,7 @@ Provedores (MANGA_LLM_PROVIDER ou --provider):
 import base64, io, json, os, re, time
 from pathlib import Path
 from PIL import Image
+from .documento import gravar
 from .ocr import unknown_words, fix_glued, ocr_alt
 from .sfx_br import PROMPT_REGRA
 from .lang import is_ja, ja_chars, caixa_alta, src, dst, base, classic, NOMES, LAT
@@ -159,9 +160,7 @@ def chapter_payload(pages, bible, prev=None):
             lines.append(f'[{p["page"]}#{it["id"]}] ({it["kind"]}, ocr_conf={it["ocr_conf"]}) {fix_glued(it["ocr"])}')
     head = ""
     if bible:
-        b = {k: bible[k] for k in ("series", "glossary", "summaries") if bible.get(k)}
-        if "summaries" in b:
-            b["summaries"] = b["summaries"][-3:]          # só os últimos capítulos
+        b = {k: bible[k] for k in ("series", "glossary", "summaries") if bible.get(k)}   # resumos: ver resumos.anteriores
         head += f"Bíblia da obra:\n{json.dumps(b, ensure_ascii=False)}\n\n"
     if prev:
         head += "Traduções logo antes deste trecho (continuidade):\n" + "\n".join(prev[-12:]) + "\n\n"
@@ -225,7 +224,7 @@ def _from_cache(out):
 
 def _save(path, out):
     out = dict(out, _uso=STATS.get("last", {}))
-    path.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    gravar(path, json.dumps(out, ensure_ascii=False, indent=1))
 
 
 def _n_imgs(content):
@@ -450,13 +449,16 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
         bad = [(p, it) for p in chunk for it in p["items"]
                if it["flags"] or (not is_ja() and unknown_words(it["ocr"], terms))]   # palavra inexistente = OCR errou
         b = dict(bible or {}); b["glossary"] = glossary
-        content = [{"type": "text", "text": chapter_payload(chunk, b, prev)}]
-        for p, it in bad:
-            crop = text_crop(pages_img[p["page"]], it)
-            blk = _img_block(crop, max_side=384)
-            blk["_alt"] = (f'(sem imagem) OCR: {it["ocr"]}' if is_ja() else
-                           f'2ª leitura do OCR (outro pré-processamento): {fix_glued(ocr_alt(crop))}')
-            content += [{"type": "text", "text": f'Recorte do texto original de [{p["page"]}#{it["id"]}] (OCR duvidoso):'}, blk]
+
+        def montar():                        # caro (recortes e 2ª leitura do OCR): só quando a IA vai ser chamada
+            content = [{"type": "text", "text": chapter_payload(chunk, b, prev)}]
+            for p, it in bad:
+                crop = text_crop(pages_img[p["page"]], it)
+                blk = _img_block(crop, max_side=384)
+                blk["_alt"] = (f'(sem imagem) OCR: {it["ocr"]}' if is_ja() else
+                               f'2ª leitura do OCR (outro pré-processamento): {fix_glued(ocr_alt(crop))}')
+                content += [{"type": "text", "text": f'Recorte do texto original de [{p["page"]}#{it["id"]}] (OCR duvidoso):'}, blk]
+            return content
         pend = workdir / f'pendente_{chunk[0]["page"]}-{chunk[-1]["page"]}.json'
         want_ids = [(p["page"], it["id"]) for p in chunk for it in p["items"]]
         if ck.exists():                      # bloco já traduzido numa execução anterior: não gasta API
@@ -465,6 +467,7 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
             out = {"items": [dict(old[k], page=k[0]) for k in want_ids], "glossary": [], "chapter_summary": ""}
             STATS["blocos_cache"] += 1
         else:
+            content = montar()
             try:
                 STATS["recortes_imagem"] += _n_imgs(content)
                 out = call_llm(content, provider); _save(ck, out)
@@ -474,7 +477,7 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
                 # (quem revisar grava a resposta em llm_bloco_*.json e roda de novo).
                 print(f"[llm] bloco {chunk[0]['page']}-{chunk[-1]['page']} ficou PENDENTE: {str(e)[:120]}", flush=True)
                 STATS["blocos_pendentes"] += 1
-                pend.write_text(json.dumps({"prompt": content[0]["text"], "arquivo_resposta": ck.name,
+                pend.write_text(json.dumps({"prompt": chapter_payload(chunk, b, prev), "arquivo_resposta": ck.name,
                                             "schema": SCHEMA}, ensure_ascii=False, indent=1), encoding="utf-8")
                 out = {"items": [], "glossary": [], "chapter_summary": ""}
         want = {(p["page"], it["id"]) for p in chunk for it in p["items"]}
