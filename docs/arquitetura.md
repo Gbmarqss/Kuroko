@@ -31,7 +31,9 @@ páginas ─► tira (só webtoon) ─► detect ─► sfx (2ª passada) ─►
 | `kuroko/revisao.py` | edições humanas (`work/revisao.json`): texto, forma, estado, comentários, QC, histórico e desfazer; aplicadas por cima da IA |
 | `kuroko/edicao.py` | caixas criadas, juntadas, divididas e apagadas, e o pincel; a página "efetiva" que as outras etapas usam |
 | `kuroko/paginas.py` | mover, apagar, acrescentar e trocar páginas, levando junto tudo o que se sabe delas |
-| `kuroko/estudio.py` | o que o editor pede ao processo dele: redesenhar uma página e ler uma caixa nova |
+| `kuroko/estudio.py` | o que o editor pede ao processo dele: redesenhar uma página, ler uma caixa nova e gravar o PSD |
+| `kuroko/psd.py` | grava páginas em PSD com camadas e texto editável, sem biblioteca extra ([formato](#psd-em-camadas)) |
+| `kuroko/roteiro.py` | roteiro em Word e CSV, na ida e na volta, e o glossário em CSV |
 | `kuroko/config.py` | pasta da biblioteca e chaves no cofre do sistema (ou arquivo 0600) |
 | `kuroko/login.py` | login do OpenRouter pelo navegador (OAuth PKCE) |
 | `kuroko/mcp.py` | servidor MCP: o Claude Code do usuário lista, responde e redesenha os blocos pendentes |
@@ -140,3 +142,16 @@ uma camada à parte (`work/revisao.json`), e a página final é sempre a soma da
 texto da IA, e redesenhar não precisa dela. Os passos do desfazer ficam em `work/desfazer.json`.
 
 O CBZ e o PDF não são refeitos a cada edição: a tela Exportar compara as datas e avisa.
+
+### PSD em camadas
+
+Um arquivo por página; na tira contínua, as páginas seguidas vão juntas até 30.000 px, o limite do formato. De baixo
+para cima: **Original**, **Limpeza** (só os remendos, o resto é transparente) e o grupo **Textos**, com uma camada
+editável por fala. Fonte, tamanho, entrelinha, cor e giro vão no próprio texto, e o contorno vai no efeito Traçado.
+Cada camada também leva o desenho pronto, então a página abre igual mesmo sem as fontes, que vão no `.zip` com as licenças.
+
+### Roteiro que volta
+
+Cada linha tem um código (`001#3`: página e número do texto). Na volta, o original da linha é conferido com o da página.
+Se não bate, porque as páginas mudaram de lugar, o texto é procurado pelo original; se ele não existe ou aparece mais de
+uma vez, a linha é mostrada como "sem lugar" em vez de ir para o balão errado. Linha sem tradução não apaga nada.

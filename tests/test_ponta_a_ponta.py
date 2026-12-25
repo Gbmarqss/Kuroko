@@ -11,6 +11,7 @@ pytestmark = pytest.mark.skipif(os.environ.get("KUROKO_E2E") != "1", reason="def
 
 def test_traduz_pela_interface(isolado, cli_falsa):
     from fastapi.testclient import TestClient
+    from kuroko import roteiro
     from kuroko.app import app
     pag = isolado / "paginas" / "001.png"
     subprocess.run([sys.executable, str(RAIZ / "docs" / "demo" / "gerar_pagina_demo.py"), str(pag.parent)], check=True)
@@ -48,6 +49,13 @@ def test_traduz_pela_interface(isolado, cli_falsa):
         assert c.post(f"{base}/paginas", data={"posicao": 0}, files=[("arquivos", ("x.png", pag.read_bytes(), "image/png"))]).json()["novas"] == ["001"]
         assert not c.get(base).json()["paginas"][0]["lida"]; esperar(c.post(f"{base}/renderizar", json={"paginas": ["001"]}).json())
         ps = c.get(base).json()["paginas"]; assert ps[0]["lida"] and ps[0]["traduzida"] and len(ps[0]["itens"]) >= 4 and any(i["humano"] and i["editado"]["translation"] == "OLÁ, CORAÇÃO!" for i in ps[1]["itens"])
+        # sair para outros programas e voltar: PSD de todas as páginas e roteiro em Word
+        r = c.post(f"{base}/psd"); assert r.status_code == 200, r.text
+        assert {"001.psd", "002.psd"} <= set(zipfile.ZipFile(isolado / "lib" / nome / r.json()["arquivo"]).namelist())
+        ls = [(l["codigo"], "", l["original"], "VEIO DO WORD" if l["codigo"] == "001#1" else l["traducao"], "") for l in roteiro.ler_roteiro("r.docx", c.get(f"{base}/roteiro.docx").content)]
+        r = c.post(f"{base}/roteiro", data={"aplicar": "true"}, files={"arquivo": ("r.docx", roteiro.docx_bytes("", ls))}).json()
+        assert [m["depois"] for m in r["mudam"]] == ["VEIO DO WORD"] and not r["perdidas"]; esperar(r["job"])
+        assert next(i for i in c.get(base).json()["paginas"][0]["itens"] if i["id"] == 1)["usado"] == "VEIO DO WORD"
     finally:
         fila.ESTUDIO.desligar()
     cbz = next((isolado / "lib" / nome).glob("*.cbz"))

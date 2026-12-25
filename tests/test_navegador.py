@@ -3,8 +3,9 @@
 Precisa de `pip install playwright` e do Chrome (ou KUROKO_CHROME com o caminho de um Chromium). Sem isso, é pulado."""
 import os, socket, threading, time
 import pytest
-from test_editor import cap, novas_paginas  # noqa: F401
-from kuroko import edicao, revisao
+from test_arquivos import como_lida
+from test_editor import BASE, cap, novas_paginas  # noqa: F401
+from kuroko import edicao, revisao, roteiro
 
 pw = pytest.importorskip("playwright.sync_api")
 CHROME = os.environ.get("KUROKO_CHROME") or ("/opt/pw-browsers/chromium" if os.path.exists("/opt/pw-browsers/chromium") else None)
@@ -82,3 +83,24 @@ def test_rolagem_zoom_e_paginas(tela, cap):
     t.keyboard.press("Control+0"); a = t.locator("#zNum").inner_text(); t.keyboard.down("Control"); t.mouse.wheel(0, -120); t.keyboard.up("Control"); t.wait_for_timeout(200); assert t.locator("#zNum").inner_text() != a
     t.locator(".mini >> nth=0").drag_to(t.locator(".mini >> nth=2"), target_position={"x": 42, "y": 30}); t.wait_for_selector("#aviso:has-text('Página movida')")
     assert [i["ocr"] for p in ("001", "002", "003") for i in edicao.pagina(cap / "work", p)["items"][:1]] == ["P2", "P3", "HELLO!"]
+
+
+def test_roteiro_e_psd_na_tela_de_exportar(tela, cap, tmp_path):
+    t = tela; como_lida(cap); url = t.url.split("#")[0]
+    for k in range(1, 7):
+        assert t.request.post(f"{url}{BASE[1:]}/paginas/{k:03d}/desenhar").ok
+    (cap.parents[1] / "Obra Teste - Cap. 001 [PT-BR].cbz").write_bytes(b"x")
+    t.goto(f"{url}#/obra/Obra Teste/cap/cap001/exportar"); t.wait_for_selector("#ePsd")
+    f = tmp_path / "r.docx"; f.write_bytes(roteiro.docx_bytes("X", [("001#1", "", "HELLO!", "E AÍ!", ""), ("009#1", "", "SUMIU", "Z", "")]))
+    with t.expect_file_chooser() as c:
+        t.click("#eRot")
+    c.value.set_files(str(f)); t.wait_for_selector(".mudanca"); m = t.locator("#modal").inner_text()
+    assert "1 tradução muda" in m and "OLÁ!" in m and "E AÍ!" in m and "SEM LUGAR NA PÁGINA (1)" in m.upper() and not revisao.ler(cap / "work")["itens"]
+    t.click("#rA"); t.wait_for_selector("text=Roteiro aplicado", timeout=60000); assert revisao.ler(cap / "work")["itens"]["001#1"]["translation"] == "E AÍ!"
+    t.wait_for_selector("#ePsd"); t.click("#ePsd"); t.wait_for_selector("text=PSD em camadas", timeout=60000)
+    # glossário trazido de uma planilha: entra na lista e só vale depois de salvar
+    g = tmp_path / "g.csv"; g.write_text("Original;Tradução\nGuild;Guilda\n", encoding="utf-8"); t.goto(f"{url}#/obra/Obra Teste"); t.click("#gMais")
+    with t.expect_file_chooser() as c:
+        t.click("text=Trazer de uma planilha")
+    c.value.set_files(str(g)); t.wait_for_selector("text=1 termo(s) novo(s)"); t.click("#gSalvar"); t.wait_for_timeout(400)
+    assert '"Guilda"' in (cap.parents[1] / "biblia.json").read_text(encoding="utf-8")

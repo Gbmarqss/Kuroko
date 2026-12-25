@@ -19,7 +19,7 @@ jobs:
           python-version: "3.11"
           cache: pip
       - name: Dependências
-        run: pip install -r requirements.txt pytest playwright
+        run: pip install -r requirements.txt pytest playwright psd-tools
       - name: Testes
         run: python -m pytest -q --ignore=tests/test_ponta_a_ponta.py
 

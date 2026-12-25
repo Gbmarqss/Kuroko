@@ -5,17 +5,18 @@
 Só escuta em 127.0.0.1 (nada fica exposto na rede). A biblioteca é a mesma do kuroko.batch:
 <biblioteca>/<Obra>/{biblia.json, capitulos/capNNN/{input,work,output}, *.cbz, *prova.pdf}
 """
-import io, json, os, re, secrets, shutil, subprocess, sys, threading, time, zipfile
+import io, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, zipfile
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import Body, FastAPI, HTTPException, Request, UploadFile, File, Form
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import config, edicao, fila, paginas, revisao, tira
-from .documento import PAGINA, TIRA, abrir_rgb, gravar
+from . import config, edicao, fila, paginas, revisao, roteiro, tira
+from .documento import PAGINA, TIRA, Documento, abrir_rgb, gravar
 from .lang import ROTULO
 from .fila import ESTUDIO, JOBS, Job
 from .batch import safe, chap_label
@@ -304,6 +305,24 @@ async def salvar_glossario(obra: str, req: Request):
     bib["glossary"] = [g for g in (await req.json()) if g.get("term")]
     bp.write_text(json.dumps(bib, ensure_ascii=False, indent=1), encoding="utf-8")
     return {"ok": True}
+
+
+def _baixar(dados, nome, tipo):
+    """Resposta para baixar um arquivo montado na hora. O nome pode ter qualquer letra (acento, japonês)."""
+    return Response(dados, media_type=tipo, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(nome)}"})
+
+
+@app.get("/api/obras/{obra}/glossario.csv")
+def baixar_glossario(obra: str):
+    bib = _json(pasta_obra(obra) / "biblia.json", {})
+    return _baixar(roteiro.glossario_csv(bib.get("glossary", [])), f"{safe(bib.get('series', obra))} - Glossário.csv", "text/csv; charset=utf-8")
+
+
+@app.post("/api/obras/{obra}/glossario/ler")
+async def ler_glossario(obra: str, arquivo: UploadFile = File(...)):
+    """Só lê o arquivo: a pessoa confere na tela e salva."""
+    pasta_obra(obra)
+    return {"termos": _tentar(roteiro.ler_glossario, arquivo.filename, await arquivo.read())}
 
 
 async def _recebidas(arquivos):
@@ -754,7 +773,7 @@ def exportar(obra: str, cap: str):
     root = pasta_obra(obra); cdir = pasta_cap(obra, cap); tag = f"Cap. {chap_label(cap[3:])} "
     novo = max((p.stat().st_mtime for p in [*(cdir / "output").glob("*.png"), *(cdir / "work").glob("paginas.mudou")]), default=0)
     tipos = {".cbz": "CBZ", ".pdf": "PDF de prova", ".zip": "Fatias em JPG"}
-    arquivos = [{"nome": f.name, "tipo": tipos[f.suffix], "tamanho": f.stat().st_size,
+    arquivos = [{"nome": f.name, "tipo": "PSD em camadas" if f.name.endswith(FIM_PSD) else tipos[f.suffix], "tamanho": f.stat().st_size,
                  "quando": f.stat().st_mtime, "desatualizado": f.stat().st_mtime < novo} for f in sorted(root.iterdir()) if f.suffix in tipos and tag in f.name]
     r = _resumo_cap(cdir); cap_d = capitulo(obra, cap)
     nao_coube = sum(1 for p in cap_d["paginas"] for i in p["itens"] if i["coube"] is False)
@@ -770,17 +789,66 @@ def exportar(obra: str, cap: str):
             "credito": _json(root / "biblia.json", {}).get("credito", "")}
 
 
+FIM_PSD = " - PSD.zip"
+
+
+def _titulo_cap(root, cap):
+    """"Obra - Cap. 001 [PT-BR]", o começo do nome dos arquivos exportados."""
+    bib = _json(root / "biblia.json", {})
+    return f"{safe(bib.get('series', root.name))} - Cap. {chap_label(cap[3:])} [{ROTULO.get(bib.get('lang_dst', 'pt-br'), '?')}]"
+
+
+def _tudo_traduzido(cdir, para):
+    if any(not (cdir / "output" / f"{p}.png").exists() for p in paginas.nomes(cdir)):
+        raise HTTPException(409, f"traduza o capítulo inteiro antes de exportar {para}")
+
+
+@app.post("/api/obras/{obra}/cap/{cap}/psd")
+def gerar_psd(obra: str, cap: str):
+    """Páginas em camadas com texto editável, num .zip com as fontes. Uma página por pedido ao processo do editor:
+    entre elas, quem está editando outro capítulo é atendido."""
+    from . import psd
+    root = pasta_obra(obra); cdir = pasta_cap(obra, cap); _livre(obra, cap); _tudo_traduzido(cdir, "em PSD"); fontes = set()
+    doc = Documento.montar(cdir / "input", _formato_cap(cdir, _json(root / "biblia.json", {}))); dest = root / (_titulo_cap(root, cap) + FIM_PSD)
+    with tempfile.TemporaryDirectory(prefix="kuroko-psd-", dir=root) as tmp:
+        for g in psd.grupos(doc):
+            nome = g[0] if len(g) == 1 else f"{g[0]}-{g[-1]}"
+            fontes |= set(_estudio("psd", cap=str(cdir), pags=g, destino=str(Path(tmp) / f"{nome}.psd")))
+        psd.empacotar(Path(tmp), fontes, dest)
+    return {"arquivo": dest.name, "tamanho": dest.stat().st_size}
+
+
+@app.get("/api/obras/{obra}/cap/{cap}/roteiro.{ext}")
+def baixar_roteiro(obra: str, cap: str, ext: str):
+    root = pasta_obra(obra); cdir = pasta_cap(obra, cap); linhas = roteiro.linhas(_paginas(cdir, _json(root / "biblia.json", {}))); nome = _titulo_cap(root, cap)
+    if ext == "csv":
+        return _baixar(roteiro.csv_bytes(roteiro.COLUNAS, linhas), f"{nome} - Roteiro.csv", "text/csv; charset=utf-8")
+    if ext == "docx":
+        return _baixar(roteiro.docx_bytes(nome, linhas), f"{nome} - Roteiro.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    raise HTTPException(404, "formato desconhecido")
+
+
+@app.post("/api/obras/{obra}/cap/{cap}/roteiro")
+async def trazer_roteiro(obra: str, cap: str, arquivo: UploadFile = File(...), aplicar: bool = Form(False)):
+    """Mostra o que o roteiro editado muda; com aplicar, grava as traduções e redesenha as páginas mudadas."""
+    root = pasta_obra(obra); cdir = pasta_cap(obra, cap); b = await arquivo.read()
+
+    def fazer():
+        r = roteiro.comparar(_paginas(cdir, _json(root / "biblia.json", {})), _tentar(roteiro.ler_roteiro, arquivo.filename, b))
+        if aplicar and r["mudam"]:
+            pags = roteiro.aplicar(cdir / "work", r["mudam"], _autor())
+            r["job"] = fila.enfileirar(Job(root.name, _serie(root), [cap], sistema()["provedor_padrao"], True, pags, tipo="redesenhar"))
+        return r
+    return await run_in_threadpool(fazer)
+
+
 @app.post("/api/obras/{obra}/cap/{cap}/fatias/{saida}")
 def gerar_fatias(obra: str, cap: str, saida: str):
     """Corta o capítulo traduzido no tamanho da plataforma, sem partir balão, e guarda o .zip na pasta da obra."""
-    root = pasta_obra(obra); cdir = pasta_cap(obra, cap); bib = _json(root / "biblia.json", {})
+    root = pasta_obra(obra); cdir = pasta_cap(obra, cap)
     if saida not in tira.SAIDAS:
         raise HTTPException(400, "formato de saída desconhecido")
-    faltam = [p.stem for p in (cdir / "input").glob("*.png") if not (cdir / "output" / p.name).exists()]
-    if faltam:
-        raise HTTPException(409, "traduza o capítulo inteiro antes de exportar as fatias")
-    dest = root / (f"{safe(bib.get('series', root.name))} - Cap. {chap_label(cap[3:])} [{ROTULO.get(bib.get('lang_dst', 'pt-br'), '?')}]"
-                   f" - {tira.SAIDAS[saida]['nome']}.zip")
+    _tudo_traduzido(cdir, "as fatias"); dest = root / f"{_titulo_cap(root, cap)} - {tira.SAIDAS[saida]['nome']}.zip"
     return {"arquivo": dest.name, **tira.fatiar(cdir, saida, dest)}
 
 
@@ -798,9 +866,7 @@ def zip_png(obra: str, cap: str):
     with zipfile.ZipFile(buf, "w") as z:
         for f in sorted((cdir / "output").glob("*.png")):
             z.write(f, f.name)
-    from fastapi.responses import Response
-    return Response(buf.getvalue(), media_type="application/zip",
-                    headers={"Content-Disposition": f'attachment; filename="{safe(obra)} - {cap}.zip"'})
+    return _baixar(buf.getvalue(), f"{_titulo_cap(pasta_obra(obra), cap)} - PNG.zip", "application/zip")
 
 
 @app.post("/api/obras/{obra}/abrir-pasta")

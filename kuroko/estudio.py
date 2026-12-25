@@ -3,8 +3,9 @@ import json, os
 from pathlib import Path
 
 from . import batch, desenho, edicao, revisao
-from .documento import abrir_rgb
+from .documento import Documento, abrir_rgb
 from .geometria import inside
+from .tira import do_capitulo
 
 
 def _preparar(cap):
@@ -35,4 +36,11 @@ def ler_caixa(cap, pg, id_):
     return d["ocr"]
 
 
-FUNCOES = {"desenhar": desenhar, "ler_caixa": ler_caixa}
+def psd(cap, pags, destino):
+    """Um arquivo em camadas com uma ou mais páginas. Devolve as fontes usadas."""
+    from . import psd as formato
+    cap, bib = _preparar(cap); doc = Documento.montar(cap / "input", do_capitulo(cap / "work", bib))
+    return formato.montar(cap, doc, pags, bib, Path(destino))
+
+
+FUNCOES = {"desenhar": desenhar, "ler_caixa": ler_caixa, "psd": psd}

@@ -19,7 +19,7 @@ de comando na mesma obra.
 | **Início** | obras, escolha da IA (login ou chave) e o que esta máquina tem (GPU ou CPU) |
 | **Obra** | capítulos com etapa (novo, IA pendente, em revisão, pronto, aprovado), envio de páginas (imagens, `.cbz`, `.zip`, arrastando), fila de tradução com progresso e cancelar, glossário da obra |
 | **Editor** | a página no centro, a lista de textos à esquerda e um único painel à direita que muda com o modo |
-| **Exportar** | checagens antes de publicar, CBZ, PDF de prova, PNGs em `.zip`, fatias para plataformas de webtoon, abrir a pasta |
+| **Exportar** | checagens antes de publicar, CBZ, PDF de prova, PNGs em `.zip`, fatias para plataformas de webtoon, PSD em camadas, roteiro em Word ou planilha ([detalhes](#continuar-em-outro-programa)), abrir a pasta |
 
 ## Modos do editor
 
@@ -93,6 +93,19 @@ Os atalhos ficam nas dicas dos botões e na janela **?**, não escritos nos bot�
 | Atalhos | `?` |
 
 Tema claro e escuro no botão ☀/☾ do canto (segue o sistema na primeira vez).
+
+## Continuar em outro programa
+
+Na tela Exportar, depois que o capítulo foi gerado:
+
+- **Páginas em PSD**: um `.zip` com as páginas em camadas para o Photoshop ou o [Photopea](https://www.photopea.com).
+  Cada fala é uma camada de texto editável, e a limpeza e o original ficam separados. Instale antes as fontes da pasta
+  `fontes` do `.zip`. O que for mudado no PSD não volta para o Kuroko.
+- **Roteiro**: original e tradução numa tabela, em Word (`.docx`) ou planilha (`.csv`), para quem revisa fora do Kuroko.
+  Mude só a coluna Tradução e use **Trazer de volta**: a tela mostra o que muda antes de aplicar, e cada página vira um
+  passo do desfazer. No Word, texto riscado pelo controle de alterações conta como apagado.
+- **Glossário em planilha**: no menu do glossário, na tela da Obra. Ao trazer, os termos novos entram, os que já existem
+  são atualizados e nada é apagado. Confira e salve.
 
 ## API local
 

@@ -1,5 +1,5 @@
 // Kuroko — interface local (sem build). Rotas e telas Início, Obra e Exportar; o editor fica em editor.js.
-import { $, $$, esc, enc, LANGS, ETAPA, api, aviso, modal, fecharModal, perguntar, menu, ligarTema, topo, quando, ICO } from "./comum.js";
+import { $, $$, esc, enc, LANGS, ETAPA, api, aviso, modal, fecharModal, perguntar, menu, escolherArquivos, ligarTema, topo, quando, ICO } from "./comum.js";
 import { telaEditor } from "./editor.js";
 
 // ---------------------------------------------------------------- roteamento
@@ -168,14 +168,15 @@ async function telaObra(id, n) {
       <div class="cartao" id="filaC"><h2>Fila</h2><div id="fila" class="mu">Nada rodando.</div></div>
     </div>
     <div>
-      <div class="cartao"><div class="cab"><h2>Glossário da obra</h2><span class="espaco"></span><button class="btn peq" id="gAdd">Adicionar</button></div>
+      <div class="cartao"><div class="cab"><h2>Glossário da obra</h2><span class="espaco"></span><button class="btn peq" id="gAdd">Adicionar</button>
+          <button class="btn ico peq fant" id="gMais" title="Glossário em planilha" aria-label="Glossário em planilha">${ICO.pontos}</button></div>
         <div class="mu peq" style="margin-bottom:8px">Nomes e termos fixos. A IA recebe esta lista em todo capítulo.</div>
         <div id="glos"></div><button class="btn peq pri" id="gSalvar" style="margin-top:8px" hidden>Salvar glossário</button></div>
       ${o.credito ? `<div class="cartao"><h2>Crédito</h2><div class="peq">${esc(o.credito)}</div></div>` : ""}
     </div></div></div></div>`;
   ligarTema();
   // glossário
-  let glos = o.glossario.map((g) => ({ term: g.term, pt: g.pt || g.translation || "" }));
+  let glos = o.glossario.map((g) => ({ ...g, pt: g.pt || g.translation || "" }));
   const pintaGlos = () => {
     $("#glos").innerHTML = glos.length ? glos.map((g, i) => `<div class="linha" style="margin-bottom:6px"><input type="text" value="${esc(g.term)}" data-i="${i}" data-k="term" placeholder="Original">
       <input type="text" value="${esc(g.pt)}" data-i="${i}" data-k="pt" placeholder="Tradução"><button class="btn ico peq fant perigo" data-rm="${i}" title="Remover">✕</button></div>`).join("") : '<div class="mu peq">Vazio. A IA vai sugerindo termos a cada capítulo.</div>';
@@ -185,6 +186,20 @@ async function telaObra(id, n) {
   pintaGlos();
   $("#gAdd").onclick = () => { glos.push({ term: "", pt: "" }); pintaGlos(); $("#gSalvar").hidden = false; $$("#glos input").at(-2)?.focus(); };
   $("#gSalvar").onclick = async () => { await api(`/api/obras/${enc(id)}/glossario`, { method: "PUT", body: glos }); $("#gSalvar").hidden = true; aviso("Glossário salvo"); };
+  const trazerGlos = async () => {
+    const [f] = await escolherArquivos(false, ".csv,.docx"); if (!f) return;
+    const fd = new FormData(); fd.append("arquivo", f);
+    try {
+      let novos = 0, mudados = 0;
+      (await api(`/api/obras/${enc(id)}/glossario/ler`, { method: "POST", body: fd })).termos.forEach((t) => {
+        const g = glos.find((x) => x.term.trim().toLowerCase() === t.term.toLowerCase());
+        if (!g) { glos.push(t); novos++; } else if (t.pt && g.pt !== t.pt) { g.pt = t.pt; mudados++; }
+      });
+      if (!novos && !mudados) return aviso("O glossário já estava igual ao arquivo");
+      pintaGlos(); $("#gSalvar").hidden = false; aviso(`${novos} termo(s) novo(s), ${mudados} mudado(s). Confira e salve.`);
+    } catch (e) { aviso(e.message, true); }
+  };
+  $("#gMais").onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.right - 190, r.bottom + 6, [["Baixar planilha (CSV)", () => (location.href = `/api/obras/${enc(id)}/glossario.csv`)], ["Trazer de uma planilha…", trazerGlos]]); };
   // obra
   $("#bObra").onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.left, r.bottom + 6, [["Mudar o nome…", () => renomearObra(o)], ["Apagar a obra…", () => apagarObra(o), true]]); };
   // capítulos
@@ -272,13 +287,18 @@ async function telaExportar(obra, cap, n) {
           <button class="btn" id="eAbrir">Abrir pasta</button><button class="btn pri" id="eGerar" title="Redesenha o capítulo com todas as edições e gera CBZ e PDF de prova">Gerar de novo com as edições</button></div>
         ${ex.arquivos.length ? `<table class="lista"><tbody>${ex.arquivos.map((f) => `<tr><td><b>${esc(f.nome)}</b><div class="mu peq">${f.tipo} · ${tam(f.tamanho)} · ${quando(f.quando)}${f.desatualizado ? ' · <span class="tag av">desatualizado, use “Gerar”</span>' : ""}</div></td>
           <td style="text-align:right"><a class="btn peq" href="/api/obras/${enc(obra)}/arquivo/${enc(f.nome)}">Baixar</a></td></tr>`).join("")}
-          <tr><td><b>Páginas em PNG</b><div class="mu peq">${ex.paginas} imagens soltas</div></td>
+          <tr><td><b>Páginas em PNG</b><div class="mu peq">${ex.paginas} ${ex.paginas === 1 ? "imagem solta" : "imagens soltas"}</div></td>
           <td style="text-align:right"><a class="btn peq" href="/api/obras/${enc(obra)}/cap/${cap}/png.zip">Baixar .zip</a></td></tr></tbody></table>`
           : '<div class="vazio">Ainda não há arquivos deste capítulo. Use “Gerar”.</div>'}
         ${ex.fatias.length && ex.arquivos.length ? `<h3>Fatiar para publicar</h3><div class="mu peq" style="margin-bottom:8px">O corte procura o espaço entre os quadros e não passa por cima de balão.</div>
           ${ex.fatias.map((f) => `<div class="check"><span style="flex:1"><b>${esc(f.nome)}</b> <span class="mu peq">${esc(f.texto)}</span></span><button class="btn peq" data-fatia="${f.id}">Gerar .zip</button></div>`).join("")}<div id="eFat" class="peq" style="margin-top:8px"></div>` : ""}
         <div class="mu peq" style="margin-top:10px">Pasta: <span class="mono">${esc(ex.pasta)}</span></div>
         <div id="eJob"></div></div>
+      ${ex.arquivos.length ? `<div class="cartao"><h2>Continuar em outro programa</h2>
+        <div class="check"><span style="flex:1"><b>Páginas em PSD</b><div class="mu peq">Photoshop ou Photopea. Cada fala é uma camada de texto editável; a limpeza e o original ficam separados.</div></span><button class="btn peq" id="ePsd">Gerar .zip</button></div>
+        <div class="check"><span style="flex:1"><b>Roteiro</b><div class="mu peq">Original e tradução numa tabela, para revisar no Word ou na planilha e trazer de volta.</div></span>
+          <a class="btn peq" href="/api/obras/${enc(obra)}/cap/${cap}/roteiro.docx">Word</a><a class="btn peq" href="/api/obras/${enc(obra)}/cap/${cap}/roteiro.csv">Planilha</a><button class="btn peq" id="eRot">Trazer de volta…</button></div>
+        <div id="eJob2"></div></div>` : ""}
       ${ex.credito ? `<div class="cartao"><h2>Crédito</h2><div class="peq">${esc(ex.credito)}</div><div class="mu peq" style="margin-top:6px">Lembre de manter o crédito e a licença ao publicar.</div></div>` : ""}
     </div></div>`;
   ligarTema();
@@ -291,17 +311,41 @@ async function telaExportar(obra, cap, n) {
       rota();
     } catch (e) { aviso(e.message, true); $$("[data-fatia]").forEach((x) => (x.disabled = false)); b.textContent = "Gerar .zip"; }
   }));
-  $("#eGerar").onclick = async () => {
-    $("#eGerar").disabled = true;
-    let j = await api(`/api/obras/${enc(obra)}/cap/${cap}/renderizar`, { method: "POST", body: {} });
+  const seguir = (j, onde, fim) => {
     const vig = async () => {
       j = await api(`/api/jobs/${j.id}`);
-      $("#eJob").innerHTML = `<div class="barra" style="margin-top:12px"><i style="width:${j.estado === "concluído" ? 100 : 50}%"></i></div><div class="mu peq" style="margin-top:4px">${esc(j.etapa)}</div>`;
+      $(onde).innerHTML = `<div class="barra" style="margin-top:12px"><i style="width:${j.estado === "concluído" ? 100 : 50}%"></i></div><div class="mu peq" style="margin-top:4px">${esc(j.etapa)}</div>`;
       if (["rodando", "na fila"].includes(j.estado)) { vig.t = setTimeout(vig, 1200); return; }
-      j.estado === "concluído" ? (aviso("Arquivos gerados"), rota()) : aviso(`Falhou: ${j.etapa}`, true);
+      j.estado === "concluído" ? (aviso(fim), rota()) : aviso(`Falhou: ${j.etapa}`, true);
     };
     vig(); limpar = () => clearTimeout(vig.t);
   };
+  $("#eGerar").onclick = async () => {
+    $("#eGerar").disabled = true;
+    try { seguir(await api(`/api/obras/${enc(obra)}/cap/${cap}/renderizar`, { method: "POST", body: {} }), "#eJob", "Arquivos gerados"); }
+    catch (e) { aviso(e.message, true); $("#eGerar").disabled = false; }
+  };
+  $("#ePsd") && ($("#ePsd").onclick = async (e) => {
+    const b = e.currentTarget; b.disabled = true; b.textContent = "Gerando…"; b.title = "Leva cerca de um segundo por página";
+    try { const r = await api(`/api/obras/${enc(obra)}/cap/${cap}/psd`, { method: "POST" }); aviso(`PSD pronto, ${tam(r.tamanho)}`); if (n === rotaN) rota(); }
+    catch (x) { aviso(x.message, true); b.disabled = false; b.textContent = "Gerar .zip"; }
+  });
+  $("#eRot") && ($("#eRot").onclick = async () => {
+    const [f] = await escolherArquivos(false, ".docx,.csv"); if (!f) return;
+    const enviar = (aplicar) => { const fd = new FormData(); fd.append("arquivo", f); fd.append("aplicar", aplicar); return api(`/api/obras/${enc(obra)}/cap/${cap}/roteiro`, { method: "POST", body: fd }); };
+    try {
+      const r = await enviar(false), cod = (m) => `${+m.pagina} · ${m.rot}`;
+      const fora = r.perdidas.length ? `<h3>Sem lugar na página (${r.perdidas.length})</h3><div class="mu peq">O texto original destas linhas não foi achado no capítulo. Elas ficam de fora.</div>
+        ${r.perdidas.map((p) => `<div class="mudanca"><span class="mu peq">${esc(p.codigo)}</span><div>${esc(p.traducao)}</div></div>`).join("")}` : "";
+      if (!r.mudam.length) return void modal(`<h2>Nada para mudar</h2><div>As traduções do arquivo são iguais às do capítulo.</div>${fora}<div class="rodape"><button class="btn" id="rX">Fechar</button></div>`, (j) => ($("#rX", j).onclick = fecharModal));
+      modal(`<h2>${r.mudam.length} ${r.mudam.length === 1 ? "tradução muda" : "traduções mudam"}</h2><div class="rolagem">
+        ${r.mudam.map((m) => `<div class="mudanca"><span class="mu peq">${cod(m)}</span><div><div class="mu peq">${esc(m.original)}</div>${m.antes ? `<del>${esc(m.antes)}</del>` : ""}<div>${esc(m.depois)}</div></div></div>`).join("")}${fora}</div>
+        <div class="rodape"><button class="btn" id="rX">Cancelar</button><button class="btn pri" id="rA">Aplicar</button></div>`, (j) => {
+        $("#rX", j).onclick = fecharModal;
+        $("#rA", j).onclick = async () => { $("#rA", j).disabled = true; try { const x = await enviar(true); fecharModal(); if (x.job) seguir(x.job, "#eJob2", "Roteiro aplicado"); } catch (e) { fecharModal(); aviso(e.message, true); } };
+      });
+    } catch (e) { aviso(e.message, true); }
+  });
 }
 
 rota();
