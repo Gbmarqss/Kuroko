@@ -206,7 +206,11 @@ def test_fila_sobrevive_ao_fechamento(fila, monkeypatch):
     _esperar(v, ["concluído"])
     assert "cap002" in pedidos[0][0] and len(pedidos) == 1 and "--skip-extract" in pedidos[0]
     assert not any("cap001" in a for a in pedidos[0])                          # o que já estava pronto não repete
-    assert json.loads((fila.config.pasta_config() / "fila.json").read_text(encoding="utf-8"))[0]["estado"] == "concluído"
+    disco = lambda: json.loads((fila.config.pasta_config() / "fila.json").read_text(encoding="utf-8"))[0]["estado"]
+    fim = time.time() + 10
+    while disco() != "concluído" and time.time() < fim:      # o disco é gravado logo depois do estado na memória
+        time.sleep(0.02)
+    assert disco() == "concluído"
 
 
 def test_cancelar_rodando_e_na_fila(fila, monkeypatch):
