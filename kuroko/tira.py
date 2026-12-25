@@ -35,6 +35,18 @@ def definir(biblia: dict, cap: Path):
     return novo
 
 
+def do_capitulo(work: Path, biblia: dict):
+    """Formato deste capítulo: aquele em que ele foi lido. Trocar o formato da obra só vale para os ainda não lidos."""
+    if (work / "tira.json").exists():
+        return TIRA
+    if any(p.stem.isdigit() for p in work.glob("*.json")):
+        try:
+            return json.loads((work / "documento.json").read_text(encoding="utf-8"))["tipo"]
+        except (OSError, ValueError, KeyError):
+            return PAGINA                       # lido antes de existir o formato tira
+    return biblia.get("formato", PAGINA)
+
+
 # ------------------------------------------------------------------ cortes
 def livre(y, faixas):
     return not any(a < y < b for a, b in faixas)

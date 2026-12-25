@@ -1,8 +1,9 @@
 """Tradução de um capítulo já baixado: python -m kuroko.run <pasta_paginas> <work> <saida> [--provider ...]"""
 import argparse, json, re
 from pathlib import Path
-from .documento import Documento, Paginas, EXT, PAGINA, gravar
+from .documento import Documento, Paginas, EXT, gravar
 from .limpa import camada
+from .tira import do_capitulo
 from .biblia import guardar_resumo, para_ia
 from .extract import process_page, refine_page
 from .llm import review_translate, escalate_with_crops, lint, STATS, reset_stats
@@ -54,7 +55,7 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
     if only:                              # página que ainda não tem resultado entra junto
         only = set(only) | {p.stem for p in paths if not (out / f"{p.stem}.png").exists()}
     imgs = Paginas(paths)                 # abre só as páginas que precisar
-    Documento.montar(src, bible.get("formato", PAGINA)).salvar(work / "documento.json")
+    Documento.montar(src, do_capitulo(work, bible)).salvar(work / "documento.json")
     pages = []
     with metrics.medir("deteccao_ocr"):
         for p in paths:

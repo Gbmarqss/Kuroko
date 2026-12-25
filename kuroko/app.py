@@ -362,8 +362,7 @@ def retomar(jid: str):
 
 # ------------------------------------------------------------------ editor
 def _formato_cap(cdir, bib):
-    """O formato em que o capítulo foi lido; antes disso, o da obra."""
-    return _json(cdir / "work" / "documento.json", {}).get("tipo") or bib.get("formato", PAGINA)
+    return tira.do_capitulo(cdir / "work", bib)
 
 
 @app.get("/api/obras/{obra}/cap/{cap}")

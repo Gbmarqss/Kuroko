@@ -12,7 +12,7 @@ from functools import partial
 from .biblia import arrumar
 from .documento import PAGINA, TIRA, abrir_rgb, gravar
 from .run import translate_chapter
-from .tira import definir, preparar
+from .tira import definir, do_capitulo, preparar
 from .proof import proof_pdf
 from . import metrics
 
@@ -105,7 +105,7 @@ def main(argv=None, adiar=None):
                 abrir_rgb(f).save(ch / "input" / f"{k:03d}.png")
         if a.formato:
             bible["formato"] = a.formato
-        definir(bible, ch); tira = bible["formato"] == TIRA
+        definir(bible, ch); tira = do_capitulo(ch / "work", bible) == TIRA
         # a obra anterior do lote não muda a desta; webtoon se lê da esquerda para a direita, mesmo em inglês
         os.environ["MANGA_LEITURA"] = bible.get("leitura") or leitura or ("ltr" if tira else "")
         print(f"=== {series} — capítulo {num}" + (" (tira contínua)" if tira else ""))

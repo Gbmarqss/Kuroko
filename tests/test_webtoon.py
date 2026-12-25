@@ -248,3 +248,32 @@ def test_lote_em_tira_le_da_esquerda(tmp_path, monkeypatch):
     with pytest.raises(SystemExit):
         batch.main([str(p), "--series", "X", "--lib", str(tmp_path / "l"), "--formato", "tira"])
     assert visto["leitura"] == "ltr" and visto["preparou"].name == "cap001"
+
+
+@pytest.mark.parametrize("lido,obra", [("pagina", "tira"), ("tira", "pagina")])
+def test_redesenhar_mantem_o_formato_do_capitulo(tmp_path, monkeypatch, lido, obra):
+    """Trocar o formato da obra e redesenhar não muda um capítulo já lido (nem a ordem de leitura dele)."""
+    import os
+    from kuroko import batch
+    from kuroko.app import _formato_cap
+    lib = tmp_path / "lib"; c = pagina_falsa(lib); bp = lib / "Obra Teste" / "biblia.json"
+    j = c / "work" / "001.json"; d = json.loads(j.read_text())
+    for i in d["items"]:
+        i["segments"] = [{"text": i["ocr"], "conf": i["ocr_conf"], "box": i["box"]}]; i["refined"] = True      # já relido: não carrega modelos
+    j.write_text(json.dumps(dict(d, sfx_checked=True)))
+    for k, v in (("MANGA_LEITURA", ""), ("MANGA_SRC_LANG", "en"), ("MANGA_DST_LANG", "pt-br")):
+        monkeypatch.setenv(k, v)
+    def redesenhar():
+        batch.main([str(c), "--series", "Obra Teste", "--lib", str(lib), "--provider", "manual", "--skip-extract"])
+        return json.loads((c / "work" / "documento.json").read_text())["tipo"]
+    (c / "work" / "documento.json").write_text(json.dumps({"tipo": lido, "folhas": []}))
+    bp.write_text(json.dumps({"series": "Obra Teste", "formato": obra}))
+    assert redesenhar() == lido and _formato_cap(c, {"formato": obra}) == lido
+    assert json.loads(bp.read_text())["formato"] == obra and os.environ["MANGA_LEITURA"] == ("ltr" if lido == "tira" else "")
+
+
+def test_capitulo_sem_registro_ou_nao_lido(tmp_path):
+    from kuroko.tira import do_capitulo
+    c = pagina_falsa(tmp_path); assert do_capitulo(c / "work", {"formato": "tira"}) == "pagina"      # feito na versão antiga
+    n = tmp_path / "novo"; n.mkdir(); (n / "documento.json").write_text('{"tipo": "pagina", "folhas": []}')
+    assert do_capitulo(n, {"formato": "tira"}) == "tira"                                            # caiu antes de ler: ainda dá para trocar
