@@ -5,14 +5,20 @@
 Só escuta em 127.0.0.1 (nada fica exposto na rede). A biblioteca é a mesma do kuroko.batch:
 <biblioteca>/<Obra>/{biblia.json, capitulos/capNNN/{input,work,output}, *.cbz, *prova.pdf}
 """
-import io, json, os, re, secrets, shutil, subprocess, sys, threading, time, zipfile
+import io, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, zipfile
+from functools import lru_cache
 from pathlib import Path
+from urllib.parse import quote
 
-from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi import Body, FastAPI, HTTPException, Request, UploadFile, File, Form
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
-from . import config, revisao
+from . import config, custo, edicao, fila, memoria, paginas, revisao, roteiro, tira
+from .documento import PAGINA, TIRA, Documento, abrir_rgb, gravar
+from .lang import ROTULO
+from .fila import ESTUDIO, JOBS, Job
 from .batch import safe, chap_label
 
 WEB = Path(__file__).resolve().parent / "web"
@@ -226,6 +232,8 @@ async def criar_obra(req: Request):
         bib["lang_dst"] = d["to"]
     if d.get("credito"):
         bib["credito"] = d["credito"]
+    if d.get("formato") in (PAGINA, TIRA):
+        bib["formato"] = d["formato"]
     bp.write_text(json.dumps(bib, ensure_ascii=False, indent=1), encoding="utf-8")
     return {"id": root.name}
 
@@ -235,9 +243,60 @@ def obra(obra: str):
     root = pasta_obra(obra); bib = _json(root / "biblia.json", {})
     caps = sorted((root / "capitulos").glob("cap*"), key=lambda c: float(c.name[3:] or 0))
     return {"id": root.name, "nome": bib.get("series", root.name), "lang": bib.get("lang", "en"),
-            "to": bib.get("lang_dst", "pt-br"), "leitura": bib.get("leitura"), "credito": bib.get("credito", ""),
-            "glossario": bib.get("glossary", []), "capitulos": [_resumo_cap(c) for c in caps],
+            "to": bib.get("lang_dst", "pt-br"), "leitura": bib.get("leitura"), "credito": bib.get("credito", ""), "formato": bib.get("formato", PAGINA),
+            "glossario": bib.get("glossary", []), "estilo": bib.get("estilo", {}), "correcoes": len(memoria.correcoes(root / "capitulos" / "cap" / "work", 0)), "capitulos": [_resumo_cap(c) for c in caps],
             "jobs": [j.info() for j in JOBS.values() if j.obra == root.name][-10:]}
+
+
+def _livre(obra, cap=None):
+    """Recusa mudanças de estrutura enquanto uma tarefa usa os mesmos arquivos."""
+    if fila.ocupado(pasta_obra(obra).name, cap):
+        raise HTTPException(409, "há uma tarefa rodando ou na fila com " + ("este capítulo" if cap else "esta obra") + ": espere terminar ou cancele")
+
+
+@app.put("/api/obras/{obra}")
+def renomear_obra(obra: str, d: dict = Body(...)):
+    """Muda o nome da obra, da pasta e dos arquivos já gerados."""
+    root = pasta_obra(obra); nome = str(d.get("nome") or "").strip(); pasta = safe(nome)
+    if not pasta:
+        raise HTTPException(400, "dê um nome à obra")
+    _livre(obra); nova = _dentro(lib() / pasta, lib()); bib = _json(root / "biblia.json", {}); velho = safe(bib.get("series", root.name))
+    if nova.exists() and not nova.samefile(root):
+        raise HTTPException(409, "já existe uma obra com esse nome")
+    with ESTUDIO.vez:
+        try:
+            if nova.name != root.name:
+                os.replace(root, nova)
+        except OSError:
+            raise HTTPException(409, "a pasta da obra está em uso por outro programa; feche-o e tente de novo")
+        bib["series"] = nome; gravar(nova / "biblia.json", json.dumps(bib, ensure_ascii=False, indent=1))
+        for f in list(nova.iterdir()):
+            if f.suffix in (".cbz", ".pdf", ".zip") and f.name.startswith(f"{velho} - Cap. ") and pasta != velho:
+                os.replace(f, nova / (pasta + f.name[len(velho):]))
+        for c in (nova / "capitulos").glob("cap*"):
+            paginas.marcar(c)                   # o nome também está dentro do CBZ
+    fila.renomear(root.name, nova.name, nome)
+    return {"id": nova.name}
+
+
+@app.delete("/api/obras/{obra}")
+def apagar_obra(obra: str):
+    root = pasta_obra(obra); _livre(obra)
+    if root == lib().resolve():
+        raise HTTPException(400, "caminho inválido")
+    with ESTUDIO.vez:
+        shutil.rmtree(root)
+    return {"ok": True}
+
+
+@app.put("/api/obras/{obra}/formato")
+async def mudar_formato(obra: str, req: Request):
+    """Vale para os capítulos ainda não lidos; os já traduzidos ficam como estão."""
+    bp = pasta_obra(obra) / "biblia.json"; bib = _json(bp, {}); f = (await req.json()).get("formato")
+    if f not in (PAGINA, TIRA):
+        raise HTTPException(400, "formato inválido")
+    bib["formato"] = f; gravar(bp, json.dumps(bib, ensure_ascii=False, indent=1))
+    return {"formato": f}
 
 
 @app.put("/api/obras/{obra}/glossario")
@@ -248,20 +307,97 @@ async def salvar_glossario(obra: str, req: Request):
     return {"ok": True}
 
 
-def _salvar_imagens(dest: Path, arquivos):
-    """Lista (nome, bytes) -> dest/001.png, 002.png... em ordem natural do nome."""
-    from PIL import Image
+@app.put("/api/obras/{obra}/estilo")
+def salvar_estilo(obra: str, d: dict = Body(...)):
+    """Vale para o que a IA traduzir daqui para a frente."""
+    bp = pasta_obra(obra) / "biblia.json"; bib = _json(bp, {}); bib["estilo"] = _tentar(memoria.conferir_estilo, d)
+    gravar(bp, json.dumps(bib, ensure_ascii=False, indent=1))
+    return bib["estilo"]
+
+
+@app.get("/api/obras/{obra}/correcoes")
+def ver_correcoes(obra: str):
+    """O que vai para a IA como exemplo do jeito da pessoa."""
+    return [{"original": o, "ia": i, "voce": v} for o, i, v in reversed(memoria.correcoes(pasta_obra(obra) / "capitulos" / "cap" / "work"))]
+
+
+@app.post("/api/obras/{obra}/glossario/termo")
+def mudar_termo(obra: str, d: dict = Body(...)):
+    """Muda a tradução de um termo no glossário e, se a pessoa quiser, nos textos já traduzidos da obra.
+    Sem "aplicar", só mostra onde a forma antiga ainda está. "textos" = [[capítulo, página, id]] escolhidos."""
+    root = pasta_obra(obra); bp = root / "biblia.json"; bib = _json(bp, {})
+    term, de, para = (" ".join(str(d.get(k) or "").split()) for k in ("term", "de", "para"))
+    if not term or not para:
+        raise HTTPException(400, "preencha o termo e a tradução")
+    achados = []
+    for c in sorted((root / "capitulos").glob("cap*"), key=lambda c: float(c.name[3:] or 0)) if de else []:
+        achados += [{"cap": c.name, **m} for m in memoria.trocas(_paginas(c, bib), term, de, para)]
+    if not d.get("aplicar"):
+        return {"textos": achados}
+    querem = {tuple(t) for t in d.get("textos", [])}; achados = [m for m in achados if (m["cap"], m["pagina"], m["id"]) in querem]
+    bib = _json(bp, {}); bib["glossary"] = memoria.por_termo(bib.get("glossary", []), term, para); gravar(bp, json.dumps(bib, ensure_ascii=False, indent=1)); jobs = []
+    for c in dict.fromkeys(m["cap"] for m in achados):
+        pags = roteiro.aplicar(root / "capitulos" / c / "work", [m for m in achados if m["cap"] == c], _autor(), f"termo “{term}”")
+        jobs.append(fila.enfileirar(Job(root.name, _serie(root), [c], sistema()["provedor_padrao"], True, pags, tipo="redesenhar")))
+    return {"textos": achados, "glossario": bib["glossary"], "jobs": jobs}
+
+
+@app.post("/api/obras/{obra}/estimar")
+def estimar(obra: str, d: dict = Body(...)):
+    caps = [c for c in d.get("capitulos", []) if re.fullmatch(r"cap\d+(\.\d+)?", str(c))]
+    return custo.estimar(lib(), [pasta_cap(obra, c) for c in caps], d.get("provedor") or "")
+
+
+def _baixar(dados, nome, tipo):
+    """Resposta para baixar um arquivo montado na hora. O nome pode ter qualquer letra (acento, japonês)."""
+    return Response(dados, media_type=tipo, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(nome)}"})
+
+
+@app.get("/api/obras/{obra}/glossario.csv")
+def baixar_glossario(obra: str):
+    bib = _json(pasta_obra(obra) / "biblia.json", {})
+    return _baixar(roteiro.glossario_csv(bib.get("glossary", [])), f"{safe(bib.get('series', obra))} - Glossário.csv", "text/csv; charset=utf-8")
+
+
+@app.post("/api/obras/{obra}/glossario/ler")
+async def ler_glossario(obra: str, arquivo: UploadFile = File(...)):
+    """Só lê o arquivo: a pessoa confere na tela e salva."""
+    pasta_obra(obra)
+    return {"termos": _tentar(roteiro.ler_glossario, arquivo.filename, await arquivo.read())}
+
+
+async def _recebidas(arquivos):
+    """Arquivos enviados (imagens, .cbz ou .zip) -> [(nome, bytes)] só de imagens, em ordem natural do nome."""
+    lista = []
+    for f in arquivos:
+        b = await f.read()
+        if f.filename.lower().endswith((".cbz", ".zip")):
+            try:
+                with zipfile.ZipFile(io.BytesIO(b)) as z:
+                    lista += [(Path(n).name, z.read(n)) for n in z.namelist() if not n.endswith("/") and "__MACOSX" not in n]
+            except Exception:
+                raise HTTPException(400, f"não consegui abrir {f.filename}: arquivo corrompido ou com senha")
+        else:
+            lista.append((f.filename, b))
     nat = lambda n: [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", n)]
-    arquivos = sorted(((n, b) for n, b in arquivos if Path(n).suffix.lower() in IMG_EXT), key=lambda x: nat(x[0]))
-    if not arquivos:
+    lista = sorted(((n, b) for n, b in lista if Path(n).suffix.lower() in IMG_EXT), key=lambda x: nat(x[0]))
+    if not lista:
         raise HTTPException(400, "nenhuma imagem (png, jpg, webp) encontrada")
+    return lista
+
+
+def _imagem(nome, b):
+    try:
+        return abrir_rgb(io.BytesIO(b))
+    except Exception:
+        raise HTTPException(400, f"não consegui abrir a imagem {nome}: arquivo corrompido?")
+
+
+def _salvar_imagens(dest: Path, arquivos):
+    """[(nome, bytes)] -> dest/001.png, 002.png..."""
     dest.mkdir(parents=True, exist_ok=True)
     for k, (nome, b) in enumerate(arquivos, 1):
-        try:
-            im = Image.open(io.BytesIO(b)).convert("RGB")
-        except Exception:
-            raise HTTPException(400, f"não consegui abrir a imagem {nome}: arquivo corrompido?")
-        im.save(dest / f"{k:03d}.png")
+        _imagem(nome, b).save(dest / f"{k:03d}.png")
     return len(arquivos)
 
 
@@ -273,84 +409,26 @@ async def novo_capitulo(obra: str, numero: str = Form(...), arquivos: list[Uploa
     cdir = root / "capitulos" / f"cap{chap_label(numero.strip())}"
     if (cdir / "input").exists():
         raise HTTPException(409, "esse capítulo já existe")
-    lista = []; ja_existia = cdir.exists()
-    for f in arquivos:
-        b = await f.read()
-        if f.filename.lower().endswith((".cbz", ".zip")):
-            try:
-                with zipfile.ZipFile(io.BytesIO(b)) as z:
-                    lista += [(Path(n).name, z.read(n)) for n in z.namelist() if not n.endswith("/") and "__MACOSX" not in n]
-            except Exception:
-                raise HTTPException(400, f"não consegui abrir {f.filename}: arquivo corrompido ou com senha")
-        else:
-            lista.append((f.filename, b))
+    ja_existia = cdir.exists(); lista = await _recebidas(arquivos)
     try:
         n = _salvar_imagens(cdir / "input", lista)
     except Exception:            # nada pela metade: senão a nova tentativa diria "já existe"
         shutil.rmtree(cdir / "input" if ja_existia else cdir, ignore_errors=True); raise
-    return {"id": cdir.name, "paginas": n}
+    bp = root / "biblia.json"; bib = _json(bp, {}); adivinhou = tira.definir(bib, cdir)
+    if adivinhou:
+        gravar(bp, json.dumps(bib, ensure_ascii=False, indent=1))
+    return {"id": cdir.name, "paginas": n, "formato": bib.get("formato", PAGINA), "adivinhou": adivinhou}
 
 
 @app.delete("/api/obras/{obra}/capitulos/{cap}")
 def apagar_capitulo(obra: str, cap: str):
-    shutil.rmtree(pasta_cap(obra, cap)); return {"ok": True}
+    p = pasta_cap(obra, cap); _livre(obra, cap)
+    with ESTUDIO.vez:
+        shutil.rmtree(p)
+    return {"ok": True}
 
 
-# ------------------------------------------------------------------ fila de tarefas
-class Job:
-    def __init__(self, obra, caps, provider, skip, paginas=None, tipo="traduzir"):
-        self.id = secrets.token_hex(4); self.obra = obra; self.caps = caps; self.provider = provider
-        self.tipo = tipo; self.paginas = paginas; self.log = []; self.estado = "na fila"
-        self.inicio = time.time(); self.fim = None; self.proc = None; self.feitos = 0
-        root = lib() / obra
-        self.cmd = [sys.executable, "-u", "-m", "kuroko.batch", *[str(root / "capitulos" / c) for c in caps],
-                    "--series", _json(root / "biblia.json", {}).get("series", obra), "--lib", str(lib()), "--provider", provider]
-        if skip:
-            self.cmd.append("--skip-extract")
-        if paginas:
-            self.cmd += ["--paginas", ",".join(paginas)]
-
-    def info(self):
-        return {"id": self.id, "obra": self.obra, "capitulos": self.caps, "provedor": self.provider, "tipo": self.tipo,
-                "estado": self.estado, "feitos": self.feitos, "total": len(self.caps), "log": self.log[-60:],
-                "etapa": next((l for l in reversed(self.log) if l.strip()), ""),
-                "segundos": round((self.fim or time.time()) - self.inicio)}
-
-    def rodar(self):
-        self.estado = "rodando"
-        env = config.aplicar_env(dict(os.environ)); env["PYTHONUNBUFFERED"] = env["PYTHONUTF8"] = "1"
-        try:
-            self.proc = subprocess.Popen(self.cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", env=env,
-                                         cwd=str(Path(__file__).resolve().parent.parent), bufsize=1)
-            for linha in self.proc.stdout:
-                linha = linha.rstrip()
-                if linha:
-                    self.log.append(linha[:400])
-                if linha.startswith("=== pronto"):
-                    self.feitos += 1
-            self.proc.wait()
-            if self.estado != "cancelado":
-                self.estado = "concluído" if self.proc.returncode == 0 else "erro"
-        except Exception as e:
-            self.log.append(f"erro: {e}"); self.estado = "erro"
-        self.fim = time.time()
-
-
-JOBS: dict = {}
-_FILA_LOCK = threading.Lock()
-
-
-def _enfileirar(job: Job):
-    JOBS[job.id] = job
-
-    def worker():
-        with _FILA_LOCK:              # um por vez: modelos pesados de CPU/GPU não brigam
-            if job.estado == "na fila":
-                job.rodar()
-    threading.Thread(target=worker, daemon=True).start()
-    return job.info()
-
-
+# ------------------------------------------------------------------ fila de tarefas (fila.py)
 @app.post("/api/obras/{obra}/traduzir")
 async def traduzir(obra: str, req: Request):
     root = pasta_obra(obra); d = await req.json()
@@ -361,7 +439,17 @@ async def traduzir(obra: str, req: Request):
     if prov not in PROVEDORES:
         raise HTTPException(400, "provedor inválido")
     config.salvar_cfg(provedor=prov)
-    return _enfileirar(Job(root.name, caps, prov, bool(d.get("pular_extracao"))))
+    return fila.enfileirar(Job(root.name, _serie(root), caps, prov, bool(d.get("pular_extracao"))))
+
+
+def _serie(root):
+    return _json(root / "biblia.json", {}).get("series", root.name)
+
+
+def _job(jid) -> Job:
+    if jid not in JOBS:
+        raise HTTPException(404, "tarefa não encontrada")
+    return JOBS[jid]
 
 
 @app.get("/api/jobs")
@@ -371,29 +459,39 @@ def jobs():
 
 @app.get("/api/jobs/{jid}")
 def job(jid: str):
-    if jid not in JOBS:
-        raise HTTPException(404, "tarefa não encontrada")
-    return JOBS[jid].info()
+    return _job(jid).info()
 
 
 @app.post("/api/jobs/{jid}/cancelar")
 def cancelar(jid: str):
-    j = JOBS.get(jid)
-    if not j:
-        raise HTTPException(404, "tarefa não encontrada")
-    if j.estado in ("na fila", "rodando"):
-        j.estado = "cancelado"
-        if j.proc and j.proc.poll() is None:
-            j.proc.terminate()
-    return j.info()
+    return fila.cancelar(_job(jid))
+
+
+@app.post("/api/jobs/{jid}/retomar")
+def retomar(jid: str):
+    j = _job(jid); raiz = pasta_obra(j.obra)
+    if not all((raiz / "capitulos" / c / "input").exists() for c in j.caps[j.feitos:]):
+        raise HTTPException(409, "um capítulo desta tarefa foi apagado")
+    return fila.retomar(j)
 
 
 # ------------------------------------------------------------------ editor
-@app.get("/api/obras/{obra}/cap/{cap}")
-def capitulo(obra: str, cap: str):
+def _formato_cap(cdir, bib):
+    return tira.do_capitulo(cdir / "work", bib)
+
+
+def _direita(cdir, bib):
+    """Leitura da direita para a esquerda? (mesma regra de batch.ambiente + lang.rtl)"""
+    return bib["leitura"] == "rtl" if bib.get("leitura") else _formato_cap(cdir, bib) != TIRA and bib.get("lang", "en") in ("ja", "en")
+
+
+CAMPOS_EDITOR = (*revisao.CAMPOS_TEXTO, *revisao.CAMPOS_FORMA, "ia")
+
+
+def _paginas(cdir: Path, bib, so=None):
+    """Páginas do capítulo como o editor mostra: o que foi lido, a resposta da IA, as edições e o último desenho."""
     from PIL import Image
-    cdir = pasta_cap(obra, cap); work = cdir / "work"
-    rel = _json(cdir / "output" / "relatorio.json", {})
+    work = cdir / "work"; rel = _json(cdir / "output" / "relatorio.json", {}); rev = revisao.ler(work); direita = _direita(cdir, bib)
     trad = {(t["page"], t["id"]): t for t in _json(work / "traducao.json", [])}
     if not trad:                                    # capítulos antigos: lê o cache da IA
         for f in sorted(work.glob("llm_bloco_*.json")) + sorted(work.glob("llm_extra_*.json")):
@@ -404,107 +502,329 @@ def capitulo(obra: str, cap: str):
     for r in rel.get("items", []):
         if "qa" in r:
             qa.setdefault(r["page"], []).append(r["qa"])
-    rev = revisao.ler(work)
-    paginas = []
+    out = []
     for img in sorted(p for p in (cdir / "input").glob("*") if p.suffix.lower() in IMG_EXT):
-        pg = img.stem; dj = _json(work / f"{pg}.json", {})
-        W, H = dj.get("size") or Image.open(img).size
+        pg = img.stem
+        if so and pg != so:
+            continue
+        dj = edicao.pagina(work, pg, rev, direita)
+        if dj.get("size"):
+            W, H = dj["size"]
+        else:
+            with Image.open(img) as im:
+                W, H = im.size
         itens = []
-        for it in dj.get("items", []):
-            k = (pg, it["id"]); t = trad.get(k, {}); r = rep.get(k, {}); ed = rev["itens"].get(f"{pg}#{it['id']}", {})
-            itens.append({"id": it["id"], "tipo": it["kind"], "box": it["box"], "balao": it.get("bubble"),
+        for it in dj["items"]:
+            k = (pg, it["id"]); t = trad.get(k, {}); r = rep.get(k, {}); ed = rev["itens"].get(edicao.chave(*k), {})
+            humano = "translation" in ed
+            itens.append({"id": it["id"], "rot": edicao.rotulo(it["id"]), "novo": bool(it.get("novo")), "tipo": it["kind"], "box": it["box"], "balao": it.get("bubble"),
                           "ocr": t.get("ocr_fixed") or it["ocr"], "ocr_bruto": it["ocr"],
-                          "traducao": t.get("translation_ia", t.get("translation", "")) if t.get("humano") else t.get("translation", ""), "curta": t.get("short", ""), "acao": t.get("action", "translate" if t else "pendente"),
+                          "traducao": t.get("translation_ia", t.get("translation", "")) if t.get("humano") else t.get("translation", ""), "curta": t.get("short", ""),
+                          "acao": t.get("action") or ("translate" if humano else "pendente"),
                           "confianca": t.get("confidence"), "nota_ia": t.get("note", ""), "sfx": bool(t.get("is_sfx")),
                           "lint": t.get("lint") or r.get("lint") or [], "coube": r.get("fit"), "revisar": bool(r.get("review")),
                           "fonte": ed.get("font") or t.get("font") or r.get("font"), "tamanho": r.get("size"), "usado": r.get("used"),
-                          "estado": ed.get("estado") or ("rascunho" if not t else "traduzido"), "humano": bool(t.get("humano")),
-                          "editado": {c: ed[c] for c in ("translation", "short", "action", "ocr_fixed", "font") if c in ed},
+                          "moldura": r.get("moldura") or r.get("rect"), "estilo": r.get("estilo"), "cor": r.get("cor"), "cor_contorno": r.get("cor_contorno"), "contorno": r.get("contorno"),
+                          "estado": ed.get("estado") or ("traduzido" if t or humano else "rascunho"), "humano": bool(t.get("humano")),
+                          "editado": {c: ed[c] for c in CAMPOS_EDITOR if c in ed},
                           "nota": ed.get("nota", ""), "comentarios": ed.get("comentarios", [])})
-        paginas.append({"id": pg, "w": W, "h": H, "itens": itens, "qa": qa.get(pg, []),
-                        "traduzida": (cdir / "output" / f"{pg}.png").exists(),
-                        "aprovada": bool(rev["paginas"].get(pg, {}).get("aprovada")),
-                        "v": int(max((p.stat().st_mtime for p in [cdir / "output" / f"{pg}.png"] if p.exists()), default=0))})
-    bib = _json(pasta_obra(obra) / "biblia.json", {})
+        saida = cdir / "output" / f"{pg}.png"; limpa = arquivo_limpo(work, pg, rev)
+        out.append({"id": pg, "w": W, "h": H, "itens": itens, "qa": qa.get(pg, []), "traduzida": saida.exists(), "lida": (work / f"{pg}.json").exists(), "aprovada": revisao.aprovada(rev, pg),
+                    "pincel": len(rev["pincel"].get(pg, {})), "limpa": limpa.stat().st_mtime_ns // 10**6 if limpa else 0,
+                    "v": saida.stat().st_mtime_ns // 10**6 if saida.exists() else 0, "v0": img.stat().st_mtime_ns // 10**6})
+    return out
+
+
+def arquivo_limpo(work, pg, rev=None):
+    from .limpa import arquivo
+    return arquivo(work, pg, bool((rev or revisao.ler(work))["pincel"].get(pg)))
+
+
+@app.get("/api/obras/{obra}/cap/{cap}")
+def capitulo(obra: str, cap: str):
+    cdir = pasta_cap(obra, cap); work = cdir / "work"; bib = _json(pasta_obra(obra) / "biblia.json", {}); rev = revisao.ler(work)
     return {"obra": obra, "nome": bib.get("series", obra), "cap": cap, "numero": cap[3:], "lang": bib.get("lang", "en"),
-            "to": bib.get("lang_dst", "pt-br"), "glossario": bib.get("glossary", []), "resumo": rel.get("summary", ""),
-            "paginas": paginas, "qc": rev["qc"], "historico": rev["historico"][-50:],
+            "to": bib.get("lang_dst", "pt-br"), "glossario": bib.get("glossary", []),
+            "resumo": _json(cdir / "output" / "relatorio.json", {}).get("summary", ""), "formato": _formato_cap(cdir, bib), "direita": _direita(cdir, bib),
+            "paginas": _paginas(cdir, bib), "qc": rev["qc"], "historico": rev["historico"][-50:], "desfazer": revisao.pode(work),
             "pendentes": [p.name for p in work.glob("pendente_*.json")]}
+
+
+@lru_cache(600)
+def _miniatura(arq, _quando):
+    """Começo da página em tamanho de selo (a tira inteira viraria um risco)."""
+    im = abrir_rgb(arq); w, h = im.size; im = im.crop((0, 0, w, min(h, int(w * 1.5)))); im.thumbnail((112, 168)); b = io.BytesIO(); im.save(b, "JPEG", quality=80)
+    return b.getvalue()
 
 
 @app.get("/api/obras/{obra}/cap/{cap}/img/{tipo}/{pg}.png")
 def imagem(obra: str, cap: str, tipo: str, pg: str):
-    if tipo not in ("input", "output") or not re.fullmatch(r"\d{3}", pg):
+    if tipo not in ("input", "output", "limpa", "mini") or not re.fullmatch(r"\d{3}", pg):
         raise HTTPException(400, "inválido")
-    f = pasta_cap(obra, cap) / tipo / f"{pg}.png"
-    if not f.exists():
+    cdir = pasta_cap(obra, cap)
+    f = arquivo_limpo(cdir / "work", pg) if tipo == "limpa" else cdir / "output" / f"{pg}.png" if tipo == "output" else next((cdir / "input").glob(f"{pg}.*"), None)
+    if not f or not f.exists():
         raise HTTPException(404, "página ainda não traduzida")
+    if tipo == "mini":
+        return Response(_miniatura(f, f.stat().st_mtime_ns), media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
     return FileResponse(f, headers={"Cache-Control": "no-cache"})
+
+
+def _pagina(obra, cap, pg):
+    """(pasta do capítulo, bíblia, tamanho da página); 404 se ela não existe."""
+    cdir = pasta_cap(obra, cap)
+    if not re.fullmatch(r"\d{3}", pg) or not (img := next((cdir / "input").glob(f"{pg}.*"), None)):
+        raise HTTPException(404, "página não encontrada")
+    from PIL import Image
+    with Image.open(img) as im:
+        return cdir, _json(pasta_obra(obra) / "biblia.json", {}), im.size
+
+
+def _depois(cdir, bib, pg, **mais):
+    """O que a tela precisa para se atualizar depois de uma edição."""
+    return {"pagina": next(iter(_paginas(cdir, bib, pg)), None), "desfazer": revisao.pode(cdir / "work"), **mais}
+
+
+def _autor():
+    return config.ler_cfg().get("papel", "você")
+
+
+def _tentar(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except (ValueError, TypeError, KeyError, IndexError) as e:
+        raise HTTPException(400, str(e) if type(e) is ValueError else "pedido inválido")
+
+
+def _conferir(campo, v, tamanho):
+    """Valor de um campo do item, já no formato gravado. None = volta ao automático."""
+    def exigir(ok):
+        if not ok:
+            raise ValueError(f"valor inválido em {revisao.ROTULOS.get(campo, campo)}")
+        return v
+    if v is None:
+        return None
+    if campo in ("translation", "short", "ocr_fixed", "nota", "comentario"):
+        return exigir(isinstance(v, str))
+    if campo == "quadro":
+        x0, y0, x1, y1 = (int(round(float(n))) for n in v); W, H = tamanho
+        exigir(x1 - x0 >= edicao.MIN_LADO and y1 - y0 >= edicao.MIN_LADO and x0 < W and y0 < H and x1 > 0 and y1 > 0 and x1 - x0 <= 2 * W and y1 - y0 <= 2 * H)
+        return [x0, y0, x1, y1]
+    if campo == "desl":
+        dx, dy = (int(round(float(n))) for n in v); exigir(abs(dx) <= tamanho[0] and abs(dy) <= tamanho[1])
+        return [dx, dy] if dx or dy else None
+    if campo == "giro":
+        g = round(float(v), 1); exigir(-360 <= g <= 360); g = (g + 180) % 360 - 180
+        return round(g, 1) or None
+    if campo == "tamanho":
+        exigir(4 <= int(v) <= 400); return int(v)
+    if campo == "font":
+        return exigir(v in {f.name for f in FONTS.glob("*.ttf")})
+    if campo in ("cor", "borda"):
+        exigir(isinstance(v, str) and (re.fullmatch(r"#[0-9a-fA-F]{6}", v) or campo == "borda" and v == "sem")); return v.lower()
+    return exigir(v in {"action": ("translate", "keep", "limpar"), "estado": ("rascunho", "traduzido", "revisado", "aprovado"),
+                        "modo": ("texto", "legenda"), "caixa": ("alta", "normal")}[campo])
 
 
 @app.put("/api/obras/{obra}/cap/{cap}/itens/{pg}/{iid}")
 async def editar_item(obra: str, cap: str, pg: str, iid: int, req: Request):
-    d = await req.json()
-    ok = {k: v for k, v in d.items() if k in ("translation", "short", "action", "ocr_fixed", "font", "estado", "nota", "comentario")}
-    if ok.get("action") not in (None, "translate", "keep"):
-        raise HTTPException(400, "ação inválida")
-    if ok.get("estado") not in (None, "rascunho", "traduzido", "revisado", "aprovado"):
-        raise HTTPException(400, "estado inválido")
-    if ok.get("font") and ok["font"] not in {f.name for f in FONTS.glob("*.ttf")}:
-        raise HTTPException(400, "fonte não encontrada")
-    work = pasta_cap(obra, cap) / "work"
-    it = revisao.editar(work, pg, iid, ok, autor=config.ler_cfg().get("papel", "você"))
-    return {**it, "pagina_aprovada": bool(revisao.ler(work)["paginas"].get(pg, {}).get("aprovada"))}
+    d = await req.json(); cdir, bib, tam = _pagina(obra, cap, pg); work = cdir / "work"
+    campos = (*revisao.CAMPOS_TEXTO, *revisao.CAMPOS_FORMA, "estado", "nota", "comentario")
+    ok = {k: _tentar(_conferir, k, v, tam) for k, v in d.items() if k in campos}
+    if not any(it["id"] == iid for it in edicao.pagina(work, pg)["items"]):
+        raise HTTPException(404, "caixa não encontrada")
+    it = revisao.editar(work, pg, iid, ok, autor=_autor()); r = _depois(cdir, bib, pg)
+    return {**it, "pagina_aprovada": r["pagina"]["aprovada"], **r}
+
+
+@app.get("/api/obras/{obra}/cap/{cap}/itens/{pg}/{iid}/termo")
+def termo_mudado(obra: str, cap: str, pg: str, iid: int):
+    """Depois de uma edição: a pessoa trocou a tradução de um termo do glossário?"""
+    cdir, bib, _ = _pagina(obra, cap, pg); it = next((i for p in _paginas(cdir, bib, pg) for i in p["itens"] if i["id"] == iid), None)
+    if not it or "translation" not in it["editado"]:
+        return None
+    return memoria.sugerir(it["traducao"], it["editado"]["translation"], roteiro.original(it), bib.get("glossary", []))
+
+
+def _ids(d):
+    return [int(i) for i in d["ids"]]
+
+
+def _trad(work, pg):
+    return {t["id"]: t for t in _json(work / "traducao.json", []) if t["page"] == pg}
+
+
+@app.post("/api/obras/{obra}/cap/{cap}/caixas/{pg}")
+async def nova_caixa(obra: str, cap: str, pg: str, req: Request):
+    d = await req.json(); cdir, bib, tam = _pagina(obra, cap, pg)
+    return _depois(cdir, bib, pg, id=_tentar(lambda: edicao.criar(cdir / "work", pg, d["box"], tam, _autor())))
+
+
+@app.post("/api/obras/{obra}/cap/{cap}/caixas/{pg}/{iid}/ler")
+def ler_caixa(obra: str, cap: str, pg: str, iid: int):
+    """Lê o texto original de uma caixa criada à mão (OCR local)."""
+    cdir, bib, _ = _pagina(obra, cap, pg)
+    return _depois(cdir, bib, pg, lido=_estudio("ler_caixa", cap=str(cdir), pg=pg, id_=iid))
+
+
+@app.post("/api/obras/{obra}/cap/{cap}/caixas/{pg}/{acao}")
+async def mudar_caixas(obra: str, cap: str, pg: str, acao: str, req: Request):
+    d = await req.json(); cdir, bib, _ = _pagina(obra, cap, pg); work = cdir / "work"; dir_ = _direita(cdir, bib); ids = _tentar(_ids, d)
+    if acao == "juntar":
+        return _depois(cdir, bib, pg, id=_tentar(edicao.juntar, work, pg, ids, _trad(work, pg), dir_, _autor()))
+    if acao == "dividir":
+        return _depois(cdir, bib, pg, id=_tentar(lambda: edicao.dividir(work, pg, ids[0], _trad(work, pg), dir_, _autor()))[0])
+    if acao == "apagar":
+        _tentar(edicao.apagar, work, pg, ids, _autor()); return _depois(cdir, bib, pg)
+    if acao == "traduzir":
+        its = {i["id"]: i for i in _paginas(cdir, bib, pg)[0]["itens"]}
+        textos = {i: (its[i]["editado"].get("ocr_fixed") or its[i]["ocr"]).strip() for i in ids if i in its}
+        if not textos or not all(textos.values()):
+            raise HTTPException(400, "escreva o texto original antes de pedir a tradução")
+        prov = sistema()["provedor_padrao"]
+        if prov == "manual":
+            raise HTTPException(400, "escolha na tela inicial uma IA que responda direto; pelo MCP não dá para traduzir uma caixa só")
+        for i, t in textos.items():
+            revisao.editar(work, pg, i, {"ia": t, "translation": None, "short": None, "action": None}, autor=_autor())
+        root = pasta_obra(obra); job = fila.enfileirar(Job(root.name, _serie(root), [cap], prov, True, [pg], tipo="redesenhar"))
+        return _depois(cdir, bib, pg, job=job)
+    raise HTTPException(404, "ação desconhecida")
+
+
+@app.post("/api/obras/{obra}/cap/{cap}/pincel/{pg}")
+async def pincel(obra: str, cap: str, pg: str, req: Request):
+    d = await req.json(); cdir, bib, tam = _pagina(obra, cap, pg); _tentar(edicao.pincelar, cdir / "work", pg, d, tam, _autor())
+    return _depois(cdir, bib, pg)
+
+
+@app.delete("/api/obras/{obra}/cap/{cap}/pincel/{pg}")
+def limpar_pincel(obra: str, cap: str, pg: str):
+    cdir, bib, _ = _pagina(obra, cap, pg); edicao.limpar_pincel(cdir / "work", pg, _autor())
+    return _depois(cdir, bib, pg)
+
+
+@app.post("/api/obras/{obra}/cap/{cap}/historico/{acao}")
+def desfazer(obra: str, cap: str, acao: str):
+    if acao not in ("desfazer", "refazer"):
+        raise HTTPException(404, "ação desconhecida")
+    cdir = pasta_cap(obra, cap); r = getattr(revisao, acao)(cdir / "work")
+    if not r:
+        return {"rotulo": None, "pagina": None, "desfazer": revisao.pode(cdir / "work")}
+    return _depois(cdir, _json(pasta_obra(obra) / "biblia.json", {}), r["pagina"], rotulo=r["rotulo"], desenho=r["desenho"])
+
+
+def _estudio(fn, **kw):
+    try:
+        return ESTUDIO.pedir(fn, **kw)
+    except RuntimeError as e:
+        raise HTTPException(500, str(e))
+
+
+@app.post("/api/obras/{obra}/cap/{cap}/paginas/{pg}/desenhar")
+def desenhar_pagina(obra: str, cap: str, pg: str):
+    """Redesenha a página com as edições gravadas (menos de um segundo, sem IA)."""
+    cdir, bib, _ = _pagina(obra, cap, pg); root = pasta_obra(obra)
+    if fila.ocupado(root.name, cap):
+        return {"ocupado": True}
+    if _estudio("desenhar", cap=str(cdir), pg=pg):
+        return _depois(cdir, bib, pg)
+    return {"job": fila.enfileirar(Job(root.name, _serie(root), [cap], sistema()["provedor_padrao"], True, None, tipo="redesenhar"))}
+
+
+# ------------------------------------------------------------------ páginas do capítulo
+def _arranjar(fn, obra, cap, *a, **kw):
+    cdir = pasta_cap(obra, cap); _livre(obra, cap)
+    with ESTUDIO.vez, revisao.TRAVA:
+        return _tentar(fn, cdir, *a, **kw)
+
+
+@app.put("/api/obras/{obra}/cap/{cap}/paginas")
+def ordenar_paginas(obra: str, cap: str, d: dict = Body(...)):
+    ordem = [str(p) for p in d.get("ordem", [])]
+    if sorted(ordem) != paginas.nomes(pasta_cap(obra, cap)):
+        raise HTTPException(400, "a ordem precisa ter todas as páginas, uma vez cada")
+    return {"mapa": _arranjar(paginas.arranjar, obra, cap, ordem)}
+
+
+@app.post("/api/obras/{obra}/cap/{cap}/paginas")
+async def acrescentar_paginas(obra: str, cap: str, posicao: int = Form(...), arquivos: list[UploadFile] = File(...)):
+    """Coloca as imagens antes da página de índice `posicao` (0 = no começo)."""
+    imgs = [_imagem(n, b) for n, b in await _recebidas(arquivos)]; ordem = paginas.nomes(pasta_cap(obra, cap))
+    k = min(max(posicao, 0), len(ordem)); mapa = await run_in_threadpool(_arranjar, paginas.arranjar, obra, cap, ordem[:k] + [None] * len(imgs) + ordem[k:], imgs)
+    return {"mapa": mapa, "novas": [f"{k + i + 1:03d}" for i in range(len(imgs))]}
+
+
+@app.post("/api/obras/{obra}/cap/{cap}/paginas/{pg}/trocar")
+async def trocar_pagina(obra: str, cap: str, pg: str, manter: bool = Form(False), arquivo: UploadFile = File(...)):
+    _pagina(obra, cap, pg); nome, b = (await _recebidas([arquivo]))[0]
+    await run_in_threadpool(_arranjar, paginas.trocar, obra, cap, pg, _imagem(nome, b), manter)
+    return {"ok": True}
+
+
+@app.delete("/api/obras/{obra}/cap/{cap}/paginas/{pg}")
+def apagar_pagina(obra: str, cap: str, pg: str):
+    _pagina(obra, cap, pg); ordem = [p for p in paginas.nomes(pasta_cap(obra, cap)) if p != pg]
+    if not ordem:
+        raise HTTPException(400, "é a única página: apague o capítulo na tela da obra")
+    return {"mapa": _arranjar(paginas.arranjar, obra, cap, ordem)}
 
 
 @app.post("/api/obras/{obra}/cap/{cap}/qc")
 async def novo_qc(obra: str, cap: str, req: Request):
-    work = pasta_cap(obra, cap) / "work"; d = await req.json(); rv = revisao.ler(work)
-    q = {"id": max([x["id"] for x in rv["qc"]] + [0]) + 1, "page": str(d.get("page")), "x": float(d.get("x", 50)), "y": float(d.get("y", 50)),
-         "categoria": d.get("categoria", "texto"), "gravidade": d.get("gravidade", "media"), "texto": d.get("texto", ""),
-         "estado": "aberto", "quando": time.strftime("%Y-%m-%d %H:%M")}
-    rv["qc"].append(q); revisao.salvar(work, rv)
-    return q
+    d = await req.json()
+
+    def fn(rv):
+        q = {"id": max([x["id"] for x in rv["qc"]] + [0]) + 1, "page": str(d.get("page")), "x": float(d.get("x", 50)), "y": float(d.get("y", 50)),
+             "categoria": d.get("categoria", "texto"), "gravidade": d.get("gravidade", "media"), "texto": d.get("texto", ""),
+             "estado": "aberto", "quando": time.strftime("%Y-%m-%d %H:%M")}
+        rv["qc"].append(q); return q
+    return revisao.alterar(pasta_cap(obra, cap) / "work", fn)
 
 
 @app.put("/api/obras/{obra}/cap/{cap}/qc/{qid}")
 async def editar_qc(obra: str, cap: str, qid: int, req: Request):
-    work = pasta_cap(obra, cap) / "work"; d = await req.json(); rv = revisao.ler(work)
-    for q in rv["qc"]:
-        if q["id"] == qid:
+    d = await req.json()
+
+    def fn(rv):
+        q = next((q for q in rv["qc"] if q["id"] == qid), None)
+        if q:
             q.update({k: v for k, v in d.items() if k in ("estado", "texto", "categoria", "gravidade")})
-            revisao.salvar(work, rv); return q
-    raise HTTPException(404, "apontamento não encontrado")
+        return q
+    q = revisao.alterar(pasta_cap(obra, cap) / "work", fn)
+    if not q:
+        raise HTTPException(404, "apontamento não encontrado")
+    return q
 
 
 @app.delete("/api/obras/{obra}/cap/{cap}/qc/{qid}")
 def apagar_qc(obra: str, cap: str, qid: int):
-    work = pasta_cap(obra, cap) / "work"; rv = revisao.ler(work)
-    rv["qc"] = [q for q in rv["qc"] if q["id"] != qid]; revisao.salvar(work, rv)
+    revisao.alterar(pasta_cap(obra, cap) / "work", lambda rv: rv.update(qc=[q for q in rv["qc"] if q["id"] != qid]))
     return {"ok": True}
 
 
 @app.post("/api/obras/{obra}/cap/{cap}/paginas/{pg}/aprovar")
 async def aprovar(obra: str, cap: str, pg: str, req: Request):
-    work = pasta_cap(obra, cap) / "work"; d = await req.json(); rv = revisao.ler(work)
-    rv["paginas"].setdefault(pg, {})["aprovada"] = bool(d.get("aprovada", True)); revisao.salvar(work, rv)
-    return rv["paginas"][pg]
+    ok = bool((await req.json()).get("aprovada", True))
+    revisao.alterar(pasta_cap(obra, cap) / "work", lambda rv: rv["paginas"].setdefault(pg, {}).update(aprovada=ok))
+    return {"aprovada": ok}
 
 
 @app.post("/api/obras/{obra}/cap/{cap}/renderizar")
 async def renderizar(obra: str, cap: str, req: Request):
-    pasta_cap(obra, cap); d = await req.json()
+    pasta_cap(obra, cap); root = pasta_obra(obra); d = await req.json()
     pags = [p for p in d.get("paginas", []) if re.fullmatch(r"\d{3}", p)]
     prov = sistema()["provedor_padrao"]
-    return _enfileirar(Job(safe(obra), [cap], prov, True, pags or None, tipo="redesenhar"))
+    return fila.enfileirar(Job(root.name, _serie(root), [cap], prov, True, pags or None, tipo="redesenhar"))
 
 
 # ------------------------------------------------------------------ exportar
 @app.get("/api/obras/{obra}/cap/{cap}/exportar")
 def exportar(obra: str, cap: str):
     root = pasta_obra(obra); cdir = pasta_cap(obra, cap); tag = f"Cap. {chap_label(cap[3:])} "
-    arquivos = [{"nome": f.name, "tipo": "CBZ" if f.suffix == ".cbz" else "PDF de prova", "tamanho": f.stat().st_size,
-                 "quando": f.stat().st_mtime} for f in sorted(root.iterdir()) if f.is_file() and tag in f.name]
+    novo = max((p.stat().st_mtime for p in [*(cdir / "output").glob("*.png"), *(cdir / "work").glob("paginas.mudou")]), default=0)
+    tipos = {".cbz": "CBZ", ".pdf": "PDF de prova", ".zip": "Fatias em JPG"}
+    arquivos = [{"nome": f.name, "tipo": "PSD em camadas" if f.name.endswith(FIM_PSD) else tipos[f.suffix], "tamanho": f.stat().st_size,
+                 "quando": f.stat().st_mtime, "desatualizado": f.stat().st_mtime < novo} for f in sorted(root.iterdir()) if f.suffix in tipos and tag in f.name]
     r = _resumo_cap(cdir); cap_d = capitulo(obra, cap)
     nao_coube = sum(1 for p in cap_d["paginas"] for i in p["itens"] if i["coube"] is False)
     checks = [
@@ -515,7 +835,71 @@ def exportar(obra: str, cap: str):
         {"ok": r["aprovadas"] >= r["paginas"] > 0, "texto": "Páginas aprovadas", "detalhe": f'{r["aprovadas"]} de {r["paginas"]}'},
     ]
     return {"arquivos": arquivos, "checks": checks, "pasta": str(root), "paginas": r["paginas"],
+            "fatias": [{"id": k, "nome": v["nome"], "texto": v["texto"]} for k, v in tira.SAIDAS.items()] if cap_d["formato"] == TIRA else [],
             "credito": _json(root / "biblia.json", {}).get("credito", "")}
+
+
+FIM_PSD = " - PSD.zip"
+
+
+def _titulo_cap(root, cap):
+    """"Obra - Cap. 001 [PT-BR]", o começo do nome dos arquivos exportados."""
+    bib = _json(root / "biblia.json", {})
+    return f"{safe(bib.get('series', root.name))} - Cap. {chap_label(cap[3:])} [{ROTULO.get(bib.get('lang_dst', 'pt-br'), '?')}]"
+
+
+def _tudo_traduzido(cdir, para):
+    if any(not (cdir / "output" / f"{p}.png").exists() for p in paginas.nomes(cdir)):
+        raise HTTPException(409, f"traduza o capítulo inteiro antes de exportar {para}")
+
+
+@app.post("/api/obras/{obra}/cap/{cap}/psd")
+def gerar_psd(obra: str, cap: str):
+    """Páginas em camadas com texto editável, num .zip com as fontes. Uma página por pedido ao processo do editor:
+    entre elas, quem está editando outro capítulo é atendido."""
+    from . import psd
+    root = pasta_obra(obra); cdir = pasta_cap(obra, cap); _livre(obra, cap); _tudo_traduzido(cdir, "em PSD"); fontes = set()
+    doc = Documento.montar(cdir / "input", _formato_cap(cdir, _json(root / "biblia.json", {}))); dest = root / (_titulo_cap(root, cap) + FIM_PSD)
+    with tempfile.TemporaryDirectory(prefix="kuroko-psd-", dir=root) as tmp:
+        for g in psd.grupos(doc):
+            nome = g[0] if len(g) == 1 else f"{g[0]}-{g[-1]}"
+            fontes |= set(_estudio("psd", cap=str(cdir), pags=g, destino=str(Path(tmp) / f"{nome}.psd")))
+        psd.empacotar(Path(tmp), fontes, dest)
+    return {"arquivo": dest.name, "tamanho": dest.stat().st_size}
+
+
+@app.get("/api/obras/{obra}/cap/{cap}/roteiro.{ext}")
+def baixar_roteiro(obra: str, cap: str, ext: str):
+    root = pasta_obra(obra); cdir = pasta_cap(obra, cap); linhas = roteiro.linhas(_paginas(cdir, _json(root / "biblia.json", {}))); nome = _titulo_cap(root, cap)
+    if ext == "csv":
+        return _baixar(roteiro.csv_bytes(roteiro.COLUNAS, linhas), f"{nome} - Roteiro.csv", "text/csv; charset=utf-8")
+    if ext == "docx":
+        return _baixar(roteiro.docx_bytes(nome, linhas), f"{nome} - Roteiro.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    raise HTTPException(404, "formato desconhecido")
+
+
+@app.post("/api/obras/{obra}/cap/{cap}/roteiro")
+async def trazer_roteiro(obra: str, cap: str, arquivo: UploadFile = File(...), aplicar: bool = Form(False)):
+    """Mostra o que o roteiro editado muda; com aplicar, grava as traduções e redesenha as páginas mudadas."""
+    root = pasta_obra(obra); cdir = pasta_cap(obra, cap); b = await arquivo.read()
+
+    def fazer():
+        r = roteiro.comparar(_paginas(cdir, _json(root / "biblia.json", {})), _tentar(roteiro.ler_roteiro, arquivo.filename, b))
+        if aplicar and r["mudam"]:
+            pags = roteiro.aplicar(cdir / "work", r["mudam"], _autor())
+            r["job"] = fila.enfileirar(Job(root.name, _serie(root), [cap], sistema()["provedor_padrao"], True, pags, tipo="redesenhar"))
+        return r
+    return await run_in_threadpool(fazer)
+
+
+@app.post("/api/obras/{obra}/cap/{cap}/fatias/{saida}")
+def gerar_fatias(obra: str, cap: str, saida: str):
+    """Corta o capítulo traduzido no tamanho da plataforma, sem partir balão, e guarda o .zip na pasta da obra."""
+    root = pasta_obra(obra); cdir = pasta_cap(obra, cap)
+    if saida not in tira.SAIDAS:
+        raise HTTPException(400, "formato de saída desconhecido")
+    _livre(obra, cap); _tudo_traduzido(cdir, "as fatias"); dest = root / f"{_titulo_cap(root, cap)} - {tira.SAIDAS[saida]['nome']}.zip"
+    return {"arquivo": dest.name, **tira.fatiar(cdir, saida, dest)}
 
 
 @app.get("/api/obras/{obra}/arquivo/{nome}")
@@ -528,13 +912,11 @@ def baixar(obra: str, nome: str):
 
 @app.get("/api/obras/{obra}/cap/{cap}/png.zip")
 def zip_png(obra: str, cap: str):
-    cdir = pasta_cap(obra, cap); buf = io.BytesIO()
+    cdir = pasta_cap(obra, cap); _livre(obra, cap); buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         for f in sorted((cdir / "output").glob("*.png")):
             z.write(f, f.name)
-    from fastapi.responses import Response
-    return Response(buf.getvalue(), media_type="application/zip",
-                    headers={"Content-Disposition": f'attachment; filename="{safe(obra)} - {cap}.zip"'})
+    return _baixar(buf.getvalue(), f"{_titulo_cap(pasta_obra(obra), cap)} - PNG.zip", "application/zip")
 
 
 @app.post("/api/obras/{obra}/abrir-pasta")
@@ -564,6 +946,7 @@ def main(argv=None):
     if a.biblioteca:
         config.salvar_cfg(biblioteca=str(Path(a.biblioteca).resolve()))
     PORTA["n"] = a.porta
+    fila.restaurar()
     url = f"http://localhost:{a.porta}/"
     print(f"Kuroko rodando em {url}  (biblioteca: {lib()})  Ctrl+C para sair")
     if not a.sem_navegador:

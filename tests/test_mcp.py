@@ -26,3 +26,11 @@ def test_pendente_responder(isolado):
 def test_protocolo():
     assert mcp._tratar({"method": "initialize", "params": {}})["serverInfo"]["name"] == "kuroko"
     assert {t["name"] for t in mcp._tratar({"method": "tools/list"})["tools"]} == {"kuroko_pendentes", "kuroko_responder", "kuroko_redesenhar"}
+
+
+def test_resposta_extra_nao_apaga_a_anterior(isolado):
+    c = pagina_falsa(Path(isolado) / "lib"); w = c / "work"; schema = {"properties": {"items": {"items": {}}}}
+    (w / "llm_extra_001-001.json").write_text(json.dumps({"items": [{"page": "001", "id": 2, "translation": "A"}]}))
+    (w / "pendente_extra_001-001.json").write_text(json.dumps({"prompt": "[001#3]", "arquivo_resposta": "llm_extra_001-001.json", "schema": schema}))
+    mcp.responder(mcp.pendentes()["blocos"][0]["bloco"], {"items": [{"page": "001", "id": 3, "translation": "B"}]})
+    assert [i["translation"] for i in json.loads((w / "llm_extra_001-001.json").read_text(encoding="utf-8"))["items"]] == ["A", "B"]
