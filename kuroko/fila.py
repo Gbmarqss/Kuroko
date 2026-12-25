@@ -102,20 +102,20 @@ atexit.register(OPERARIO.desligar); atexit.register(ESTUDIO.desligar)
 
 
 class Job:
-    CAMPOS = ("id", "obra", "serie", "caps", "provider", "tipo", "paginas", "skip", "estado", "inicio", "fim", "feitos", "lib")
+    CAMPOS = ("id", "obra", "serie", "caps", "provider", "tipo", "paginas", "skip", "estado", "inicio", "fim", "feitos", "lib", "usd")
 
     def __init__(self, obra, serie, caps, provider, skip, paginas=None, tipo="traduzir"):
         self.id = secrets.token_hex(4); self.obra, self.serie = obra, serie
         self.caps = sorted(caps, key=_num); self.provider, self.skip = provider, skip
         self.tipo, self.paginas = tipo, paginas; self.log = []; self.estado = "na fila"
-        self.inicio, self.fim, self.feitos = time.time(), None, 0
+        self.inicio, self.fim, self.feitos = time.time(), None, 0; self.usd = 0.0
         self.lib = str(config.biblioteca())
 
     @classmethod
     def de_disco(cls, d):
         j = cls.__new__(cls); j.log = list(d["log"])
         for c in cls.CAMPOS:
-            setattr(j, c, d[c])
+            setattr(j, c, d.get(c, 0.0) if c == "usd" else d[c])      # tarefas gravadas antes de haver custo
         if j.estado in ATIVOS:
             j.estado = "interrompido"; j.fim = j.fim or time.time()
         return j
@@ -131,11 +131,13 @@ class Job:
     def info(self):
         return {"id": self.id, "obra": self.obra, "capitulos": self.caps, "provedor": self.provider, "tipo": self.tipo,
                 "estado": self.estado, "feitos": self.feitos, "total": len(self.caps), "log": self.log[-60:],
-                "etapa": next((l for l in reversed(self.log) if l.strip()), ""),
+                "usd": self.usd, "etapa": next((l for l in reversed(self.log) if l.strip()), ""),
                 "segundos": round((self.fim or time.time()) - self.inicio)}
 
     def _linha(self, l):
         self.log.append(l[:400])
+        if m := re.search(r"custou US\$ (\d+\.\d+)", l):          # linha do resumo de cada capítulo (metrics.py)
+            self.usd += float(m[1])
         if l.startswith("=== pronto"):
             self.feitos += 1; salvar()
 

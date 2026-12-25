@@ -50,3 +50,19 @@ def para_ia(bible: dict, cap: str, n=3):
         elif s["cap"] != cap and (_ordem(s["cap"])[0] == 0 or _ordem(s["cap"]) < _ordem(cap) or _ordem(cap)[0] == 0):
             ant.append(s["resumo"])
     return {**bible, "summaries": ant[-n:]}
+
+
+def juntar(arquivo: Path, antes: dict, depois: dict) -> dict:
+    """O que gravar no fim de um capítulo quando a pessoa mexeu na bíblia pela tela durante a tradução: vale o que ela
+    gravou, mais o que o capítulo aprendeu. antes = como estava no começo; depois = com o que foi aprendido."""
+    try:
+        agora = json.loads(Path(arquivo).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return depois
+    if agora == antes:
+        return depois
+    out = {**agora, **{k: v for k, v in depois.items() if k != "glossary" and v != antes.get(k) and agora.get(k) == antes.get(k)}}
+    termo = lambda g: g["term"].strip().lower()
+    tinha = {termo(g) for b in (antes, agora) for g in b.get("glossary", [])}         # apagado pela pessoa não volta
+    out["glossary"] = agora.get("glossary", []) + [g for g in depois.get("glossary", []) if termo(g) not in tinha]
+    return out

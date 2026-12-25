@@ -22,6 +22,7 @@ from PIL import Image
 from .documento import gravar
 from .ocr import unknown_words, fix_glued, ocr_alt
 from .sfx_br import PROMPT_REGRA
+from . import custo, memoria
 from .lang import is_ja, is_ko, sem_latim, ja_chars, asiaticos, caixa_alta, src, dst, base, classic, NOMES, LAT
 
 # Sonnet traduz o capítulo (texto curto em JSON); o Opus entra só no escalonamento com imagem
@@ -168,6 +169,7 @@ def chapter_payload(pages, bible, prev=None):
     if bible:
         b = {k: bible[k] for k in ("series", "glossary", "summaries") if bible.get(k)}   # resumos: ver resumos.anteriores
         head += f"Bíblia da obra:\n{json.dumps(b, ensure_ascii=False)}\n\n"
+        head += memoria.estilo_para_ia(bible.get("estilo")) + memoria.correcoes_para_ia(bible.get("correcoes"))
     if prev:
         head += "Traduções logo antes deste trecho (continuidade):\n" + "\n".join(prev[-12:]) + "\n\n"
     return head + "Itens em ordem de leitura:\n" + "\n".join(lines)
@@ -207,25 +209,34 @@ def reset_stats():
     """Zera as métricas (uma vez por capítulo). in/out = gasto agora; *_total = agora + o que veio do cache."""
     STATS.clear()
     STATS.update({"calls": 0, "in": 0, "out": 0, "seconds": 0.0, "models": {}, "in_total": 0, "out_total": 0,
-                  "blocos_cache": 0, "blocos_pendentes": 0, "recortes_imagem": 0, "last": {},
+                  "blocos_cache": 0, "blocos_pendentes": 0, "recortes_imagem": 0, "last": {}, "usd": 0.0, "usd_total": 0.0, "modelos_total": [],
                   "falhas": 0, "in_falhas": 0, "out_falhas": 0})
 
 
 reset_stats()
 
 
-def _uso(u_in, u_out, model, dt=0.0):
+def _uso(u_in, u_out, model, dt=0.0, usd=None):
+    """usd = quanto o pedido custou; None quando não se paga por pedido ou o preço não é conhecido."""
     STATS["calls"] += 1; STATS["seconds"] += dt
     STATS["in"] += u_in; STATS["out"] += u_out; STATS["in_total"] += u_in; STATS["out_total"] += u_out
     STATS["models"][model] = STATS["models"].get(model, 0) + 1
-    STATS["last"] = {"in": u_in, "out": u_out, "model": model}
+    STATS["usd"] += usd or 0; STATS["usd_total"] += usd or 0
+    STATS["last"] = {"in": u_in, "out": u_out, "model": model, **({"usd": usd} if usd else {})}
+    _modelo_usado(model)
+
+
+def _modelo_usado(m):
+    if m and m not in STATS["modelos_total"]:
+        STATS["modelos_total"].append(m)
 
 
 def _from_cache(out):
     """Bloco lido do cache: soma no total o que ele custou quando foi gerado."""
     u = out.get("_uso") or {}
     STATS["blocos_cache"] += 1
-    STATS["in_total"] += u.get("in", 0); STATS["out_total"] += u.get("out", 0)
+    STATS["in_total"] += u.get("in", 0); STATS["out_total"] += u.get("out", 0); STATS["usd_total"] += u.get("usd", 0)
+    _modelo_usado(u.get("model"))
 
 
 def _save(path, out):
@@ -255,7 +266,8 @@ def _call_anthropic(content, max_tokens=16000, model=None):
     )
     if resp.stop_reason == "refusal":
         raise RuntimeError(f"modelo recusou: {resp.stop_details}")
-    _uso(resp.usage.input_tokens, resp.usage.output_tokens, model)
+    _uso(resp.usage.input_tokens, resp.usage.output_tokens, model,
+         usd=custo.usd(custo.preco(getattr(resp, "model", None) or model), resp.usage.input_tokens, resp.usage.output_tokens))
     return json.loads(next(b.text for b in resp.content if b.type == "text"))
 
 
@@ -323,7 +335,7 @@ def _call_openrouter(content, models=None, max_tokens=32000, tries=None, local=F
                     STATS["falhas"] += 1
                     STATS["in_falhas"] += u.get("prompt_tokens", 0); STATS["out_falhas"] += u.get("completion_tokens", 0)
                     raise
-                _uso(u.get("prompt_tokens", 0), u.get("completion_tokens", 0), model, dt)
+                _uso(u.get("prompt_tokens", 0), u.get("completion_tokens", 0), model, dt, u.get("cost"))      # o OpenRouter informa o custo
                 return data
             except (ValueError, KeyError) as e:      # JSON quebrado/cortado: tenta de novo
                 errors.append(f"{model}: JSON inválido ({e})"); time.sleep(3)
@@ -361,11 +373,15 @@ EN_WORDS = {"BUT", "THE", "YOU", "WHAT", "WHY", "HOW", "YES", "AND", "IS", "ARE"
             "PLEASE", "SORRY", "OKAY", "WHO", "WHERE", "NOT", "STOP", "HELP", "GO"}
 
 
-def lint(r):
+def lint(r, estilo=None):
     """Problemas detectáveis por regra numa tradução. Corrige o que é seguro (caixa) e
-    devolve a lista do que precisa de nova revisão."""
+    devolve a lista do que precisa de nova revisão. estilo = escolhas da obra (memoria.py)."""
     if r.get("action") != "translate":
         return []
+    return _lint(r) + memoria.fora_do_estilo(r.get("translation"), estilo)
+
+
+def _lint(r):
     issues = []
     if not classic() and not (is_ja() and dst() == "pt-br"):
         return _lint_generic(r)
@@ -476,7 +492,7 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
             content = montar()
             try:
                 STATS["recortes_imagem"] += _n_imgs(content)
-                out = call_llm(content, provider); _save(ck, out)
+                out = dict(call_llm(content, provider), _estilo=b.get("estilo")); _save(ck, out)
                 pend.unlink(missing_ok=True)
             except Exception as e:
                 # API lenta/fora: não trava o lote. O bloco fica para revisão humana/Claude
@@ -486,7 +502,8 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
                 pend.write_text(json.dumps({"prompt": chapter_payload(chunk, b, prev), "arquivo_resposta": ck.name,
                                             "schema": SCHEMA}, ensure_ascii=False, indent=1), encoding="utf-8")
                 out = {"items": [], "glossary": [], "chapter_summary": ""}
-        want = {(p["page"], it["id"]) for p in chunk for it in p["items"]}
+        # o estilo conferido é o do dia do pedido: mudar o estilo depois não faz o que já foi respondido voltar para a IA
+        estilos = {}; want = {(p["page"], it["id"]) for p in chunk for it in p["items"]}
         got = [r for r in out.get("items", []) if (str(r.get("page")), r.get("id")) in want]
         for r in got:
             r["page"] = str(r["page"])
@@ -505,7 +522,7 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
             if sub:                          # os que ainda não têm resposta (nem num pedido anterior)
                 xc = [{"type": "text", "text": chapter_payload(sub, b, prev)}]
                 try:
-                    xo = call_llm(xc, provider); _save(xk, dict(xo, items=ja["items"] + xo.get("items", []))); xp.unlink(missing_ok=True)
+                    xo = call_llm(xc, provider); _save(xk, dict(xo, items=ja["items"] + xo.get("items", []), _estilo=b.get("estilo"))); xp.unlink(missing_ok=True)
                 except Exception as e:
                     print(f"[llm] extra {xk.name} PENDENTE: {str(e)[:120]}", flush=True)
                     STATS["blocos_pendentes"] += 1
@@ -520,12 +537,12 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
             extra += novos
             for r in extra:
                 r["page"] = str(r["page"])
-            got += extra
+            got += extra; estilos = {(r["page"], r["id"]): (b.get("estilo") if sub else ja.get("_estilo")) for r in extra}
             missing -= {(r["page"], r["id"]) for r in extra}
         if missing and got:
             print(f"[llm] aviso: {len(missing)} itens sem resposta no bloco (ficam no original)")
         for r in got:
-            iss = lint(r)
+            iss = lint(r, estilos.get((r["page"], r["id"]), out.get("_estilo")))
             if iss:
                 r["note"] = (r.get("note", "") + " | lint: " + "; ".join(iss)).strip(" |")
                 r["confidence"] = min(r.get("confidence", 1), 0.5)   # força o escalonamento
@@ -587,7 +604,7 @@ def escalate_with_crops(flagged, pages_img, pages, bible, workdir: Path, provide
             return old
     content = [{"type": "text", "text": "Revise estes itens olhando o recorte da cena de cada um. "
                 "Corrija OCR, sentido, gênero e qualquer palavra que tenha ficado no idioma original. "
-                "Devolva só os itens listados abaixo, corrigidos."}]
+                "Devolva só os itens listados abaixo, corrigidos.\n\n" + memoria.estilo_para_ia((bible or {}).get("estilo"))}]
     est = 0
     for r in flagged[:20]:
         page = next(p for p in pages if p["page"] == r["page"]); it = next(i for i in page["items"] if i["id"] == r["id"])

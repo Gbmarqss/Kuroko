@@ -9,7 +9,7 @@ from .lang import SRC_LANGS, DST_LANGS, NOMES, dst_label, dst_iso, rtl
 from pathlib import Path
 from xml.sax.saxutils import escape
 from functools import partial
-from .biblia import arrumar
+from .biblia import arrumar, juntar
 from .documento import PAGINA, TIRA, abrir_rgb, gravar
 from .run import translate_chapter
 from .tira import definir, do_capitulo, preparar
@@ -99,7 +99,7 @@ def main(argv=None, adiar=None):
         root = lib / safe(series); ch = root / "capitulos" / f"cap{chap_label(num)}"
         bp = root / "biblia.json"
         bible = json.loads(bp.read_text(encoding="utf-8")) if bp.exists() else {"series": series}
-        arrumar(bible, root)
+        antes = json.loads(json.dumps(bible)); arrumar(bible, root)
         bible["lang"] = a.lang or bible.get("lang", "en")
         os.environ["MANGA_SRC_LANG"] = bible["lang"]
         bible["lang_dst"] = a.to or bible.get("lang_dst", "pt-br")
@@ -120,7 +120,7 @@ def main(argv=None, adiar=None):
             preparar(ch)
         pages, review, m = translate_chapter(ch / "input", ch / "work", ch / "output", a.provider, bible, a.skip_extract,
                                              set(a.paginas.split(",")) if a.paginas else None, chap_label(num))
-        gravar(bp, json.dumps(bible, ensure_ascii=False, indent=1))
+        bible = juntar(bp, antes, bible); gravar(bp, json.dumps(bible, ensure_ascii=False, indent=1))
         cbz = package(series, num, pages, review["chapter_summary"], info["url"],
                       root / f"{safe(series)} - Cap. {chap_label(num)} [{dst_label()}].cbz")
         pdf = root / f"{safe(series)} - Cap. {chap_label(num)} [{dst_label()}] - prova.pdf"

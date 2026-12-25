@@ -1,10 +1,11 @@
 """O editor de verdade, num navegador: arrastar o texto, desfazer, caixa nova, pincel, páginas.
 
 Precisa de `pip install playwright` e do Chrome (ou KUROKO_CHROME com o caminho de um Chromium). Sem isso, é pulado."""
-import os, socket, threading, time
+import json, os, socket, threading, time
 import pytest
 from test_arquivos import como_lida
 from test_editor import BASE, cap, novas_paginas  # noqa: F401
+from test_memoria import falas
 from kuroko import edicao, revisao, roteiro
 
 pw = pytest.importorskip("playwright.sync_api")
@@ -104,3 +105,13 @@ def test_roteiro_e_psd_na_tela_de_exportar(tela, cap, tmp_path):
         t.click("text=Trazer de uma planilha")
     c.value.set_files(str(g)); t.wait_for_selector("text=1 termo(s) novo(s)"); t.click("#gSalvar"); t.wait_for_timeout(400)
     assert '"Guilda"' in (cap.parents[1] / "biblia.json").read_text(encoding="utf-8")
+
+
+def test_termo_trocado_no_balao_vale_para_a_obra(tela, cap):
+    t = tela; falas(cap, ("THE GUILD!", "A GUILDA!"), ("GUILD WAR", "GUERRA DA GUILDA")); url = t.url.split("#")[0]
+    t.goto(f"{url}#/obra/Obra Teste"); t.wait_for_selector("[data-est=tratamento]"); t.select_option("[data-est=tratamento]", "voce"); t.wait_for_selector("text=Estilo salvo")
+    assert json.loads((cap.parents[1] / "biblia.json").read_text(encoding="utf-8"))["estilo"] == {"tratamento": "voce"} and "não gasta de novo" in t.locator("#est").inner_text()
+    t.goto(f"{url}#/obra/Obra Teste/cap/cap001"); t.wait_for_selector("#roteiro .fala"); t.click("#roteiro .fala"); t.wait_for_selector("#fTrad")
+    t.fill("#fTrad", "O GRÊMIO!"); t.locator("#fTrad").blur(); t.wait_for_selector("#sSim"); assert "Grêmio" in t.locator("#sugestao").inner_text()
+    t.click("#sSim"); t.wait_for_selector("#tA"); assert "GUERRA DA GRÊMIO" in t.locator("#modal").inner_text(); t.click("#tA"); t.wait_for_selector("text=Trocado em 1 texto(s)")
+    assert revisao.ler(cap / "work")["itens"]["002#1"]["translation"] == "GUERRA DA GRÊMIO" and "Grêmio" in t.locator("#painel").inner_text()

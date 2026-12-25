@@ -3,10 +3,11 @@ import argparse, json, re
 from pathlib import Path
 from .documento import Documento, Paginas, EXT, gravar
 from .tira import do_capitulo
+from functools import partial
 from .biblia import guardar_resumo, para_ia
 from .extract import process_page, refine_page
-from .llm import review_translate, escalate_with_crops, traduzir_avulsos, lint, STATS, reset_stats
-from . import metrics, desenho, edicao
+from .llm import review_translate, escalate_with_crops, traduzir_avulsos, lint as _lint, STATS, reset_stats
+from . import metrics, desenho, edicao, memoria
 from .desenho import guardar_respostas
 from .fontmatch import resolve_fonts
 from .lang import rtl, SRC_LANGS, DST_LANGS
@@ -39,7 +40,7 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
 
     # 6-7: IA (texto, em blocos) + escalonamento com recorte só para os duvidosos
     _ia = metrics.medir("ia"); _ia.__enter__()
-    ctx = para_ia(bible, cap)
+    ctx = dict(para_ia(bible, cap), correcoes=memoria.correcoes(work)); lint = partial(_lint, estilo=bible.get("estilo"))
     review = review_translate(pages, ctx, work, provider, imgs)
     res = {(r["page"], r["id"]): r for r in review["items"]}
     flagged = [r for r in review["items"] if r["action"] == "translate" and (r["needs_image"] or r["confidence"] < 0.6)]

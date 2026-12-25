@@ -1,6 +1,7 @@
 """Desenho de uma página: apaga os textos originais e escreve a tradução. É o mesmo código para o capítulo
 inteiro (run.py) e para a página que está aberta no editor (atualizar), então a prévia é sempre o resultado final."""
 import json, os, re
+from functools import partial
 from pathlib import Path
 
 from . import edicao, revisao, sfx_br
@@ -189,7 +190,7 @@ def _refazer(cap: Path, pg: str, bible: dict, camadas=None):
         return None
     original = abrir_rgb(origem); ed = revisao.ler(work); p = edicao.pagina(work, pg, ed, rtl())
     ids = {it["id"] for it in p["items"]}; res = {k: r for k, r in base.items() if k[0] == pg and k[1] in ids}
-    revisao.aplicar(res, [p], work, lint, ed); _, sfx = separar_sfx([p], res)
+    revisao.aplicar(res, [p], work, partial(lint, estilo=bible.get("estilo")), ed); _, sfx = separar_sfx([p], res)
     fonts, _ = resolve_fonts([p], {pg: original}, res, bible); revisao.fontes(fonts, work, ed)
     return (original, *desenhar(p, res, fonts, sfx, original, origem, work, ed, camadas), res, fonts)
 
