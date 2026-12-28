@@ -59,6 +59,7 @@ ini = time.perf_counter(); u.ShowWindow(h, 9); u.UpdateWindow(h); print(f"voltar
 u.ShowWindow(h, 6); time.sleep(1)
 assert subprocess.run([str(pyw), "-m", "kuroko.janela"], cwd=app, timeout=60).returncode == 0
 esperar("segundo clique no atalho traz a mesma janela", lambda: not u.IsIconic(h) and janela() == h.value, 15); assert pedir("/api/app")["vivos"] == 1
+assert registro().count("janela pronta") == 1, "abriu outra janela"; u.GetForegroundWindow.restype = ctypes.c_void_p; print("na frente:", u.GetForegroundWindow() == h.value)
 m = pedir("/api/medir", "POST"); print("velocidade:", m); assert any(x["id"] == "cpu" and x["ms"] for x in m)      # processo do editor + modelo + ONNX
 u.PostMessageW(h, 0x10, 0, 0)                                                                                     # o X da janela
 esperar("encerra sozinho ao fechar a janela", lambda: p.poll() is not None, 90); assert p.returncode == 0

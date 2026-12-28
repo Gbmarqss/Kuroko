@@ -59,6 +59,7 @@ def main():
 
     def frente():
         for _ in sys.stdin:
+            pronto.wait(ESPERA)
             h = jan.native.Handle.ToInt64(); u = ctypes.windll.user32
             if u.IsIconic(ctypes.c_void_p(h)):
                 u.ShowWindow(ctypes.c_void_p(h), 9)                      # SW_RESTORE

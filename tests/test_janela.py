@@ -115,3 +115,10 @@ def test_icone_tem_os_tamanhos_do_windows():
     from PIL import Image
     ico = Image.open(RAIZ / "kuroko" / "web" / "icone.ico"); assert {(n, n) for n in (16, 20, 24, 32, 40, 48, 64, 256)} <= ico.info["sizes"]
     ico.size = (256, 256); assert ico.convert("RGBA").getpixel((0, 0))[3] == 0                                        # canto transparente
+
+
+def test_iniciado_com_m_usa_o_mesmo_modulo_que_o_app(monkeypatch):
+    """`python -m kuroko.janela` não pode guardar a janela numa cópia que /api/janela não enxerga."""
+    import runpy
+    chamou = []; monkeypatch.setattr(janela, "main", lambda: chamou.append(1))
+    runpy.run_module("kuroko.janela", run_name="__main__"); assert chamou == [1]

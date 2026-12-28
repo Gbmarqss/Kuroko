@@ -35,12 +35,18 @@ def _navegador():
 
 
 _VISOR = {"p": None}
+_VEZ = threading.Lock()
 
 
 def abrir(url):
     """Mostra a janela: a que já existe, uma nova ou, sem WebView2, a do navegador."""
     if os.name != "nt" or os.environ.get("KUROKO_NAVEGADOR"):
         return _no_navegador(url)
+    with _VEZ:                                  # dois cliques seguidos não abrem duas janelas
+        _no_visor(url)
+
+
+def _no_visor(url):
     p = _VISOR["p"]
     if p and p.poll() is None:
         try:
@@ -147,4 +153,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from kuroko import janela                   # o mesmo módulo que app.py usa; o __main__ seria uma cópia que não sabe da janela aberta
+    janela.main()
