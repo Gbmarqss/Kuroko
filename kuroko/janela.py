@@ -1,8 +1,8 @@
 """O Kuroko como programa instalado: python -m kuroko.janela (é o que o atalho do Windows abre).
 
-Sobe o servidor local sem terminal, abre a interface numa janela própria (Edge ou Chrome em modo aplicativo; senão, o
-navegador padrão) e encerra sozinho quando a janela é fechada. Tradução em andamento termina antes. Abrir o atalho de
-novo com o Kuroko ligado só abre outra janela. O registro fica em kuroko.log, na pasta de configuração.
+Sobe o servidor local sem terminal, abre a interface numa janela própria (visor.py; se não der, Edge ou Chrome em modo
+aplicativo; senão, o navegador padrão) e encerra sozinho quando a janela é fechada. Tradução em andamento termina antes. Abrir o atalho de
+novo com o Kuroko ligado só traz a janela para a frente. O registro fica em kuroko.log, na pasta de configuração.
 """
 import json, os, shutil, socket, subprocess, sys, threading, time, urllib.request, webbrowser
 from pathlib import Path
@@ -34,7 +34,34 @@ def _navegador():
     return next(filter(None, map(shutil.which, ("google-chrome", "chromium", "microsoft-edge"))), None)
 
 
+_VISOR = {"p": None}
+
+
 def abrir(url):
+    """Mostra a janela: a que já existe, uma nova ou, sem WebView2, a do navegador."""
+    if os.name != "nt" or os.environ.get("KUROKO_NAVEGADOR"):
+        return _no_navegador(url)
+    p = _VISOR["p"]
+    if p and p.poll() is None:
+        try:
+            p.stdin.write(b"frente\n"); p.stdin.flush(); return
+        except OSError:
+            pass
+    from .visor import SEM_VISOR
+    try:
+        saida = sys.stdout.fileno()
+    except (OSError, ValueError, AttributeError):
+        saida = subprocess.DEVNULL
+    p = _VISOR["p"] = subprocess.Popen([config.python(), "-u", "-m", "kuroko.visor", url], stdin=subprocess.PIPE, stdout=saida,
+                                       stderr=subprocess.STDOUT, **config.SEM_TERMINAL)
+
+    def conferir():
+        if p.wait() == SEM_VISOR:
+            _no_navegador(url)
+    threading.Thread(target=conferir, daemon=True).start()
+
+
+def _no_navegador(url):
     b = _navegador()
     if b:
         try:
@@ -93,11 +120,14 @@ def main():
     _registro(); config.terminal_utf8()
     porta, s = _lugar()
     if s is None:
+        if os.name == "nt":                     # deixa a janela já aberta vir para a frente deste clique
+            import ctypes
+            ctypes.windll.user32.AllowSetForegroundWindow(-1)
         _pedir(porta, "/api/janela", "POST"); return
     import uvicorn
     from . import app as a, fila
     a.PORTA["n"] = porta; a.VIVOS["janela"] = True; fila.restaurar()
-    srv = uvicorn.Server(uvicorn.Config(a.app, log_level="warning", timeout_graceful_shutdown=2))
+    srv = uvicorn.Server(uvicorn.Config(a.app, log_level="warning", timeout_graceful_shutdown=2, timeout_keep_alive=75))
 
     def ocupado():
         return any(j.estado in fila.ATIVOS for j in list(fila.JOBS.values())) or fila.ESTUDIO.vez.locked() or a.JAPONES["estado"] == "instalando"
@@ -105,10 +135,13 @@ def main():
     def ao_subir():
         while not srv.started and not srv.should_exit:
             time.sleep(.05)
-        abrir(f"http://localhost:{porta}/"); _vigiar(srv, a.VIVOS, ocupado)
+        abrir(f"http://127.0.0.1:{porta}/"); _vigiar(srv, a.VIVOS, ocupado)
     threading.Thread(target=ao_subir, daemon=True).start()
     print(f"[janela] {time.strftime('%Y-%m-%d %H:%M:%S')} Kuroko {config.versao()} na porta {porta}")
+    threading.Thread(target=a.sistema, args=(True,), daemon=True).start()      # adianta a consulta lenta
     srv.run(sockets=[s])
+    if _VISOR["p"] and _VISOR["p"].poll() is None:
+        _VISOR["p"].terminate()
     fila.OPERARIO.desligar(); fila.ESTUDIO.desligar(calma=True)
     print("[janela] encerrado")
 

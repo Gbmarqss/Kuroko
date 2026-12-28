@@ -5,9 +5,12 @@ annotated-doc==0.0.7
 annotated-types==0.8.0
 anthropic==2.25.0
 anyio==4.16.0
+bottle==0.13.5
 certifi==2026.11.20
+cffi==2.1.1
 charset-normalizer==3.5.3
 click==8.5.1
+clr_loader==0.3.1
 colorama==0.4.6
 colorlog==6.12.0
 docstring_parser==0.18.0
@@ -44,10 +47,14 @@ packaging==26.4
 pillow==13.0.0
 pip==26.3.1
 protobuf==7.37.1
+proxy_tools==0.1.0
 pyclipper==1.4.0
+pycparser==3.12
 pydantic==2.14.4
 pydantic_core==2.50.5
 python-multipart==0.0.37
+pythonnet==3.2.1
+pywebview==6.2.1
 pywin32-ctypes==0.2.3
 PyYAML==6.0.5
 rapidocr-onnxruntime==1.2.3

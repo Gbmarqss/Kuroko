@@ -5,7 +5,7 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: ["packaging/**", "kuroko/janela.py", "kuroko/config.py", "kuroko/fila.py", "pyproject.toml", ".github/workflows/instalador.yml"]
+    paths: ["packaging/**", "kuroko/janela.py", "kuroko/visor.py", "kuroko/config.py", "kuroko/fila.py", "pyproject.toml", ".github/workflows/instalador.yml"]
   workflow_dispatch:
 
 permissions:
@@ -59,6 +59,12 @@ jobs:
           python packaging/windows/testar_instalado.py $env:APP; if ($LASTEXITCODE) { exit 1 }
           $sobra = Get-Process python, pythonw -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$env:APP*" }
           if ($sobra) { "sobrou processo aberto"; $sobra; exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: telas
+          path: "*.png"
+          if-no-files-found: ignore
       - name: Traduzir uma página com o Kuroko instalado
         shell: pwsh
         run: |

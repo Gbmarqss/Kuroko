@@ -52,13 +52,22 @@ def comando(b):
                        f"MANGA_{p.stem.upper()}_BIN para ela")
 
 
-def versao(nome):
+_VERSOES = {}          # programa e data dele -> versão: abrir cada um só para perguntar levava segundos a cada tela
+
+
+def versao(nome, esperar=True):
+    """Versão do programa oficial ou None se não está instalado (ou não abre). esperar=False não abre nada: "" se ainda não sabe."""
     b = binario(nome)
     if not b:
         return None
     try:
-        r = subprocess.run([*comando(b), "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", **SEM_TERMINAL, timeout=20)
-        return (r.stdout or r.stderr).strip().splitlines()[0] if (r.stdout or r.stderr).strip() else "?"
+        cmd = comando(b); chave = tuple((c, os.stat(c).st_mtime_ns) for c in cmd)
+        if chave not in _VERSOES:
+            if not esperar:
+                return ""
+            r = subprocess.run([*cmd, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", **SEM_TERMINAL, timeout=20)
+            _VERSOES[chave] = (r.stdout or r.stderr).strip().splitlines()[0] if (r.stdout or r.stderr).strip() else "?"
+        return _VERSOES[chave]
     except Exception:
         return None
 

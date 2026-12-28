@@ -5,7 +5,7 @@
 1. Baixe o `Kuroko-...-instalador.exe` em [versões](https://github.com/Gbmarqss/Kuroko/releases). Windows 10 ou 11 de 64 bits. O arquivo tem 192 MB e o programa ocupa 525 MB.
 2. Abra. Se aparecer "O Windows protegeu o computador", é porque o instalador não tem assinatura digital: **Mais informações** → **Executar assim mesmo**.
    Para conferir o arquivo antes, rode `Get-FileHash .\Kuroko-...-instalador.exe` no PowerShell e compare com o `.sha256`.
-3. O Kuroko abre numa janela própria, usando o Edge ou o Chrome que você já tem.
+3. O Kuroko abre numa janela própria. Ela usa o WebView2, que já vem com o Edge; sem ele, abre no Edge ou no Chrome.
 
 Bom saber:
 

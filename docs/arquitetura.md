@@ -37,6 +37,7 @@ páginas ─► tira (só webtoon) ─► detect ─► sfx (2ª passada) ─►
 | `kuroko/psd.py` | grava páginas em PSD com camadas e texto editável, sem biblioteca extra ([formato](#psd-em-camadas)) |
 | `kuroko/roteiro.py` | roteiro em Word e CSV, na ida e na volta, e o glossário em CSV |
 | `kuroko/janela.py` | o programa instalado: servidor sem terminal, janela própria e encerramento quando ela fecha ([como](#programa-instalado)) |
+| `kuroko/visor.py` | a janela do Windows (WebView2) |
 | `kuroko/config.py` | pasta da biblioteca e chaves no cofre do sistema (ou arquivo 0600) |
 | `kuroko/login.py` | login do OpenRouter pelo navegador (OAuth PKCE) |
 | `kuroko/mcp.py` | servidor MCP: o Claude Code do usuário lista, responde e redesenha os blocos pendentes |
@@ -174,4 +175,8 @@ uma vez, a linha é mostrada como "sem lugar" em vez de ir para o balão errado.
 
 O instalador do Windows leva o Python oficial embutido, as versões travadas em `packaging/windows/travado.txt` e o Kuroko como um pacote comum. Não há executável "congelado": os processos de tradução e o `pip` (usado pelo leitor de japonês) funcionam como numa instalação normal.
 
-O atalho roda `pythonw -m kuroko.janela`. A página mantém uma conexão aberta em `/api/vivo`; sem nenhuma por 15 s e sem tarefa em andamento, o servidor encerra. Um segundo clique no atalho encontra o servidor pela porta (8765 em diante) e só pede outra janela.
+O atalho roda `pythonw -m kuroko.janela`. A página mantém uma conexão aberta em `/api/vivo`; sem nenhuma por 15 s e sem tarefa em andamento, o servidor encerra. Um segundo clique no atalho encontra o servidor pela porta (8765 em diante) e só traz a janela para a frente.
+
+A janela é um processo à parte, `kuroko.visor`: WebView2 (o motor do Edge, que já vem no Windows) dentro de uma janela do próprio Kuroko. No modo aplicativo do Edge, o ícone da barra de tarefas é o de 16 px do site, esticado, e o botão na barra é o do Edge. Se o WebView2 não existir ou não carregar, `janela.py` usa o Edge ou o Chrome desse jeito mesmo.
+
+As telas nunca esperam programas de fora: `/api/sistema` responde com o que já se sabe, e `?conferir=true`, chamado depois que a tela apareceu, abre `claude`, `codex` e `agy` (uma vez por versão) e procura o LLM local.

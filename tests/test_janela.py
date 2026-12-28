@@ -84,3 +84,34 @@ def test_todo_pedido_da_interface_existe_no_processo_do_editor():
     from kuroko import estudio
     pedidos = set(re.findall(r'(?:_estudio|ESTUDIO\.pedir)\(\s*"(\w+)"', (RAIZ / "kuroko" / "app.py").read_text(encoding="utf-8")))
     assert "medir" in pedidos and pedidos <= set(estudio.FUNCOES)
+
+
+def test_telas_nao_esperam_os_programas_das_ias(isolado, monkeypatch):
+    """Voltar para Início ou para a obra não abre claude/codex/agy; só a conferência em segundo plano abre, e uma vez por versão."""
+    from kuroko import app as a, provedores
+    prog = isolado / "claude.exe"; prog.write_text("x"); abertos = []
+    monkeypatch.setattr(provedores, "binario", lambda n: str(prog) if n == "claude" else None)
+    monkeypatch.setattr(a, "_ping_local", lambda: None); monkeypatch.setattr(provedores, "_VERSOES", {})
+    monkeypatch.setattr(provedores.subprocess, "run", lambda cmd, **k: (abertos.append(cmd), type("R", (), {"stdout": f"v{len(abertos)}\n", "stderr": ""}))[1])
+    c = TestClient(a.app, base_url="http://127.0.0.1"); cc = lambda q="": next(p for p in c.get("/api/sistema" + q).json()["provedores"] if p["id"] == "claude-code")
+    assert cc()["pronto"] and cc()["detalhe"] == "instalado" and not abertos
+    assert cc("?conferir=true")["detalhe"] == "v1" and cc()["detalhe"] == "v1" and cc("?conferir=true")["detalhe"] == "v1" and len(abertos) == 1
+    os.utime(prog, (1, 1)); assert cc("?conferir=true")["detalhe"] == "v2"                                            # programa atualizado
+
+
+def test_sem_webview_cai_para_o_navegador(monkeypatch):
+    from types import SimpleNamespace as N
+    from kuroko import visor
+    abriu = []; velho = subprocess.Popen; monkeypatch.setattr(janela, "os", N(name="nt", environ={})); monkeypatch.setattr(janela, "_no_navegador", abriu.append)
+    monkeypatch.setitem(janela._VISOR, "p", None); codigo = ["import sys; sys.exit(3)"]
+    monkeypatch.setattr(janela, "subprocess", N(PIPE=subprocess.PIPE, STDOUT=subprocess.STDOUT, DEVNULL=subprocess.DEVNULL,
+                                                Popen=lambda cmd, **k: velho([sys.executable, "-c", codigo[0]], stdin=subprocess.PIPE)))
+    assert visor.SEM_VISOR == 3; janela.abrir("http://x/"); _esperar(lambda: abriu == ["http://x/"], 10)
+    codigo[0] = "import sys; sys.stdin.readline()"; janela.abrir("http://x/"); p = janela._VISOR["p"]; janela.abrir("http://x/")
+    assert p.wait(10) == 0 and janela._VISOR["p"] is p and len(abriu) == 1                                            # 2º clique: a mesma janela
+
+
+def test_icone_tem_os_tamanhos_do_windows():
+    from PIL import Image
+    ico = Image.open(RAIZ / "kuroko" / "web" / "icone.ico"); assert {(n, n) for n in (16, 20, 24, 32, 40, 48, 64, 256)} <= ico.info["sizes"]
+    ico.size = (256, 256); assert ico.convert("RGBA").getpixel((0, 0))[3] == 0                                        # canto transparente

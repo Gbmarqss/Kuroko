@@ -29,7 +29,7 @@ def python_embutido(dest: Path):
 
 def pacotes(dest: Path):
     site = dest / "Lib" / "site-packages"; pip = [sys.executable, "-m", "pip", "install", "--no-deps", "--disable-pip-version-check", "--target", str(site)]
-    subprocess.run([*pip, "--only-binary=:all:", "-r", str(AQUI / "travado.txt")], check=True)
+    subprocess.run([*pip, "--only-binary=:all:", "--no-binary=proxy_tools", "-r", str(AQUI / "travado.txt")], check=True)
     subprocess.run([*pip, str(RAIZ)], check=True)
     shutil.rmtree(site / "bin", ignore_errors=True)                 # atalhos com o caminho da máquina que montou
 
@@ -47,8 +47,8 @@ def main():
         raise SystemExit(f"rode no Windows com o Python {PYTHON.rsplit('.', 1)[0]} (os pacotes têm de ser da mesma versão)")
     shutil.rmtree(DEST, ignore_errors=True); py = DEST / "python"; py.mkdir(parents=True)
     python_embutido(py); pacotes(py); visual_c(py)
-    shutil.copy2(RAIZ / "LICENSE", DEST / "LICENSE.txt"); shutil.copy2(RAIZ / "docs" / "img" / "marca" / "icone.ico", DEST / "kuroko.ico")
-    v = subprocess.run([str(py / "python.exe"), "-c", "import onnxruntime, cv2, rapidocr, uharfbuzz, freetype, kuroko.app, kuroko.config as c; print(c.versao())"],
+    shutil.copy2(RAIZ / "LICENSE", DEST / "LICENSE.txt"); shutil.copy2(RAIZ / "kuroko" / "web" / "icone.ico", DEST / "kuroko.ico")
+    v = subprocess.run([str(py / "python.exe"), "-c", "import onnxruntime, cv2, rapidocr, uharfbuzz, freetype, kuroko.app, kuroko.config as c, webview.platforms.winforms; print(c.versao())"],
                        check=True, capture_output=True, text=True, cwd=DEST).stdout.split()[-1]
     (DEST.parent / "versao.iss").write_text(f'#define Versao "{v}"\n', encoding="ascii")
     print(f"Kuroko {v} em {DEST}: {sum(f.stat().st_size for f in DEST.rglob('*') if f.is_file()) / 2**20:.0f} MB")

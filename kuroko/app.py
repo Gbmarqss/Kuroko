@@ -81,21 +81,34 @@ def _json(p: Path, padrao=None):
 
 
 # ------------------------------------------------------------------ sistema e provedores
+_LOCAL = {"modelos": None}
+
+
 def _ping_local():
-    import httpx
-    url = os.environ.get("MANGA_LOCAL_URL", "http://localhost:11434/v1").rstrip("/") + "/models"
+    import httpx, socket
+    from urllib.parse import urlsplit
+    url = os.environ.get("MANGA_LOCAL_URL", "http://127.0.0.1:11434/v1").rstrip("/") + "/models"
     try:
+        u = urlsplit(url)
+        if u.hostname in ("127.0.0.1", "localhost"):       # o Windows insiste uns 2 s numa porta fechada
+            socket.create_connection((u.hostname, u.port or 80), timeout=.5).close()
         r = httpx.get(url, timeout=1.5)
         return [m.get("id") for m in r.json().get("data", [])][:12]
     except Exception:
         return None
 
 
-def estado_provedores():
+def estado_provedores(conferir=False):
+    """conferir=False responde na hora com o que já se sabe; True abre os programas e procura o LLM local (pode levar segundos)."""
+    from concurrent.futures import ThreadPoolExecutor
     from . import provedores as pv
     config.aplicar_env()
-    cc, cx, ag = pv.versao("claude"), pv.versao("codex"), pv.versao("agy")
-    loc = _ping_local()
+    if conferir:
+        with ThreadPoolExecutor(4) as ex:
+            local = ex.submit(_ping_local); cc, cx, ag = ex.map(pv.versao, ("claude", "codex", "agy")); _LOCAL["modelos"] = local.result()
+    else:
+        cc, cx, ag = (("instalado" if v == "" else v) for v in (pv.versao(n, False) for n in ("claude", "codex", "agy")))
+    loc = _LOCAL["modelos"]
     tem = lambda var: bool(os.environ.get(var)) and not os.environ[var].startswith("dummy")
     return [
         {"id": "codex", "nome": "ChatGPT (Codex CLI)", "tipo": "login", "pronto": bool(cx), "detalhe": cx or "instale o Codex e rode `codex login`",
@@ -121,10 +134,10 @@ def estado_provedores():
 
 
 @app.get("/api/sistema")
-def sistema():
+def sistema(conferir: bool = False):
     from . import device as dv
     cand = dv.candidatos()
-    cfg = config.ler_cfg(); provs = estado_provedores()
+    cfg = config.ler_cfg(); provs = estado_provedores(conferir)
     return {"biblioteca": str(lib()), "dispositivo": os.environ.get("MANGA_DEVICE", "auto"),
             "aceleradores": [{"id": p, "nome": dv.NOME.get(p, p)} for p in cand],
             "gpu": any(p != "CPUExecutionProvider" for p in cand),
@@ -155,7 +168,7 @@ async def vivo():
 @app.post("/api/janela")
 def abrir_janela():
     from . import janela
-    janela.abrir(f"http://localhost:{PORTA['n']}/"); return {"ok": True}
+    janela.abrir(f"http://127.0.0.1:{PORTA['n']}/"); return {"ok": True}
 
 
 @app.post("/api/medir")
@@ -239,7 +252,8 @@ def login_openrouter_cb(code: str = "", estado: str = ""):
         return HTMLResponse("<p>Login cancelado ou expirado. Volte ao Kuroko e tente de novo.</p>", 400)
     chave = login.trocar_codigo(code, verifier)
     config.guardar("openrouter", chave); os.environ["OPENROUTER_API_KEY"] = chave
-    return RedirectResponse("/#/?conectado=openrouter")
+    return HTMLResponse("<!DOCTYPE html><html lang=pt-BR><meta charset=utf-8><title>Kuroko</title><body style='font:16px system-ui;padding:40px'>"
+                        "<h1>OpenRouter conectado</h1><p>Pode fechar esta aba e voltar ao Kuroko.</p>")
 
 
 @app.get("/api/fontes")
@@ -1011,11 +1025,12 @@ def main(argv=None):
         config.salvar_cfg(biblioteca=str(Path(a.biblioteca).resolve()))
     PORTA["n"] = a.porta
     fila.restaurar()
-    url = f"http://localhost:{a.porta}/"
+    url = f"http://127.0.0.1:{a.porta}/"          # com localhost, o Windows tenta IPv6 antes e perde tempo
     print(f"Kuroko rodando em {url}  (biblioteca: {lib()})  Ctrl+C para sair")
     if not a.sem_navegador:
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
-    uvicorn.run(app, host="127.0.0.1", port=a.porta, log_level="warning")
+    threading.Thread(target=sistema, args=(True,), daemon=True).start()
+    uvicorn.run(app, host="127.0.0.1", port=a.porta, log_level="warning", timeout_keep_alive=75)
 
 
 if __name__ == "__main__":

@@ -31,7 +31,6 @@ api("/api/app").then((a) => a.janela && navigator.locks.request("kuroko-vivo", (
 async function telaInicio(n) {
   const [sis, obras] = await Promise.all([api("/api/sistema"), api("/api/obras")]);
   vigente(n);
-  if (location.hash.includes("conectado=openrouter")) { aviso("OpenRouter conectado"); history.replaceState(null, "", "#/"); }
   AJUDA.manual = AJUDA.manual.replace("claude mcp add kuroko -- python -m kuroko.mcp", esc(sis.mcp));
   const prov = (p) => `
     <div class="prov">
@@ -67,6 +66,11 @@ async function telaInicio(n) {
       </div>
     </div></div></div></div>`;
   ligarTema();
+  // a tela aparece com o que já se sabe; o que é lento (abrir os programas, achar o LLM local) é conferido depois e ao voltar para a janela
+  const conferir = async () => {
+    try { const s = await api("/api/sistema?conferir=true"); if (n === rotaN && $("#modal").hidden && JSON.stringify(s.provedores) !== JSON.stringify(sis.provedores)) telaInicio(n); } catch { /* fica como está */ }
+  };
+  limpar(); addEventListener("focus", conferir); limpar = () => removeEventListener("focus", conferir); conferir();
   $$("tr.clic").forEach((tr) => tr.addEventListener("click", () => (location.hash = `#/obra/${enc(tr.dataset.id)}`)));
   $("#bNova").addEventListener("click", novaObra);
   const dispositivo = (v) => api("/api/config", { method: "POST", body: { dispositivo: v } });
@@ -85,7 +89,7 @@ async function telaInicio(n) {
   $$("[data-acao]").forEach((b) => b.addEventListener("click", () => acaoProv(b.dataset.acao, b.dataset.p)));
 }
 function acoesProv(p) {
-  if (p.id === "openrouter") return p.pronto ? `<button class="btn peq perigo" data-acao="sair" data-p="openrouter">Desconectar</button>` : `<a class="btn peq" href="/api/login/openrouter">Entrar pelo navegador</a>`;
+  if (p.id === "openrouter") return p.pronto ? `<button class="btn peq perigo" data-acao="sair" data-p="openrouter">Desconectar</button>` : `<a class="btn peq" href="/api/login/openrouter" target="_blank">Entrar pelo navegador</a>`;
   if (p.id === "gemini" || p.id === "anthropic") return p.pronto ? `<button class="btn peq perigo" data-acao="sair" data-p="${p.id}">Apagar chave</button>` : `<button class="btn peq" data-acao="chave" data-p="${p.id}">Colar chave</button>`;
   if (p.id === "claude-code" && !p.pronto) return `<button class="btn peq" data-acao="ajuda" data-p="claude-code">Como conectar</button>`;
   if (p.id === "claude-code") return `<button class="btn peq" data-acao="ajuda" data-p="claude-code">Sobre o uso extra</button>`;

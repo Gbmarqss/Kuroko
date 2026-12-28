@@ -17,7 +17,7 @@ DisableDirPage=auto
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
-SetupIconFile=..\..\docs\img\marca\icone.ico
+SetupIconFile=..\..\kuroko\web\icone.ico
 UninstallDisplayIcon={app}\kuroko.ico
 OutputDir=..\..\build\windows
 OutputBaseFilename=Kuroko-{#Versao}-instalador
@@ -42,8 +42,8 @@ Type: filesandordirs; Name: "{app}\python"
 Source: "..\..\build\windows\Kuroko\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Kuroko"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m kuroko.janela"; WorkingDir: "{app}"; IconFilename: "{app}\kuroko.ico"
-Name: "{autodesktop}\Kuroko"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m kuroko.janela"; WorkingDir: "{app}"; IconFilename: "{app}\kuroko.ico"; Tasks: area
+Name: "{autoprograms}\Kuroko"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m kuroko.janela"; WorkingDir: "{app}"; IconFilename: "{app}\kuroko.ico"; AppUserModelID: "Gbmarqss.Kuroko"
+Name: "{autodesktop}\Kuroko"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m kuroko.janela"; WorkingDir: "{app}"; IconFilename: "{app}\kuroko.ico"; AppUserModelID: "Gbmarqss.Kuroko"; Tasks: area
 
 [Run]
 Filename: "{app}\python\pythonw.exe"; Parameters: "-m kuroko.janela"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,Kuroko}"; Flags: nowait postinstall skipifsilent
