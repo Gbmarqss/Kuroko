@@ -131,3 +131,21 @@ def test_fila_de_revisao(tela, cap):
     assert t.locator("#roteiro .fala.sel").count() == 1 and "SÃO 12!" not in t.locator("#roteiro").inner_text()      # já está no próximo
     t.keyboard.press("Escape"); t.click("#filtro [data-f=pagina]"); assert "VOCÊ" in t.locator("#roteiro").inner_text() or t.locator("#roteiro .fala").count()
     t.click("#filtro [data-f=fila]"); t.wait_for_selector("#roteiro .sep-pag")
+
+
+def test_prova_do_cliente_vai_e_volta(tela, cap, tmp_path):
+    t = tela; url = t.url.split("#")[0]; cel = t.context.browser.new_page(); erros = []; cel.on("pageerror", lambda e: erros.append(str(e)))
+    from PIL import Image
+    (cap / "output").mkdir(exist_ok=True)
+    for f in (cap / "input").iterdir():
+        Image.open(f).save(cap / "output" / f"{f.stem}.png")
+    (cap.parents[1] / "Obra Teste - Cap. 001 [PT-BR].cbz").write_bytes(b"PK")      # a tela só oferece a prova depois de gerar o capítulo
+    t.goto(f"{url}#/obra/Obra Teste/cap/cap001/exportar"); t.wait_for_selector("#pArq")
+    with t.expect_download() as d:
+        t.click("#pArq")
+    d.value.save_as(tmp_path / "prova.html"); cel.goto((tmp_path / "prova.html").as_uri()); assert "Capítulo 1" in cel.title() and cel.locator("figure").count() == 6
+    cel.locator("figure").nth(1).click(position={"x": 100, "y": 60}); cel.fill("#t", "Aqui é “tu” — não <b>você</b>"); cel.click("#ok"); cel.reload(); assert cel.locator(".pino").count() == 1      # o rascunho sobrevive a fechar a aba
+    cel.click("#fim"); cel.click("[data-e=ajustes]"); assert "nome" in cel.locator("#err").inner_text(); cel.fill("#nome", "Ana"); cel.click("[data-e=ajustes]"); txt = cel.input_value("#txt"); assert not erros
+    t.click("#pCola"); t.fill("#cT", txt); t.click("#cA"); t.wait_for_selector("#prova .tag:has-text('Pediu ajustes')")
+    q, = revisao.ler(cap / "work")["qc"]; assert q["page"] == "002" and q["texto"] == "Aqui é “tu” — não <b>você</b>" and q["autor"] == "Ana"
+    t.click("#prova a:has-text('Ver no editor')"); t.wait_for_selector("#painel h3:has-text('Apontamentos')"); assert t.locator("#painel b:has-text('você')").count() == 0

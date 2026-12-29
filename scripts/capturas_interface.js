@@ -26,6 +26,8 @@ const cap = '#/obra/Kuroko%20Demo/cap/cap001';
   await ir(cap, 'escuro', 'trad'); await pg.waitForSelector('.fala'); await pg.click('.fala >> nth=3'); await foto('editor-escuro.png');
   await ir(cap, 'claro', 'trad'); await pg.waitForSelector('.fala'); await pg.click('.fala >> nth=3'); await foto('editor-claro.png');
   await ir(cap, 'claro', 'let'); await pg.waitForSelector('.fala'); await pg.click('.fala >> nth=3'); await foto('letreiramento.png');
+  await ir(cap + '/exportar', 'claro'); await pg.waitForSelector('#ePsd'); await pg.locator('#eRot').evaluate((e) => e.closest('.cartao').scrollIntoView({ block: 'end' })); await semCaminho('~/Kuroko/Kuroko Demo');
+  await foto('exportar.png');
   // dois erros de propósito para a fila ter o que mostrar; desfeitos em seguida
   const api = (url, method, corpo) => pg.evaluate(([u, m, c]) => fetch(u, { method: m, headers: { 'Content-Type': 'application/json' }, body: c && JSON.stringify(c) }).then((r) => { if (!r.ok) throw new Error(u + ' ' + r.status); }), [url, method, corpo]);
   const item = '/api/obras/Kuroko%20Demo/cap/cap001';
@@ -34,8 +36,13 @@ const cap = '#/obra/Kuroko%20Demo/cap/cap001';
   await ir(cap, 'claro', 'rev'); await pg.waitForSelector('.motivos'); await foto('revisao.png');
   await api(item + '/historico/desfazer', 'POST'); await api(item + '/historico/desfazer', 'POST'); await api(item + '/paginas/001/desenhar', 'POST');
   await ir(cap, 'claro', 'qc'); await pg.waitForSelector('.fala'); await pg.keyboard.press('l'); await foto('qc-lado-a-lado.png');
-  await ir(cap + '/exportar', 'claro'); await pg.waitForSelector('#ePsd'); await pg.locator('#eRot').evaluate((e) => e.closest('.cartao').scrollIntoView({ block: 'end' })); await semCaminho('~/Kuroko/Kuroko Demo');
-  await foto('exportar.png');
+
+  // a prova como o cliente vê no celular
+  await api(item + '/prova/arquivo', 'POST');
+  const prova = await pg.evaluate(() => fetch('/api/obras/Kuroko%20Demo/arquivo/' + encodeURIComponent('Kuroko Demo - Cap. 001 [PT-BR] - Prova do cliente.html')).then((r) => r.text()));
+  const cel = await b.newPage({ viewport: { width: 390, height: 760 }, deviceScaleFactor: 2, colorScheme: 'light' }); await cel.setContent(prova);
+  await cel.locator('figure').click({ position: { x: 290, y: 70 } }); await cel.fill('#t', 'Aqui prefiro “Você se atrasou”.'); await cel.waitForTimeout(300);
+  await cel.screenshot({ path: path.join(pasta, 'prova.png') }); console.log('ok prova.png');
 
   await b.close();
   if (erros.length) { console.error('erros na página:', erros); process.exit(1); }

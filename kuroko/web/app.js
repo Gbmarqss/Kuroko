@@ -375,6 +375,7 @@ async function telaExportar(obra, cap, n) {
           ${ex.fatias.map((f) => `<div class="check"><span style="flex:1"><b>${esc(f.nome)}</b> <span class="mu peq">${esc(f.texto)}</span></span><button class="btn peq" data-fatia="${f.id}">Gerar .zip</button></div>`).join("")}<div id="eFat" class="peq" style="margin-top:8px"></div>` : ""}
         <div class="mu peq" style="margin-top:10px">Pasta: <span class="mono">${esc(ex.pasta)}</span></div>
         <div id="eJob"></div></div>
+      ${ex.arquivos.length ? '<div class="cartao" id="prova"></div>' : ""}
       ${ex.arquivos.length ? `<div class="cartao"><h2>Continuar em outro programa</h2>
         <div class="check"><span style="flex:1"><b>Páginas em PSD</b><div class="mu peq">Photoshop ou Photopea. Cada fala é uma camada de texto editável; a limpeza e o original ficam separados.</div></span><button class="btn peq" id="ePsd">Gerar .zip</button></div>
         <div class="check"><span style="flex:1"><b>Roteiro</b><div class="mu peq">Original e tradução numa tabela, para revisar no Word ou na planilha e trazer de volta.</div></span>
@@ -401,6 +402,7 @@ async function telaExportar(obra, cap, n) {
     };
     vig(); limpar = () => clearTimeout(vig.t);
   };
+  if ($("#prova")) cartaoProva(obra, cap, n, tam);
   $("#eGerar").onclick = async () => {
     $("#eGerar").disabled = true;
     try { seguir(await api(`/api/obras/${enc(obra)}/cap/${cap}/renderizar`, { method: "POST", body: {} }), "#eJob", "Arquivos gerados"); }
@@ -427,6 +429,63 @@ async function telaExportar(obra, cap, n) {
       });
     } catch (e) { aviso(e.message, true); }
   });
+}
+
+// ---------------------------------------------------------------- prova para o cliente
+async function cartaoProva(obra, cap, n, tam) {
+  const url = `/api/obras/${enc(obra)}/cap/${cap}/prova`; let p, t = 0;
+  const resposta = (c) => {
+    if (!c) return "";
+    const [cl, nome] = { esperando: ["", "Esperando a resposta"], ajustes: ["av", "Pediu ajustes"], aprovado: ["ok", "Aprovou"] }[c.estado];
+    return `<div class="check"><span style="flex:1"><span class="tag ${cl}">${nome}</span> <span class="mu peq">${c.nome ? `${esc(c.nome)} · ` : "prova feita em "}${esc(c.quando)}</span>
+      ${c.recado ? `<div class="peq" style="margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere">${esc(c.recado)}</div>` : ""}
+      ${c.estado === "aprovado" && c.mudou.length ? `<div class="peq" style="margin-top:6px;color:var(--warn)">${c.mudou.length === 1 ? "1 página mudou" : `${c.mudou.length} páginas mudaram`} depois da aprovação.</div>` : ""}</span>
+      ${c.estado === "ajustes" ? `<a class="btn peq" href="#/obra/${enc(obra)}/cap/${cap}?modo=qc">Ver no editor</a>` : ""}</div>`;
+  };
+  const linkHtml = (l) => {
+    if (!l) return `<button class="btn peq" id="pLink">Criar link</button>`;
+    if (l.estado === "erro") return `<button class="btn peq" id="pLink">Tentar de novo</button>`;
+    return l.estado === "no ar" ? `<button class="btn peq" id="pFim">Encerrar</button>` : `<span class="mu peq">${l.estado === "baixando" ? `Baixando… ${l.pct}%` : "Abrindo o link…"}</span><button class="btn peq fant" id="pFim">Cancelar</button>`;
+  };
+  function pintar() {
+    const l = p.link;
+    $("#prova").innerHTML = `<div class="cab"><h2>Prova para o cliente</h2><span class="espaco"></span><button class="btn peq" id="pCola">Colar resposta…</button></div>
+      <div class="mu peq" style="margin-bottom:6px">O cliente comenta em cima da página e aprova, no celular ou no computador.</div>
+      <div class="check"><span style="flex:1"><b>Arquivo</b><div class="mu peq">Funciona com o seu computador desligado. A resposta volta por mensagem.</div></span><button class="btn peq" id="pArq">Gerar arquivo</button></div>
+      ${p.disponivel ? `<div class="check"><span style="flex:1"><b>Link</b><div class="mu peq">Vale enquanto o Kuroko estiver aberto. A resposta chega sozinha.</div>${l?.erro ? `<div class="peq" style="color:var(--err)">${esc(l.erro)}</div>` : ""}</span>${linkHtml(l)}</div>
+        ${l?.url ? `<div class="linha" style="margin:4px 0 8px"><input id="pUrl" readonly value="${esc(l.url)}" class="mono" aria-label="Endereço da prova"><button class="btn pri" id="pCop">Copiar</button><button class="btn" id="pAtu" title="Troca as páginas do link pelas de agora; o endereço continua o mesmo">Atualizar páginas</button></div>` : ""}` : ""}
+      ${resposta(p.cliente)}`;
+    $("#pArq").onclick = (e) => ocupar(e.currentTarget, "Gerando…", async () => { const r = await api(`${url}/arquivo`, { method: "POST" }); aviso(`Prova pronta, ${tam(r.tamanho)}`); location.href = `/api/obras/${enc(obra)}/arquivo/${enc(r.arquivo)}`; });
+    $("#pCola").onclick = colar;
+    if ($("#pLink")) $("#pLink").onclick = async (e) => {
+      const b = e.currentTarget, ok = await perguntar("Criar link da prova?", `Quem tiver o link vê as páginas deste capítulo, e nada mais do seu computador.${p.instalado ? "" : `<br><br>Para isso o Kuroko baixa uma vez o <b>cloudflared</b> (${p.mb} MB), programa gratuito da Cloudflare. O serviço não garante ficar sempre no ar; para prazos longos, prefira o arquivo.`}`, [["ok", p.instalado ? "Criar" : "Baixar e criar", "pri"]]);
+      if (ok) ocupar(b, "Preparando…", () => api(`${url}/link`, { method: "POST" }));
+    };
+    if ($("#pFim")) $("#pFim").onclick = (e) => ocupar(e.currentTarget, "Encerrando…", () => api(`${url}/link`, { method: "DELETE" }));
+    if ($("#pCop")) $("#pCop").onclick = async () => { try { await navigator.clipboard.writeText(p.link.url); } catch (e) { $("#pUrl").select(); document.execCommand("copy"); } aviso("Link copiado"); };
+    if ($("#pAtu")) $("#pAtu").onclick = (e) => ocupar(e.currentTarget, "Atualizando…", async () => { await api(`${url}/link`, { method: "POST" }); aviso("O link já mostra as páginas de agora"); });
+  }
+  async function ocupar(b, txt, fn) {
+    const antes = b.textContent; b.disabled = true; b.textContent = txt;
+    try { await fn(); } catch (e) { aviso(e.message, true); }
+    b.disabled = false; b.textContent = antes; if (n === rotaN) ver();
+  }
+  const chegou = (r) => `${r.nome || "O cliente"} ${r.estado === "aprovado" ? "aprovou o capítulo" : `pediu ajustes${r.novos ? `: ${r.novos} ${r.novos === 1 ? "comentário" : "comentários"}` : ""}`}${r.perdidos ? `. ${r.perdidos} em página que não existe mais` : ""}`;
+  function colar() {
+    modal(`<h2>Colar a resposta do cliente</h2><textarea id="cT" rows="7" style="width:100%" placeholder="Cole aqui a mensagem inteira que o cliente mandou"></textarea><div class="rodape"><button class="btn" id="cX">Cancelar</button><button class="btn pri" id="cA">Receber</button></div>`, (j) => {
+      $("#cX", j).onclick = fecharModal;
+      $("#cA", j).onclick = async () => { try { const r = await api(`${url}/resposta`, { method: "POST", body: { texto: $("#cT", j).value } }); fecharModal(); aviso(chegou(r)); rota(); } catch (e) { aviso(e.message, true); } };
+    });
+  }
+  async function ver() {
+    clearTimeout(t); const antes = p?.link?.respostas, d = await api(url).catch(() => null); if (n !== rotaN) return;
+    if (d) {
+      if (d.link && antes != null && d.link.respostas > antes) { aviso(chegou(d.link.ultima)); return rota(); }
+      const mudou = JSON.stringify(d) !== JSON.stringify(p); p = d; if (mudou) pintar();
+    }
+    if (p?.link) t = setTimeout(ver, ["no ar", "erro"].includes(p.link.estado) ? 5000 : 700);
+  }
+  ver();
 }
 
 rota();

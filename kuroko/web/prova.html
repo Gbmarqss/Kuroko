@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:,">
+<title>{{TITULO}}</title>
+<style>
+:root { --bg: #E4E3DF; --panel: #fff; --panel2: #F8F7F4; --bd: #DEDCD6; --tx: #1A1B1E; --mu: #5F626A; --ac: #12857A; --acTx: #fff; --err: #C2412F; --ok: #2E8A55; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root { --bg: #26272B; --panel: #1C1D21; --panel2: #222328; --bd: #2C2E33; --tx: #ECEAE4; --mu: #9DA0A8; --ac: #2BC4B3; --acTx: #0B1F1C; --err: #EF6A5B; --ok: #5CC98A; color-scheme: dark; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--tx); font: 16px/1.5 "Inter", "Segoe UI", system-ui, -apple-system, sans-serif; }
+button, input, textarea { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+header { padding: 18px 16px 14px; text-align: center; } h1 { font-size: 18px; margin: 0 0 2px; } h2 { font-size: 17px; margin: 0 0 10px; }
+.mu { color: var(--mu); font-size: 14px; }
+main { max-width: 860px; margin: 0 auto; padding: 0 0 96px; }
+figure { margin: 0 0 14px; position: relative; cursor: crosshair; background: #fff; } .tira figure { margin: 0; }
+img { display: block; width: 100%; height: auto; -webkit-user-select: none; user-select: none; }
+.pino { position: absolute; width: 30px; height: 30px; margin: -30px 0 0 -15px; padding: 0; border: 2px solid #fff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--err); color: #fff; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.35); font-size: 13px; font-weight: 700; }
+.pino span { display: block; transform: rotate(45deg); } .pino.antigo { background: #6B6E76; } .pino.feito { background: #2E8A55; }
+.barra { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--bd); padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
+.barra > div { max-width: 860px; margin: 0 auto; display: flex; align-items: center; gap: 12px; } .esp { flex: 1; }
+.btn { min-height: 44px; padding: 0 18px; border-radius: 9px; border: 1px solid var(--bd); background: var(--panel2); cursor: pointer; }
+.btn.pri { background: var(--ac); border-color: var(--ac); color: var(--acTx); font-weight: 600; } .btn.per { color: var(--err); } .btn:disabled { opacity: .5; }
+.fundo { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; justify-content: center; z-index: 5; }
+.folha { background: var(--panel); width: 100%; max-width: 560px; max-height: 88vh; overflow: auto; border-radius: 16px 16px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); }
+@media (min-width: 620px) { .fundo { align-items: center; } .folha { border-radius: 14px; padding: 22px; } }
+.folha textarea, .folha input { width: 100%; padding: 10px 12px; border: 1px solid var(--bd); border-radius: 9px; background: var(--panel2); color: var(--tx); margin: 5px 0 12px; resize: vertical; }
+.folha label { display: block; font-size: 14px; color: var(--mu); } .linha { display: flex; gap: 10px; flex-wrap: wrap; } .linha .btn { flex: 1 1 auto; } .erro { color: var(--err); font-size: 14px; margin-bottom: 10px; }
+.lista { margin: 0 0 14px; padding: 0; list-style: none; } .lista li { padding: 9px 0; border-bottom: 1px solid var(--bd); cursor: pointer; overflow-wrap: anywhere; } .lista b { font-size: 13px; color: var(--mu); }
+:focus-visible { outline: 3px solid var(--ac); outline-offset: 2px; }
+</style>
+</head>
+<body class="{{CLASSE}}">
+<header><h1>{{TITULO}}</h1><div class="mu">Toque na página onde quiser mudar algo.</div>
+<noscript><p>Para comentar, abra este arquivo no Chrome, no Safari ou no Edge.</p></noscript></header>
+<main>{{PAGINAS}}</main>
+<div class="barra"><div><button class="btn" id="ver"></button><span class="esp"></span><button class="btn pri" id="fim">Concluir</button></div></div>
+<div class="fundo" id="fundo" hidden><div class="folha" id="folha" role="dialog" aria-modal="true"></div></div>
+<script id="dados" type="application/json">{{DADOS}}</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("dados").textContent), $ = (s, el = document) => el.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const GUARDA = "kuroko.prova." + D.id;                      // o rascunho fica só neste aparelho: fechar a aba não perde nada
+let st = { comentarios: [], nome: "", recado: "" };
+try { st = { ...st, ...JSON.parse(localStorage.getItem(GUARDA) || "{}") }; } catch (e) { /* sem armazenamento: segue só na memória */ }
+const guardar = () => { try { localStorage.setItem(GUARDA, JSON.stringify(st)); } catch (e) { /* idem */ } };
+const plural = (n) => (n === 1 ? "1 comentário" : `${n} comentários`), num = (p) => +p;
+let volta = null;
+function abrir(html) { volta ??= document.activeElement; $("#folha").innerHTML = html; $("#fundo").hidden = false; ($("#folha textarea, #folha input") || $("#folha button"))?.focus(); }
+function fechar() { $("#fundo").hidden = true; $("#folha").innerHTML = ""; volta?.focus?.(); volta = null; }
+
+function pintar() {
+  $$(".pino").forEach((p) => p.remove());
+  const por = (c, classe, txt, fn, dica) => {
+    const f = $(`figure[data-p="${CSS.escape(c.pagina ?? c.page)}"]`); if (!f) return;
+    const b = document.createElement("button"); b.className = "pino " + classe; b.style.left = c.x + "%"; b.style.top = c.y + "%"; b.setAttribute("aria-label", dica);
+    b.innerHTML = `<span>${txt}</span>`; b.onclick = (e) => { e.stopPropagation(); fn(); }; f.append(b);
+  };
+  D.antigos.forEach((c) => por(c, c.feito ? "feito" : "antigo", c.feito ? "✓" : "…", () => {
+    abrir(`<h2>${c.feito ? "Já ajustado" : "Pedido anterior"}</h2><p style="overflow-wrap:anywhere">${esc(c.texto)}</p><div class="linha"><button class="btn" data-x>Fechar</button></div>`);
+  }, c.feito ? "Já ajustado" : "Pedido anterior"));
+  st.comentarios.forEach((c, k) => por(c, "", k + 1, () => comentar(c), `Comentário ${k + 1}`));
+  $("#ver").textContent = st.comentarios.length ? plural(st.comentarios.length) : "Nenhum comentário"; $("#ver").disabled = !st.comentarios.length;
+}
+function comentar(c) {
+  const novo = !st.comentarios.includes(c);
+  abrir(`<h2>Página ${num(c.pagina)}</h2><label>O que mudar aqui?<textarea id="t" rows="4" maxlength="1000">${esc(c.texto)}</textarea></label>
+    <div class="linha">${novo ? "" : '<button class="btn per" id="ap">Apagar</button>'}<button class="btn" data-x>Cancelar</button><button class="btn pri" id="ok">Salvar</button></div>`);
+  $("#ok").onclick = () => { const t = $("#t").value.trim(); if (!t) return $("#t").focus(); c.texto = t; if (novo) st.comentarios.push(c); guardar(); fechar(); pintar(); };
+  if (!novo) $("#ap").onclick = () => { st.comentarios = st.comentarios.filter((x) => x !== c); guardar(); fechar(); pintar(); };
+}
+$$("figure").forEach((f) => (f.onclick = (e) => {
+  const r = f.getBoundingClientRect(), p = (v) => +(v * 100).toFixed(2);
+  comentar({ id: Math.random().toString(36).slice(2, 10), pagina: f.dataset.p, x: p((e.clientX - r.left) / r.width), y: p((e.clientY - r.top) / r.height), texto: "" });
+}));
+$("#ver").onclick = () => {
+  abrir(`<h2>${plural(st.comentarios.length)}</h2><ul class="lista">${st.comentarios.map((c, k) => `<li data-k="${k}" tabindex="0"><b>${k + 1} · Página ${num(c.pagina)}</b><br>${esc(c.texto)}</li>`).join("")}</ul><div class="linha"><button class="btn" data-x>Fechar</button></div>`);
+  $$("#folha [data-k]").forEach((li) => (li.onclick = () => { const c = st.comentarios[+li.dataset.k]; $(`figure[data-p="${CSS.escape(c.pagina)}"]`).scrollIntoView({ block: "center" }); comentar(c); }));
+};
+$("#fim").onclick = () => {
+  const n = st.comentarios.length;
+  abrir(`<h2>Concluir</h2><label>Seu nome<input id="nome" maxlength="80" autocomplete="name" value="${esc(st.nome)}"></label>
+    <label>Recado (opcional)<textarea id="rec" rows="2" maxlength="2000">${esc(st.recado)}</textarea></label><div class="erro" id="err" hidden></div>
+    ${n ? `<div class="mu" style="margin-bottom:10px">${plural(n)} ${n === 1 ? "vai" : "vão"} junto.</div>` : ""}
+    <div class="linha"><button class="btn ${n ? "pri" : ""}" data-e="ajustes">Pedir ajustes</button><button class="btn ${n ? "" : "pri"}" data-e="aprovado">Aprovar capítulo</button></div>
+    <div class="linha" style="margin-top:10px"><button class="btn" data-x>Voltar</button></div>`);
+  $("#folha").oninput = () => { if ($("#err")) $("#err").hidden = true; };
+  $$("#folha [data-e]").forEach((b) => (b.onclick = () => concluir(b.dataset.e)));
+};
+const erro = (t) => { const e = $("#err"); e.textContent = t; e.hidden = false; };
+async function concluir(estado) {
+  st.nome = $("#nome").value.trim(); st.recado = $("#rec").value.trim(); guardar();
+  if (!st.nome) { erro("Escreva seu nome."); return $("#nome").focus(); }
+  if (estado === "ajustes" && !st.comentarios.length && !st.recado) return erro("Toque na página para comentar ou escreva um recado.");
+  const r = { prova: D.id, estado, nome: st.nome, recado: st.recado, comentarios: st.comentarios };
+  if (!D.envio) return entregar(r);
+  $$("#folha button").forEach((b) => (b.disabled = true));
+  try {
+    const x = await fetch(D.envio, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(r) });
+    if (!x.ok) throw new Error((await x.json().catch(() => ({}))).erro || "");
+    abrir(`<h2>${estado === "aprovado" ? "Capítulo aprovado" : "Ajustes enviados"}</h2><p>Obrigado, ${esc(st.nome)}. Já pode fechar esta página.</p><div class="linha"><button class="btn" data-x>Fechar</button></div>`);
+  } catch (e) {
+    $$("#folha button").forEach((b) => (b.disabled = false));
+    erro(`${e.message || "Não consegui enviar: o link pode ter sido encerrado."} Seus comentários estão guardados neste aparelho.`);
+    if (!$("#cop")) { const b = document.createElement("button"); b.className = "btn"; b.id = "cop"; b.textContent = "Mandar por mensagem"; b.style.marginBottom = "10px"; b.onclick = () => entregar(r); $("#err").after(b); }
+  }
+}
+// sem link ao vivo: a resposta vira uma mensagem legível, com um código no fim que o Kuroko lê
+function entregar(r) {
+  let bin = ""; for (const b of new TextEncoder().encode(JSON.stringify(r))) bin += String.fromCharCode(b);
+  const cod = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const txt = [`${D.titulo}: ${r.estado === "aprovado" ? "APROVADO" : "PEDIDO DE AJUSTES"}\nPor ${r.nome}`, r.recado, r.comentarios.map((c, k) => `${k + 1}. Página ${num(c.pagina)}: ${c.texto}`).join("\n"),
+    `[kuroko:${cod}]`].filter(Boolean).join("\n\n");
+  abrir(`<h2>Falta mandar a resposta</h2><p class="mu">Envie este texto inteiro para quem te passou a prova.</p><textarea id="txt" rows="8" readonly>${esc(txt)}</textarea>
+    <div class="linha">${navigator.share ? '<button class="btn pri" id="sh">Compartilhar</button>' : ""}<button class="btn ${navigator.share ? "" : "pri"}" id="cp">Copiar</button><button class="btn" data-x>Fechar</button></div>`);
+  if ($("#sh")) $("#sh").onclick = () => navigator.share({ text: txt }).catch(() => {});
+  $("#cp").onclick = async () => { try { await navigator.clipboard.writeText(txt); } catch (e) { $("#txt").select(); document.execCommand("copy"); } $("#cp").textContent = "Copiado"; };
+}
+$("#fundo").addEventListener("click", (e) => { if (e.target.id === "fundo" && !$("#folha textarea:not([readonly]), #folha input") || e.target.closest("[data-x]")) fechar(); });
+addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#fundo").hidden) fechar(); if (e.key === "Enter" && e.target.matches?.("li[data-k]")) e.target.click(); });
+pintar();
+</script>
+</body>
+</html>

@@ -131,7 +131,7 @@ def main():
             ctypes.windll.user32.AllowSetForegroundWindow(-1)
         _pedir(porta, "/api/janela", "POST"); return
     import uvicorn
-    from . import app as a, fila
+    from . import app as a, fila, link
     a.PORTA["n"] = porta; a.VIVOS["janela"] = True; fila.restaurar()
     srv = uvicorn.Server(uvicorn.Config(a.app, log_level="warning", timeout_graceful_shutdown=2, timeout_keep_alive=75))
 
@@ -148,7 +148,7 @@ def main():
     srv.run(sockets=[s])
     if _VISOR["p"] and _VISOR["p"].poll() is None:
         _VISOR["p"].terminate()
-    fila.OPERARIO.desligar(); fila.ESTUDIO.desligar(calma=True)
+    link.desligar(); fila.OPERARIO.desligar(); fila.ESTUDIO.desligar(calma=True)
     print("[janela] encerrado")
 
 

@@ -88,6 +88,8 @@ def _dados(cap: Path, novo):
         for c in ("itens", "novos", "pincel", "paginas"):
             rev[c] = chaves(rev.get(c, {}))
         rev["qc"] = lista(rev.get("qc", []))
+        for p in rev.get("provas", []):                 # o comentário do cliente acha a página que ele viu, mesmo renumerada
+            p["paginas"] = chaves(p["paginas"])
         rev["historico"] = [dict(h, chave=next(iter(chaves({h["chave"]: 0})))) for h in rev.get("historico", []) if novo(h["chave"].split("#")[0])]
         gravar(work / "revisao.json", json.dumps(rev, ensure_ascii=False, indent=1))
     des = _json(work / "desfazer.json")

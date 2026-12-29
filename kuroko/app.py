@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import config, custo, duvidas, edicao, fila, memoria, paginas, revisao, roteiro, tira
+from . import config, custo, duvidas, edicao, fila, link, memoria, paginas, prova, revisao, roteiro, tira
 from .documento import PAGINA, TIRA, Documento, abrir_rgb, gravar
 from .lang import ROTULO
 from .fila import ESTUDIO, JOBS, Job
@@ -360,11 +360,11 @@ def renomear_obra(obra: str, d: dict = Body(...)):
             raise HTTPException(409, "a pasta da obra está em uso por outro programa; feche-o e tente de novo")
         bib["series"] = nome; gravar(nova / "biblia.json", json.dumps(bib, ensure_ascii=False, indent=1))
         for f in list(nova.iterdir()):
-            if f.suffix in (".cbz", ".pdf", ".zip") and f.name.startswith(f"{velho} - Cap. ") and pasta != velho:
+            if f.suffix in (".cbz", ".pdf", ".zip", ".html") and f.name.startswith(f"{velho} - Cap. ") and pasta != velho:
                 os.replace(f, nova / (pasta + f.name[len(velho):]))
         for c in (nova / "capitulos").glob("cap*"):
             paginas.marcar(c)                   # o nome também está dentro do CBZ
-    fila.renomear(root.name, nova.name, nome)
+    fila.renomear(root.name, nova.name, nome); link.renomear(root.name, nova.name, nova)
     return {"id": nova.name}
 
 
@@ -373,6 +373,7 @@ def apagar_obra(obra: str):
     root = pasta_obra(obra); _livre(obra)
     if root == lib().resolve():
         raise HTTPException(400, "caminho inválido")
+    link.encerrar(root.name)
     with ESTUDIO.vez:
         shutil.rmtree(root)
     return {"ok": True}
@@ -512,6 +513,7 @@ async def novo_capitulo(obra: str, numero: str = Form(...), arquivos: list[Uploa
 @app.delete("/api/obras/{obra}/capitulos/{cap}")
 def apagar_capitulo(obra: str, cap: str):
     p = pasta_cap(obra, cap); _livre(obra, cap)
+    link.encerrar(pasta_obra(obra).name, cap)
     with ESTUDIO.vez:
         shutil.rmtree(p)
     return {"ok": True}
@@ -641,7 +643,7 @@ def capitulo(obra: str, cap: str):
             "to": bib.get("lang_dst", "pt-br"), "glossario": bib.get("glossary", []),
             "resumo": _json(cdir / "output" / "relatorio.json", {}).get("summary", ""), "formato": _formato_cap(cdir, bib), "direita": _direita(cdir, bib),
             "paginas": _paginas(cdir, bib), "qc": rev["qc"], "historico": rev["historico"][-50:], "desfazer": revisao.pode(work),
-            "pendentes": [p.name for p in work.glob("pendente_*.json")]}
+            "link": bool(link.estado(pasta_obra(obra).name, cap)), "pendentes": [p.name for p in work.glob("pendente_*.json")]}
 
 
 @lru_cache(600)
@@ -927,7 +929,7 @@ async def renderizar(obra: str, cap: str, req: Request):
 def exportar(obra: str, cap: str):
     root = pasta_obra(obra); cdir = pasta_cap(obra, cap); tag = f"Cap. {chap_label(cap[3:])} "
     novo = max((p.stat().st_mtime for p in [*(cdir / "output").glob("*.png"), *(cdir / "work").glob("paginas.mudou")]), default=0)
-    tipos = {".cbz": "CBZ", ".pdf": "PDF de prova", ".zip": "Fatias em JPG"}
+    tipos = {".cbz": "CBZ", ".pdf": "PDF de prova", ".zip": "Fatias em JPG", ".html": "Prova do cliente"}
     arquivos = [{"nome": f.name, "tipo": "PSD em camadas" if f.name.endswith(FIM_PSD) else tipos[f.suffix], "tamanho": f.stat().st_size,
                  "quando": f.stat().st_mtime, "desatualizado": f.stat().st_mtime < novo} for f in sorted(root.iterdir()) if f.suffix in tipos and tag in f.name]
     r = _resumo_cap(cdir); cap_d = capitulo(obra, cap)
@@ -939,6 +941,10 @@ def exportar(obra: str, cap: str):
         {"ok": r["qc_abertos"] == 0, "texto": "Apontamentos de QC fechados", "detalhe": f'{r["qc_abertos"]} aberto(s)' if r["qc_abertos"] else ""},
         {"ok": r["aprovadas"] >= r["paginas"] > 0, "texto": "Páginas aprovadas", "detalhe": f'{r["aprovadas"]} de {r["paginas"]}'},
     ]
+    cli = prova.situacao(cdir)
+    if cli:
+        falta = {"esperando": "esperando a resposta", "ajustes": "pediu ajustes"}.get(cli["estado"]) or (f'{len(cli["mudou"])} página(s) mudaram depois' if cli["mudou"] else "")
+        checks.append({"ok": not falta, "texto": "Cliente aprovou", "detalhe": falta})
     return {"arquivos": arquivos, "checks": checks, "pasta": str(root), "paginas": r["paginas"],
             "fatias": [{"id": k, "nome": v["nome"], "texto": v["texto"]} for k, v in tira.SAIDAS.items()] if cap_d["formato"] == TIRA else [],
             "credito": _json(root / "biblia.json", {}).get("credito", "")}
@@ -1005,6 +1011,45 @@ def gerar_fatias(obra: str, cap: str, saida: str):
         raise HTTPException(400, "formato de saída desconhecido")
     _livre(obra, cap); _tudo_traduzido(cdir, "as fatias"); dest = root / f"{_titulo_cap(root, cap)} - {tira.SAIDAS[saida]['nome']}.zip"
     return {"arquivo": dest.name, **tira.fatiar(cdir, saida, dest)}
+
+
+# ------------------------------------------------------------------ prova para o cliente (prova.py, link.py)
+def _pacote(obra, cap):
+    root = pasta_obra(obra); cdir = pasta_cap(obra, cap); _livre(obra, cap); _tudo_traduzido(cdir, "a prova"); bib = _json(root / "biblia.json", {})
+    return root, cdir, prova.montar(cdir, f"{bib.get('series', root.name)} · Capítulo {cap[3:].lstrip("0") or "0"}", _formato_cap(cdir, bib) == TIRA)
+
+
+@app.get("/api/obras/{obra}/cap/{cap}/prova")
+def ver_prova(obra: str, cap: str):
+    cdir = pasta_cap(obra, cap)
+    return {"link": link.estado(pasta_obra(obra).name, cap), "cliente": prova.situacao(cdir), "disponivel": link.disponivel(), "instalado": link.instalado(), "mb": link.MB}
+
+
+@app.post("/api/obras/{obra}/cap/{cap}/prova/arquivo")
+def prova_arquivo(obra: str, cap: str):
+    root, _, pac = _pacote(obra, cap); dest = root / f"{_titulo_cap(root, cap)} - Prova do cliente.html"
+    gravar(dest, prova.arquivo(pac)); return {"arquivo": dest.name, "tamanho": dest.stat().st_size}
+
+
+@app.post("/api/obras/{obra}/cap/{cap}/prova/link")
+def prova_link(obra: str, cap: str):
+    if not link.disponivel():
+        raise HTTPException(409, "o link ainda não funciona neste sistema: mande o arquivo")
+    root, cdir, pac = _pacote(obra, cap)
+    return link.criar(root.name, cap, cdir, pac)
+
+
+@app.delete("/api/obras/{obra}/cap/{cap}/prova/link")
+def encerrar_link(obra: str, cap: str):
+    link.encerrar(pasta_obra(obra).name, cap); return {"ok": True}
+
+
+@app.post("/api/obras/{obra}/cap/{cap}/prova/resposta")
+def prova_resposta(obra: str, cap: str, d: dict = Body(...)):
+    try:
+        return prova.receber(pasta_cap(obra, cap), prova.ler_texto(str(d.get("texto") or "")))
+    except prova.Invalida as e:
+        raise HTTPException(400, str(e))
 
 
 @app.get("/api/obras/{obra}/arquivo/{nome}")
