@@ -353,7 +353,7 @@ export async function telaEditor(obra, cap, vigente) {
     const COR = { aberto: "er", corrigido: "av", verificado: "ok" };
     el.innerHTML = `<div class="linha" style="margin-bottom:6px"><b>Controle de qualidade</b><span class="espaco"></span><span class="mu peq">Página ${p.id}</span></div>
       <div class="mu peq" style="margin-bottom:12px">Clique na página para apontar um problema no lugar exato.</div>
-      ${sel ? `<div class="bloco"><div class="linha"><b>#${sel.id}</b><span class="tag ${COR[sel.estado]}">${sel.estado}</span><span class="espaco"></span><button class="btn ico peq fant perigo" id="qDel" title="Apagar">✕</button></div>
+      ${sel ? `<div class="bloco"><div class="linha"><b>#${sel.id}</b><span class="tag ${COR[sel.estado]}">${sel.estado}</span>${sel.origem === "cliente" ? `<span class="tag ac">${esc(sel.autor || "cliente")}</span>` : ""}<span class="espaco"></span><button class="btn ico peq fant perigo" id="qDel" title="Apagar">✕</button></div>
         <label class="campo" style="margin-top:8px"><span>Problema</span><textarea id="qT" rows="2">${esc(sel.texto)}</textarea></label>
         <div class="linha"><select id="qC">${["texto", "tradução", "letreiramento", "limpeza", "arte"].map((c) => `<option ${c === sel.categoria ? "selected" : ""}>${c}</option>`).join("")}</select>
           <select id="qG">${["baixa", "media", "alta"].map((c) => `<option value="${c}" ${c === sel.gravidade ? "selected" : ""}>${c === "media" ? "média" : c}</option>`).join("")}</select></div>
@@ -362,7 +362,7 @@ export async function telaEditor(obra, cap, vigente) {
           ${sel.estado === "verificado" ? '<button class="btn" data-qe="aberto">Reabrir</button>' : ""}</div></div>` : ""}
       <h3>Apontamentos (${qs.length})</h3>
       ${qs.map((q) => `<div class="fala ${q.id === st.qcSel ? "sel" : ""}" data-q="${q.id}" style="grid-template-columns:28px 1fr;border-radius:6px"><span class="n">#${q.id}</span>
-        <div><div>${esc(q.texto) || '<span class="mu">sem descrição</span>'}</div><div class="tags"><span class="tag ${COR[q.estado]}">${q.estado}</span><span class="tag">${esc(q.categoria)}</span><span class="tag">${q.gravidade === "media" ? "média" : esc(q.gravidade)}</span></div></div></div>`).join("") || '<div class="mu peq">Nenhum nesta página.</div>'}
+        <div><div>${esc(q.texto) || '<span class="mu">sem descrição</span>'}</div><div class="tags"><span class="tag ${COR[q.estado]}">${q.estado}</span>${q.origem === "cliente" ? '<span class="tag ac">cliente</span>' : ""}<span class="tag">${esc(q.categoria)}</span><span class="tag">${q.gravidade === "media" ? "média" : esc(q.gravidade)}</span></div></div></div>`).join("") || '<div class="mu peq">Nenhum nesta página.</div>'}
       <div style="margin-top:16px;border-top:1px solid var(--bd);padding-top:12px">
         <button class="btn ${p.aprovada ? "" : "pri"}" id="qApr">${p.aprovada ? "Desfazer aprovação" : "Aprovar página"}</button></div>`;
     $$("#painel [data-q]").forEach((f) => (f.onclick = () => { st.qcSel = +f.dataset.q; pintaPainel(); }));
@@ -375,6 +375,18 @@ export async function telaEditor(obra, cap, vigente) {
     }
     $("#qApr").onclick = async () => { await api(`${base}/paginas/${p.id}/aprovar`, { method: "POST", body: { aprovada: !p.aprovada } }); p.aprovada = !p.aprovada; pintaPainel(); pintaMiniaturas(); pintaStatus(); };
   }
+  // com o link da prova no ar, a resposta do cliente aparece sem precisar sair do editor
+  async function vigiarCliente(antes) {
+    const s = await api(`${base}/prova`).catch(() => null); if (st.saiu || (s && !s.link)) return;
+    const n = s?.link.respostas ?? antes;
+    if (antes != null && n > antes) {
+      const d = await api(base).catch(() => null); if (!d || st.saiu) return;
+      st.d.qc = d.qc; st.d.paginas.forEach((_, k) => palco.pintar(k)); pintaStatus(); if (st.modo === "qc" && !emCampo()) pintaPainel();
+      const r = s.link.ultima; aviso(`${r.nome || "O cliente"} ${r.estado === "aprovado" ? "aprovou o capítulo" : "pediu ajustes: veja no QC"}`);
+    }
+    st.tCli = setTimeout(() => vigiarCliente(n), 8000);
+  }
+  if (st.d.link) vigiarCliente();
   async function novoQC(k, x, y) {
     if (k !== st.pag) trocarPagina(k, true);
     const q = await api(`${base}/qc`, { method: "POST", body: { page: st.d.paginas[k].id, x, y } });
@@ -709,7 +721,7 @@ export async function telaEditor(obra, cap, vigente) {
 
   return () => {
     if (st.sujo && st.salvarAgora) st.salvarAgora();
-    st.saiu = true; removeEventListener("keydown", teclas); removeEventListener("keyup", soltarTecla); removeEventListener("beforeunload", sair);
+    st.saiu = true; clearTimeout(st.tCli); removeEventListener("keydown", teclas); removeEventListener("keyup", soltarTecla); removeEventListener("beforeunload", sair);
     palco.fechar(); clearTimeout(st.tJob); clearTimeout(st.tEsp);
   };
 }

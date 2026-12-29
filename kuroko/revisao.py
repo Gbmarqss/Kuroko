@@ -12,6 +12,7 @@
  "qc": [{"id": 1, "page": "001", "x": 40.5, "y": 12.0, "categoria": "texto", "gravidade": "media",
          "texto": "...", "estado": "aberto"|"corrigido"|"verificado"}],
  "paginas": {"001": {"aprovada": true}},
+ "provas": [...], "cliente": {...},      o que foi mandado ao cliente e a última resposta dele (prova.py)
  "historico": [{"quando": "...", "chave": "001#3", "campo": "translation", "antes": "...", "depois": "..."}]
 }
 
