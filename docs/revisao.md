@@ -2,6 +2,26 @@
 
 O Kuroko foi feito para **não travar** quando a IA falha, e para mostrar ao revisor exatamente onde olhar.
 
+## Fila de revisão
+
+No editor, o modo **Revisão** abre na fila: os textos do capítulo que têm algum motivo para conferir, em ordem de leitura. Corrija a tradução ali mesmo, aprove (`Ctrl+Enter`) e o próximo aparece. **Pular** deixa o texto para o fim. A aba **Página** mostra todos os textos da página.
+
+Os motivos vêm de regras em `kuroko/duvidas.py`, sem gastar IA:
+
+| Motivo | Quando aparece |
+|---|---|
+| sem tradução, ficou no original, não coube | não dá para entregar assim (vermelho) |
+| glossário | o original tem o termo e a tradução usa outro nome |
+| número, pergunta, negação | está no original e sumiu na tradução (negação só do inglês) |
+| curta ou longa demais | o tamanho não combina com o original |
+| mesma fala de outro jeito | o original se repete no capítulo com traduções diferentes |
+| leitura incerta, IA em dúvida | o OCR ou a IA não teve certeza |
+| letra pequena | bem menor que o original e que o resto do capítulo |
+
+Aprovar guarda os motivos que você viu. Se depois surgir um **novo** (o texto mudou e não coube, por exemplo), ele volta para a fila. Texto sem tradução não sai da fila só por ser aprovado.
+
+**O que a fila não pega:** uma frase fluente, do tamanho certo e com o sentido errado. Fila vazia não substitui ler o capítulo uma vez antes de entregar.
+
 ## 1. O PDF de prova
 
 `<Obra> - Cap. NNN [PT-BR] - prova.pdf` mostra cada página como **original | tradução**:

@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import config, custo, edicao, fila, memoria, paginas, revisao, roteiro, tira
+from . import config, custo, duvidas, edicao, fila, memoria, paginas, revisao, roteiro, tira
 from .documento import PAGINA, TIRA, Documento, abrir_rgb, gravar
 from .lang import ROTULO
 from .fila import ESTUDIO, JOBS, Job
@@ -262,6 +262,17 @@ def fontes():
 
 
 # ------------------------------------------------------------------ obras e capítulos
+@lru_cache(1024)
+def _contar_fila(cdir, _quando):
+    return sum(i["conferir"] for p in _paginas(cdir, _json(cdir.parents[1] / "biblia.json", {}), lidas=True) for i in p["itens"])
+
+
+def _para_conferir(cdir: Path):
+    """Quantos textos estão na fila de revisão. Só relê o capítulo se algo mudou: a tela da obra pergunta por todos eles."""
+    w = cdir / "work"; arqs = (cdir / "input", w, w / "traducao.json", w / "revisao.json", cdir / "output" / "relatorio.json", cdir.parents[1] / "biblia.json")
+    return _contar_fila(cdir, tuple(a.stat().st_mtime_ns if a.exists() else 0 for a in arqs))
+
+
 def _resumo_cap(cdir: Path):
     pags = sorted(p for p in (cdir / "input").glob("*") if p.suffix.lower() in IMG_EXT)
     rel = _json(cdir / "output" / "relatorio.json", {})
@@ -270,7 +281,7 @@ def _resumo_cap(cdir: Path):
     pend = list((cdir / "work").glob("pendente_*.json"))
     abertos = sum(1 for q in rev["qc"] if q.get("estado") != "verificado")
     aprov = sum(1 for v in rev["paginas"].values() if v.get("aprovada"))
-    revisar = sum(1 for r in itens if r.get("review") and not (rev["itens"].get(f'{r["page"]}#{r["id"]}', {}).get("estado") in ("revisado", "aprovado")))
+    revisar = _para_conferir(cdir)
     if not itens:
         etapa = "novo"
     elif pend:
@@ -566,7 +577,7 @@ def _direita(cdir, bib):
 CAMPOS_EDITOR = (*revisao.CAMPOS_TEXTO, *revisao.CAMPOS_FORMA, "ia")
 
 
-def _paginas(cdir: Path, bib, so=None):
+def _paginas(cdir: Path, bib, so=None, lidas=False, mudar=None):
     """Páginas do capítulo como o editor mostra: o que foi lido, a resposta da IA, as edições e o último desenho."""
     from PIL import Image
     work = cdir / "work"; rel = _json(cdir / "output" / "relatorio.json", {}); rev = revisao.ler(work); direita = _direita(cdir, bib)
@@ -575,7 +586,7 @@ def _paginas(cdir: Path, bib, so=None):
         for f in sorted(work.glob("llm_bloco_*.json")) + sorted(work.glob("llm_extra_*.json")):
             for t in _json(f, {}).get("items", []):
                 trad[(str(t["page"]), t["id"])] = t
-    rep = {(r["page"], r["id"]): r for r in rel.get("items", []) if "id" in r}
+    rep = {(r["page"], r["id"]): r for r in rel.get("items", []) if "id" in r}; ctx = duvidas.contexto(trad, rep, rev["itens"], bib)
     qa = {}
     for r in rel.get("items", []):
         if "qa" in r:
@@ -588,12 +599,16 @@ def _paginas(cdir: Path, bib, so=None):
         dj = edicao.pagina(work, pg, rev, direita)
         if dj.get("size"):
             W, H = dj["size"]
+        elif lidas:
+            continue
         else:
             with Image.open(img) as im:
                 W, H = im.size
         itens = []
         for it in dj["items"]:
             k = (pg, it["id"]); t = trad.get(k, {}); r = rep.get(k, {}); ed = rev["itens"].get(edicao.chave(*k), {})
+            if mudar and it["id"] in mudar:                      # como ficaria com esta mudança
+                ed = {c: v for c, v in {**ed, **mudar[it["id"]]}.items() if v is not None}
             humano = "translation" in ed
             itens.append({"id": it["id"], "rot": edicao.rotulo(it["id"]), "novo": bool(it.get("novo")), "tipo": it["kind"], "box": it["box"], "balao": it.get("bubble"),
                           "ocr": t.get("ocr_fixed") or it["ocr"], "ocr_bruto": it["ocr"],
@@ -601,11 +616,12 @@ def _paginas(cdir: Path, bib, so=None):
                           "acao": t.get("action") or ("translate" if humano else "pendente"),
                           "confianca": t.get("confidence"), "nota_ia": t.get("note", ""), "sfx": bool(t.get("is_sfx")),
                           "lint": t.get("lint") or r.get("lint") or [], "coube": r.get("fit"), "revisar": bool(r.get("review")),
-                          "fonte": ed.get("font") or t.get("font") or r.get("font"), "tamanho": r.get("size"), "usado": r.get("used"),
+                          "fonte": ed.get("font") or t.get("font") or r.get("font"), "tamanho": r.get("size"), "tamanho_original": r.get("max_size"), "usado": r.get("used"),
                           "moldura": r.get("moldura") or r.get("rect"), "estilo": r.get("estilo"), "cor": r.get("cor"), "cor_contorno": r.get("cor_contorno"), "contorno": r.get("contorno"),
                           "estado": ed.get("estado") or ("traduzido" if t or humano else "rascunho"), "humano": bool(t.get("humano")),
                           "editado": {c: ed[c] for c in CAMPOS_EDITOR if c in ed},
-                          "nota": ed.get("nota", ""), "comentarios": ed.get("comentarios", [])})
+                          "nota": ed.get("nota", ""), "comentarios": ed.get("comentarios", [])}); i = itens[-1]
+            i["motivos"] = duvidas.do_item(i, ctx); i["conferir"] = duvidas.na_fila(i["motivos"], i["estado"], ed.get("visto"))
         saida = cdir / "output" / f"{pg}.png"; limpa = arquivo_limpo(work, pg, rev)
         out.append({"id": pg, "w": W, "h": H, "itens": itens, "qa": qa.get(pg, []), "traduzida": saida.exists(), "lida": (work / f"{pg}.json").exists(), "aprovada": revisao.aprovada(rev, pg),
                     "pincel": len(rev["pincel"].get(pg, {})), "limpa": limpa.stat().st_mtime_ns // 10**6 if limpa else 0,
@@ -704,6 +720,15 @@ def _conferir(campo, v, tamanho):
                         "modo": ("texto", "legenda"), "caixa": ("alta", "normal")}[campo])
 
 
+def _visto(cdir, bib, pg, iid, mud):
+    """Os motivos que a pessoa aceita ao marcar o texto como conferido, já com a mudança que vai junto. O encaixe de um texto
+    que acabou de mudar ainda não foi visto por ninguém: se não couber, o texto volta para a fila."""
+    novo = {c: v for c, v in mud.items() if c in CAMPOS_EDITOR}
+    it = next(i for p in _paginas(cdir, bib, pg, mudar={iid: novo}) for i in p["itens"] if i["id"] == iid)
+    fora = duvidas.DO_DESENHO if set(novo) - {"ocr_fixed"} else set()
+    return [m["cod"] for m in it["motivos"] if m["cod"] not in fora | {"sem_traducao"}]      # sem texto não há o que aprovar
+
+
 @app.put("/api/obras/{obra}/cap/{cap}/itens/{pg}/{iid}")
 async def editar_item(obra: str, cap: str, pg: str, iid: int, req: Request):
     d = await req.json(); cdir, bib, tam = _pagina(obra, cap, pg); work = cdir / "work"
@@ -711,6 +736,8 @@ async def editar_item(obra: str, cap: str, pg: str, iid: int, req: Request):
     ok = {k: _tentar(_conferir, k, v, tam) for k, v in d.items() if k in campos}
     if not any(it["id"] == iid for it in edicao.pagina(work, pg)["items"]):
         raise HTTPException(404, "caixa não encontrada")
+    if "estado" in ok:
+        ok["visto"] = _visto(cdir, bib, pg, iid, ok) if ok["estado"] in duvidas.PRONTOS else None
     it = revisao.editar(work, pg, iid, ok, autor=_autor()); r = _depois(cdir, bib, pg)
     return {**it, "pagina_aprovada": r["pagina"]["aprovada"], **r}
 
@@ -907,7 +934,7 @@ def exportar(obra: str, cap: str):
     nao_coube = sum(1 for p in cap_d["paginas"] for i in p["itens"] if i["coube"] is False)
     checks = [
         {"ok": r["pendentes"] == 0, "texto": "Todos os blocos traduzidos", "detalhe": f'{r["pendentes"]} bloco(s) pendente(s)' if r["pendentes"] else ""},
-        {"ok": r["revisar"] == 0, "texto": "Textos marcados para revisão resolvidos", "detalhe": f'{r["revisar"]} para conferir' if r["revisar"] else ""},
+        {"ok": r["revisar"] == 0, "texto": "Fila de revisão vazia", "detalhe": f'{r["revisar"]} para conferir' if r["revisar"] else "", "modo": "rev"},
         {"ok": nao_coube == 0, "texto": "Todo texto cabe no balão", "detalhe": f"{nao_coube} não coube" if nao_coube else ""},
         {"ok": r["qc_abertos"] == 0, "texto": "Apontamentos de QC fechados", "detalhe": f'{r["qc_abertos"]} aberto(s)' if r["qc_abertos"] else ""},
         {"ok": r["aprovadas"] >= r["paginas"] > 0, "texto": "Páginas aprovadas", "detalhe": f'{r["aprovadas"]} de {r["paginas"]}'},

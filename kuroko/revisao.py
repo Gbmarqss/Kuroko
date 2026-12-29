@@ -6,7 +6,7 @@
                      "font": "Bangers-Regular.ttf", "quadro": [x0, y0, x1, y1], "desl": [dx, dy], "giro": 12, "tamanho": 28,
                      "cor": "#rrggbb", "borda": "#rrggbb"|"sem", "modo": "texto"|"legenda", "caixa": "alta"|"normal",
                      "apagada": true, "ia": "texto original que o usuário mandou a IA traduzir",
-                     "nota": "...", "comentarios": [{"autor": "...", "texto": "...", "quando": "..."}]}},
+                     "visto": ["códigos de duvidas.py aceitos ao conferir"], "nota": "...", "comentarios": [{"autor": "...", "texto": "...", "quando": "..."}]}},
  "novos": {"001#1001": {"box": [...], "kind": "...", "bubble": [...], "ocr": "...", "segments": [...], "origem": [2, 3]}},
  "pincel": {"001": {"1": {"modo": "apagar"|"cor"|"restaurar", "r": 12, "pts": [[x, y]], "cor": "#ffffff"}}},
  "qc": [{"id": 1, "page": "001", "x": 40.5, "y": 12.0, "categoria": "texto", "gravidade": "media",
@@ -25,7 +25,7 @@ from .documento import gravar
 
 CAMPOS_TEXTO = ("translation", "short", "action", "ocr_fixed")
 CAMPOS_FORMA = ("font", "quadro", "desl", "giro", "tamanho", "cor", "borda", "modo", "caixa")
-SEM_DESENHO = ("estado", "nota")        # mudar isto não muda a página
+SEM_DESENHO = ("estado", "nota", "visto")        # mudar isto não muda a página
 PRIMEIRO_NOVO = 1001                    # ids das caixas criadas à mão; os da detecção ficam abaixo
 JUNTA_S = 4.0                           # mudanças seguidas no mesmo campo (digitar, empurrar) viram um passo só
 MAX_PASSOS = 300
@@ -102,7 +102,7 @@ def mudar(work: Path, page, rotulo, fn, autor="você", juntar=False):
         if mud:
             agora = time.strftime("%Y-%m-%d %H:%M:%S")
             for cam, a, b in mud:
-                if cam[0] == "itens" and cam[2] not in ("quadro", "desl", "ia"):
+                if cam[0] == "itens" and cam[2] not in ("quadro", "desl", "ia", "visto"):
                     d["historico"].append({"quando": agora, "chave": cam[1], "campo": cam[2], "antes": a, "depois": b, "autor": autor})
             d["historico"] = d["historico"][-2000:]
             _empilhar(work, page, rotulo, mud, juntar)

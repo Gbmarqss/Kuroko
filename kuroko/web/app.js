@@ -183,7 +183,7 @@ async function telaObra(id, n) {
     const [cl, nome] = ETAPA[c.etapa] || ["", c.etapa];
     return `<tr><td><input type="checkbox" class="selc" value="${c.id}" ${c.etapa === "novo" || c.etapa === "pendente" ? "checked" : ""}></td>
       <td><b>Cap. ${esc(c.numero)}</b></td><td>${c.paginas}</td><td>${c.textos || "—"}</td>
-      <td>${c.revisar ? `<span class="tag av">${c.revisar}</span>` : '<span class="mu">0</span>'}</td>
+      <td>${c.revisar ? `<a class="tag av" href="#/obra/${enc(o.id)}/cap/${c.id}?modo=rev" title="Abrir a fila de revisão">${c.revisar}</a>` : '<span class="mu">0</span>'}</td>
       <td>${c.qc_abertos ? `<span class="tag er">${c.qc_abertos}</span>` : '<span class="mu">0</span>'}</td>
       <td><span class="tag ${cl}">${nome}</span></td>
       <td style="text-align:right;white-space:nowrap"><a class="btn peq" href="#/obra/${enc(o.id)}/cap/${c.id}">Abrir editor</a> ${c.textos ? `<a class="btn peq fant" href="#/obra/${enc(o.id)}/cap/${c.id}/exportar">Exportar</a>` : ""}
@@ -362,7 +362,7 @@ async function telaExportar(obra, cap, n) {
   $("#app").innerHTML = topo(`<a href="#/">Início</a> / <a href="#/obra/${enc(obra)}">${esc(o.nome)}</a> / <a href="#/obra/${enc(obra)}/cap/${cap}">Cap. ${esc(c.numero)}</a> / <b>Exportar</b>`) + `
     <div class="pagina"><div class="miolo" style="max-width:860px">
       <div class="cartao"><div class="cab"><h2>Antes de exportar</h2><span class="espaco"></span>${okTodos ? '<span class="tag ok">Tudo certo</span>' : '<span class="tag av">Há pontos em aberto</span>'}</div>
-        ${ex.checks.map((k) => `<div class="check"><span class="ponto ${k.ok ? "ok" : "av"}"></span><span style="flex:1">${esc(k.texto)}</span><span class="mu peq">${esc(k.detalhe)}</span></div>`).join("")}
+        ${ex.checks.map((k) => `<div class="check"><span class="ponto ${k.ok ? "ok" : "av"}"></span><span style="flex:1">${esc(k.texto)}</span>${!k.ok && k.modo ? `<a class="peq" href="#/obra/${enc(obra)}/cap/${cap}?modo=${k.modo}">${esc(k.detalhe)}</a>` : `<span class="mu peq">${esc(k.detalhe)}</span>`}</div>`).join("")}
         ${okTodos ? "" : `<div style="margin-top:10px"><a class="btn peq" href="#/obra/${enc(obra)}/cap/${cap}">Voltar ao editor</a></div>`}</div>
       <div class="cartao"><div class="cab"><h2>Arquivos</h2><span class="espaco"></span>
           <button class="btn" id="eAbrir">Abrir pasta</button><button class="btn pri" id="eGerar" title="Redesenha o capítulo com todas as edições e gera CBZ e PDF de prova">Gerar de novo com as edições</button></div>
