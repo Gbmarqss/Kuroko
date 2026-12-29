@@ -1016,7 +1016,7 @@ def gerar_fatias(obra: str, cap: str, saida: str):
 # ------------------------------------------------------------------ prova para o cliente (prova.py, link.py)
 def _pacote(obra, cap):
     root = pasta_obra(obra); cdir = pasta_cap(obra, cap); _livre(obra, cap); _tudo_traduzido(cdir, "a prova"); bib = _json(root / "biblia.json", {})
-    return root, cdir, prova.montar(cdir, f"{bib.get('series', root.name)} · Capítulo {cap[3:].lstrip("0") or "0"}", _formato_cap(cdir, bib) == TIRA)
+    return root, cdir, prova.montar(cdir, f"{bib.get('series', root.name)} · Capítulo {cap[3:].lstrip('0') or '0'}", _formato_cap(cdir, bib) == TIRA)
 
 
 @app.get("/api/obras/{obra}/cap/{cap}/prova")
