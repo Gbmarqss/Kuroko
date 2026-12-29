@@ -28,7 +28,7 @@ Um modo por função da equipe. O painel da direita mostra só o que aquela pess
 | Modo | Quem usa | O que tem |
 |---|---|---|
 | **Tradução** | tradutor | original (dá para corrigir o OCR), tradução, versão curta, manter ou só apagar o original, pedir a tradução de um texto só à IA, falas anterior e seguinte, termos do glossário que aparecem no texto (com aviso quando a tradução não usa o termo), nota da IA, nota interna |
-| **Revisão** | revisor | original × tradução, diferença entre o texto da IA e o editado, **por que conferir** (confiança baixa, não coube, inglês que sobrou...), revisado/aprovado, comentários, histórico do texto |
+| **Revisão** | revisor | **fila do capítulo inteiro**: só os textos com motivo para conferir, com o motivo escrito; tradução editável ali mesmo; aprovar já leva ao próximo; comentários e histórico ([como a fila escolhe](revisao.md#fila-de-revisão)) |
 | **Letreiramento** | letrista | mover, redimensionar e girar o texto direto na página; fonte, tamanho, cor, contorno e maiúsculas; pincel de limpeza; se coube no balão e os avisos da página |
 | **QC** | controle de qualidade | clique na página para marcar um problema no lugar exato, com categoria e gravidade; estados aberto → corrigido → verificado; aprovar a página |
 

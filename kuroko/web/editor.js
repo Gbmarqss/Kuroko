@@ -12,13 +12,14 @@ export async function telaEditor(obra, cap, vigente) {
   const [dados, fontes] = await Promise.all([api(base), api("/api/fontes")]);
   vigente();
   const st = { d: dados, pag: 0, sel: null, multi: new Set(), modo: localStorage.getItem("kuroko.modo") || "trad", vista: "trad", filtro: "todos",
-    zoom: dados.formato === "tira" ? "largura" : "ajustar", ferr: "sel", pinc: { modo: "apagar", r: 14, cor: "#ffffff" }, caixas: true,
+    zoom: dados.formato === "tira" ? "largura" : "ajustar", ferr: "sel", pinc: { modo: "apagar", r: 14, cor: "#ffffff" }, caixas: true, filaRev: true,
     sujo: false, salvando: 0, desenhando: false, lendo: false, segurando: false, job: null, qcSel: null };
   const pq = () => st.d.paginas[st.pag];
   const kDe = (pg) => st.d.paginas.findIndex((p) => p.id === pg);
   const itemDe = (pg, id) => st.d.paginas[kDe(pg)]?.itens.find((i) => i.id === id);
   const itemSel = () => pq()?.itens.find((i) => i.id === st.sel);
   const h = new URLSearchParams(location.hash.split("?")[1] || "");
+  if (h.get("modo") && MODOS.some(([k]) => k === h.get("modo"))) st.modo = h.get("modo");
   if (h.get("p")) st.pag = Math.max(0, kDe(h.get("p")));
   const tira = st.d.formato === "tira";
 
@@ -29,8 +30,7 @@ export async function telaEditor(obra, cap, vigente) {
      <button class="btn ico fant" id="bAjuda" title="Atalhos (?)">?</button>`) + `
     <div class="editor" id="ed">
       <aside class="lateral">
-        <div class="filtros"><div class="seg" id="filtro" style="width:100%">
-          <button data-f="todos" title="Todos os textos da página">Todos</button><button data-f="revisar" title="Só os que precisam de atenção">Atenção</button><button data-f="sfx" title="Só onomatopeias">SFX</button></div></div>
+        <div class="filtros"><div class="seg" id="filtro" style="width:100%"></div></div>
         <div class="roteiro" id="roteiro"></div>
         <div class="paginas-min" id="miniaturas"></div>
       </aside>
@@ -48,11 +48,11 @@ export async function telaEditor(obra, cap, vigente) {
     <footer class="status" id="status"></footer>`;
   ligarTema();
 
-  const precisa = (i) => !PRONTOS.includes(i.estado) && (acaoDe(i) === "pendente" || i.revisar || i.coube === false || i.lint.length > 0 || (i.confianca != null && i.confianca < 0.6 && !("translation" in i.editado)));
+  const precisa = (i) => i.conferir;      // decidido no servidor (duvidas.py), com os motivos em i.motivos
   const acaoDe = (i) => i.editado.action ?? ("translation" in i.editado && i.acao === "pendente" ? "translate" : i.acao);
   const textoAtual = (i) => i.editado.translation ?? i.traducao;
   const curtaAtual = (i) => i.editado.short ?? ("translation" in i.editado ? "" : i.curta);
-  const visiveis = () => pq().itens.filter((i) => st.filtro === "todos" || (st.filtro === "revisar" ? precisa(i) : i.sfx || i.tipo === "text_free"));
+  const visiveis = () => pq().itens.filter((i) => st.filtro === "todos" || st.modo === "rev" || (st.filtro === "revisar" ? precisa(i) : i.sfx || i.tipo === "text_free"));
 
   // o palco cuida do que é desenhado e arrastado sobre as páginas (palco.js)
   const palco = criarPalco($("#palco"), st, {
@@ -70,7 +70,11 @@ export async function telaEditor(obra, cap, vigente) {
   const pintaModos = () => { $$("#modos button").forEach((b) => b.classList.toggle("on", b.dataset.m === st.modo)); $("#ed").dataset.modo = st.modo; };
   const pintaSegs = () => {
     $$("#vista button").forEach((b) => b.classList.toggle("on", b.dataset.v === st.vista));
-    $$("#filtro button").forEach((b) => b.classList.toggle("on", b.dataset.f === st.filtro));
+    const nFila = st.d.paginas.reduce((n, p) => n + p.itens.filter(precisa).length, 0);
+    const fs = st.modo === "rev" ? [["fila", `Fila${nFila ? ` (${nFila})` : ""}`, "O que conferir no capítulo inteiro"], ["pagina", "Página", "Todos os textos da página"]]
+      : [["todos", "Todos", "Todos os textos da página"], ["revisar", "Atenção", "Só os que precisam de atenção"], ["sfx", "SFX", "Só onomatopeias"]];
+    const on = st.modo === "rev" ? (st.filaRev ? "fila" : "pagina") : st.filtro;
+    $("#filtro").innerHTML = fs.map(([f, n, dica]) => `<button data-f="${f}" title="${dica}" class="${f === on ? "on" : ""}">${n}</button>`).join("");
     for (const [id, f] of [["fSel", "sel"], ["fNova", "nova"], ["fPinc", "pincel"]]) $("#" + id).classList.toggle("on", st.ferr === f);
     $("#ferrs").hidden = ["rev", "qc"].includes(st.modo) || st.vista === "cel";
     $("#bCaixas").classList.toggle("on", st.caixas);
@@ -81,22 +85,22 @@ export async function telaEditor(obra, cap, vigente) {
 
   // ================================================================ lista de textos e miniaturas
   function pintaRoteiro() {
-    const its = visiveis(), p = pq(), faltam = st.d.paginas.filter((x) => !x.lida || !x.traduzida);
-    $("#roteiro").innerHTML = its.length ? its.map((i) => {
-      const t = textoAtual(i), ac = acaoDe(i), tags = [];
-      if (ac === "pendente") tags.push('<span class="tag er">sem tradução</span>');
-      if (i.coube === false) tags.push('<span class="tag er">não coube</span>');
-      if (ac !== "pendente" && i.coube !== false && precisa(i)) tags.push('<span class="tag av">conferir</span>');
+    const p = pq(), faltam = st.d.paginas.filter((x) => !x.lida || !x.traduzida), its = naFila() ? fila() : visiveis().map((i) => ({ k: st.pag, i }));
+    let pagAntes = -1;
+    $("#roteiro").innerHTML = its.length ? its.map(({ k, i }) => {
+      const t = textoAtual(i), ac = acaoDe(i), tags = [], m = i.motivos.find((x) => x.grave) || i.motivos[0], sep = naFila() && k !== pagAntes ? `<div class="sep-pag">Página ${+st.d.paginas[k].id}</div>` : "";
+      pagAntes = k;
+      if (precisa(i) && m) tags.push(`<span class="tag ${m.grave ? "er" : "av"}" title="${esc(i.motivos.map((x) => x.texto).join("; "))}">${esc(m.texto)}</span>`);
       if (i.sfx) tags.push('<span class="tag">SFX</span>');
       if (PRONTOS.includes(i.estado)) tags.push(`<span class="tag ok">${ESTADOS[i.estado]}</span>`);
       if (i.comentarios.length) tags.push(`<span class="tag ac">💬 ${i.comentarios.length}</span>`);
       const fim = { keep: "(mantém o original)", limpar: "(só apaga o original)" }[ac];
-      return `<div class="fala ${i.id === st.sel || st.multi.has(i.id) ? "sel" : ""}" data-id="${i.id}"><span class="n">${i.rot}</span><div style="min-width:0">
+      return sep + `<div class="fala ${k === st.pag && (i.id === st.sel || st.multi.has(i.id)) ? "sel" : ""}" data-k="${k}" data-id="${i.id}"><span class="n">${i.rot}</span><div style="min-width:0">
         <div class="o">${esc(i.editado.ocr_fixed ?? i.ocr) || "—"}</div><div class="t ${t || fim ? "" : "vaz"}">${fim ? `<span class="mu">${fim}</span>` : esc(t) || "sem tradução"}</div>
         ${tags.length ? `<div class="tags">${tags.join("")}</div>` : ""}</div></div>`;
-    }).join("") : `<div class="vazio-painel">${st.filtro !== "todos" ? "Nada com esse filtro." : p.lida ? "Nenhum texto nesta página." : "Esta página ainda não foi traduzida."}
+    }).join("") : naFila() && p.lida ? '<div class="vazio-painel">Fila vazia.</div>' : `<div class="vazio-painel">${st.modo !== "rev" && st.filtro !== "todos" ? "Nada com esse filtro." : p.lida ? "Nenhum texto nesta página." : "Esta página ainda não foi traduzida."}
         ${!p.lida && st.filtro === "todos" ? `<br><br><button class="btn" id="bTradPag" title="Lê os textos e pede a tradução à IA escolhida na tela inicial">${faltam.length > 1 ? `Traduzir as ${faltam.length} páginas que faltam` : "Traduzir esta página"}</button>` : ""}</div>`;
-    $$("#roteiro .fala").forEach((f) => f.addEventListener("click", (e) => (e.shiftKey || e.ctrlKey || e.metaKey ? marcar(st.pag, +f.dataset.id) : selecionar(+f.dataset.id))));
+    $$("#roteiro .fala").forEach((f) => f.addEventListener("click", (e) => (e.shiftKey || e.ctrlKey || e.metaKey ? marcar(+f.dataset.k, +f.dataset.id) : irItem(+f.dataset.k, +f.dataset.id))));
     $("#bTradPag") && ($("#bTradPag").onclick = () => tarefa({ paginas: faltam.map((x) => x.id) }));
     $("#roteiro .sel")?.scrollIntoView({ block: "nearest" });
   }
@@ -157,13 +161,13 @@ export async function telaEditor(obra, cap, vigente) {
       const r = await trocarTermo(obra, t); if (!r) return;
       st.d.glossario = r.glossario; fim && fim(); aviso(r.textos.length ? `Trocado em ${r.textos.length} texto(s)` : "Glossário atualizado");
       const j = r.jobs.find((x) => x.capitulos.includes(cap)); if (j) { st.job = j; vigiar(); }
-      pintaPainel();
+      pintaPainel(); conferirFila();
     } catch (e) { aviso(e.message, true); }
   }
-  function novoTermo() {
+  function novoTermo(orig, trad) {
     const sel = (e) => (e ? e.value.slice(e.selectionStart, e.selectionEnd).trim() : "");
-    modal(`<h2>Termo do glossário</h2><label class="campo"><span>Original</span><input type="text" id="tO" value="${esc(sel($("#fOcr")))}"></label>
-      <label class="campo"><span>Tradução</span><input type="text" id="tP" value="${esc(sel($("#fTrad")))}"></label>
+    modal(`<h2>Termo do glossário</h2><label class="campo"><span>Original</span><input type="text" id="tO" value="${esc(orig ?? sel($("#fOcr")))}"></label>
+      <label class="campo"><span>Tradução</span><input type="text" id="tP" value="${esc(trad ?? sel($("#fTrad")))}"></label>
       <div class="rodape"><button class="btn" id="tC">Cancelar</button><button class="btn pri" id="tS">Salvar</button></div>`, (j) => {
       const ir = () => {
         const term = $("#tO", j).value.trim(), para = $("#tP", j).value.trim(); if (!term || !para) return aviso("Preencha os dois campos", true);
@@ -184,6 +188,7 @@ export async function telaEditor(obra, cap, vigente) {
         <div class="linha"><button class="btn pri" id="mJ" title="Juntar (M)">Juntar</button><button class="btn perigo" id="mA" title="Apagar (Delete)">Apagar</button></div>`;
       $("#mJ").onclick = juntar; $("#mA").onclick = apagarCaixas; return;
     }
+    if (!i && naFila() && pq().lida && !fila().length) return painelFilaVazia(el);
     if (!i) { el.innerHTML = `<div class="vazio-painel">${st.ferr === "nova" ? "Arraste sobre a página para marcar onde fica o texto." : "Selecione um texto na página ou na lista."}</div>`; return; }
     ({ trad: painelTraducao, rev: painelRevisao, let: painelLetras })[st.modo](el, i, p);
   }
@@ -216,7 +221,7 @@ export async function telaEditor(obra, cap, vigente) {
     };
     for (const [c, e] of Object.entries(campos)) e.addEventListener("input", () => { tocados.add(c); st.sujo = true; pintaStatus(); clearTimeout(st.auto); st.auto = setTimeout(salvarCampos, 700); });
     $("#fAcao").onchange = async (e) => { const v = e.target.value; await salvarCampos(); await salvar(pg, id, { action: v === "translate" && !["keep", "limpar"].includes(itemDe(pg, id).acao) ? null : v }); pintaPainel(); };
-    pintaSugestao(); $("#fTermo").onmousedown = (e) => e.preventDefault(); $("#fTermo").onclick = novoTermo;      // não tira a seleção dos campos
+    pintaSugestao(); $("#fTermo").onmousedown = (e) => e.preventDefault(); $("#fTermo").onclick = () => novoTermo();      // não tira a seleção dos campos
     campos.trad.addEventListener("change", async () => { await salvarCampos(); verTermo(pg, id); });
     $("#fOk").onclick = async () => { await salvarCampos(); verTermo(pg, id); const a = itemDe(pg, id); if (a.estado === "rascunho") await salvar(pg, id, { estado: "traduzido" }); proximo(1, true); };
     $("#fIA").onclick = async () => {
@@ -228,26 +233,71 @@ export async function telaEditor(obra, cap, vigente) {
   }
 
   function painelRevisao(el, i, p) {
-    const ia = i.traducao, atual = textoAtual(i), motivos = [], pg = p.id, id = i.id;
-    if (acaoDe(i) === "pendente") motivos.push("a IA ainda não traduziu este texto");
-    if (i.confianca != null && i.confianca < 0.6) motivos.push(`confiança baixa da IA (${Math.round(i.confianca * 100)}%)`);
-    if (i.coube === false) motivos.push("o texto não coube no balão");
-    i.lint.forEach((l) => motivos.push(l));
+    const ia = i.traducao, atual = textoAtual(i), pg = p.id, id = i.id, ac = acaoDe(i), texto = ac === "translate" || ac === "pendente";
+    const faz = (m) => (m.usar ? `<button class="btn peq" data-usar="${esc(m.usar)}">Usar esta</button>` : m.term ? `<button class="btn peq" data-term="${esc(m.term)}" data-pt="${esc(m.pt)}" title="Se quem está errado é o glossário">Mudar o glossário</button>` : "");
     el.innerHTML = cabeca(i) + `
-      <div class="bloco"><div class="mu peq">Original</div><div class="orig">${esc(i.editado.ocr_fixed ?? i.ocr)}</div></div>
-      <div class="bloco"><div class="mu peq">Tradução ${i.editado.translation != null ? "(editada)" : "(IA)"}</div><div>${esc(atual) || '<span class="mu">—</span>'}</div>
-        ${i.editado.translation != null && ia && ia !== atual ? `<div class="diff peq" style="margin-top:6px"><span class="mu">IA:</span> <del>${esc(ia)}</del><br><span class="mu">Agora:</span> <ins>${esc(atual)}</ins></div>` : ""}</div>
-      ${motivos.length ? `<h3>Por que conferir</h3>${motivos.map((m) => `<div class="peq" style="margin-bottom:3px">• ${esc(m)}</div>`).join("")}` : '<div class="mu peq">Nenhum problema detectado automaticamente.</div>'}
-      <div class="linha" style="margin:14px 0"><button class="btn" id="rEd" title="Editar no modo Tradução (1)">Editar</button>
-        <button class="btn" id="rRev">Marcar revisado</button><button class="btn pri" id="rApr" title="Aprovar e ir para o próximo (Ctrl+Enter)">Aprovar</button></div>
-      <h3>Comentários</h3><div>${i.comentarios.map((c) => `<div class="coment"><div class="quem">${esc(c.autor)} · ${esc(c.quando)}</div>${esc(c.texto)}</div>`).join("") || '<div class="mu peq">Nenhum.</div>'}</div>
-      <textarea id="rCom" rows="2" placeholder="Escreva um comentário" style="margin-top:8px"></textarea>
+      ${i.motivos.length ? `<div class="motivos ${i.conferir ? "" : "visto"}">${i.motivos.map((m) => `<div class="${m.grave ? "grave" : ""}">${esc(m.texto)}${faz(m)}</div>`).join("")}</div>` : ""}
+      <div class="bloco"><div class="mu peq">Original</div><div class="orig">${esc(i.editado.ocr_fixed ?? i.ocr) || "—"}</div></div>
+      ${texto ? `<label class="campo"><span>Tradução</span><textarea id="rTrad" rows="4">${esc(atual)}</textarea></label>`
+        : `<div class="mu peq" style="margin-bottom:10px">${ac === "keep" ? "Mantém o original na página." : "Só apaga o original."} <button class="btn peq fant" id="rEd">Mudar</button></div>`}
+      ${i.editado.translation != null && ia && ia !== atual ? `<div class="diff peq" style="margin:-4px 0 12px"><span class="mu">A IA tinha escrito:</span> <del>${esc(ia)}</del></div>` : ""}
+      <div class="linha" style="margin-bottom:14px"><button class="btn pri" id="rApr" title="Aprovar como está e ir para o próximo (Ctrl+Enter)">Aprovar</button>
+        <button class="btn" id="rPula" title="Deixar para depois (J)">Pular</button></div>
+      <h3>Contexto</h3>${contexto(i)}
+      ${i.nota_ia ? `<h3>Nota da IA</h3><div class="peq mu">${esc(i.nota_ia)}</div>` : ""}
+      <h3>Comentários</h3><div>${i.comentarios.map((c) => `<div class="coment"><div class="quem">${esc(c.autor)} · ${esc(c.quando)}</div>${esc(c.texto)}</div>`).join("")}</div>
+      <textarea id="rCom" rows="2" placeholder="Escreva um comentário" style="margin-top:4px"></textarea>
       <button class="btn peq" id="rComOk" style="margin-top:6px">Comentar</button>
-      <h3>Histórico</h3>${st.d.historico.filter((x) => x.chave === `${pg}#${id}`).slice(-6).reverse().map((x) => `<div class="peq mu" style="margin-bottom:4px">${esc(x.quando.slice(5, 16))} · ${esc(x.campo)}: ${esc(String(x.depois ?? "automático").slice(0, 60))}</div>`).join("") || '<div class="mu peq">Sem mudanças.</div>'}`;
-    $("#rEd").onclick = () => trocarModo("trad");
-    $("#rRev").onclick = async () => { await salvar(pg, id, { estado: "revisado" }); pintaPainel(); };
-    $("#rApr").onclick = async () => { await salvar(pg, id, { estado: "aprovado" }); proximo(1); };
-    $("#rComOk").onclick = async () => { const t = $("#rCom").value.trim(); if (t) { await salvar(pg, id, { comentario: t }); pintaPainel(); } };
+      ${historico(pg, id)}`;
+    const campo = $("#rTrad"), libera = () => ($("#rApr").disabled = !!campo && !campo.value.trim()); let tocado = false; libera();
+    const mudanca = () => { const a = itemDe(pg, id), v = campo?.value; return !tocado || !a || v === textoAtual(a) ? {} : { translation: v === a.traducao && a.traducao ? null : v }; };
+    const gravar = async (mais = {}) => { clearTimeout(st.auto); const mud = { ...mudanca(), ...mais }; tocado = false; st.sujo = false; if (Object.keys(mud).length) await salvar(pg, id, mud); else pintaStatus(); };
+    campo?.addEventListener("input", () => { tocado = true; libera(); st.sujo = true; pintaStatus(); clearTimeout(st.auto); st.auto = setTimeout(gravar, 700); });
+    st.salvarAgora = gravar;
+    $("#rEd") && ($("#rEd").onclick = () => trocarModo("trad"));
+    $("#rPula").onclick = () => proximo(1);
+    $("#rApr").onclick = async (e) => { e.target.disabled = true; const alvo = seguinte(1); await gravar({ estado: "aprovado" }); naFila() ? irFila(alvo) : proximo(1); };
+    $$("[data-usar]", el).forEach((b) => (b.onclick = async () => { campo.value = b.dataset.usar; tocado = true; await gravar(); pintaPainel(); }));
+    $$("[data-term]", el).forEach((b) => (b.onclick = () => novoTermo(b.dataset.term, b.dataset.pt)));
+    $("#rComOk").onclick = async () => { const t = $("#rCom").value.trim(); if (t) { await gravar({ comentario: t }); pintaPainel(); } };
+  }
+  const historico = (pg, id) => {
+    const h = st.d.historico.filter((x) => x.chave === `${pg}#${id}`).slice(-6).reverse();
+    return h.length ? `<h3>Histórico</h3>${h.map((x) => `<div class="peq mu" style="margin-bottom:4px">${esc(x.quando.slice(5, 16))} · ${esc(x.campo)}: ${esc(String(x.depois ?? "automático").slice(0, 60))}</div>`).join("")}` : "";
+  };
+
+  // ---------------------------------------------------------------- fila de revisão: os textos do capítulo com algum motivo para conferir
+  const naFila = () => st.modo === "rev" && st.filaRev;
+  const naVez = (k, i) => k === st.pag && i.id === st.sel;
+  const fila = () => st.d.paginas.flatMap((p, k) => p.itens.filter((i) => precisa(i) || naVez(k, i)).map((i) => ({ k, i })));      // o texto aberto fica na lista até sair dele
+  function seguinte(d) {
+    const f = fila(), n = f.findIndex((x) => naVez(x.k, x.i)), outros = f.filter((x) => precisa(x.i) && !naVez(x.k, x.i));
+    if (!outros.length) return null;
+    const ord = (x) => x.k * 1e5 + st.d.paginas[x.k].itens.indexOf(x.i), aqui = n >= 0 ? ord(f[n]) : st.pag * 1e5 - .5;
+    return d > 0 ? outros.find((x) => ord(x) > aqui) || outros[0] : outros.findLast((x) => ord(x) < aqui) || outros.at(-1);      // dá a volta: o que foi pulado reaparece
+  }
+  async function irFila(x) {
+    if (x) return irItem(x.k, x.i.id);
+    if (itemSel() && precisa(itemSel())) return pintaRoteiro();                 // só falta este
+    await selecionar(null); await conferirFila();
+  }
+  // um conserto pode resolver ou criar motivos em outras páginas (glossário, falas repetidas)
+  async function conferirFila() {
+    const d = await api(base).catch(() => null); if (!d || st.saiu) return;
+    for (const p of d.paginas) for (const i of p.itens) { const a = itemDe(p.id, i.id); if (a) { a.motivos = i.motivos; a.conferir = i.conferir; } }
+    st.d.paginas.forEach((_, k) => palco.pintar(k)); pintaRoteiro(); pintaMiniaturas(); pintaSegs(); pintaStatus(); if (!emCampo() && !st.sujo) pintaPainel();
+  }
+  function painelFilaVazia(el) {
+    const falta = st.d.paginas.filter((p) => p.traduzida && !p.aprovada);
+    el.innerHTML = `<div class="vazio-painel"><b style="color:var(--tx)">Nada para conferir</b><div style="margin:8px 0 18px">A fila acha o que dá para conferir por regra. Ela não entende o sentido: leia o capítulo uma vez antes de entregar.</div>
+      <div class="linha" style="justify-content:center;flex-wrap:wrap"><button class="btn pri" id="rLer">Ler o capítulo</button>
+        ${falta.length ? `<button class="btn" id="rTodas">Aprovar ${falta.length === 1 ? "a página" : `as ${falta.length} páginas`}</button>` : `<a class="btn" href="#/obra/${enc(obra)}/cap/${cap}/exportar">Exportar</a>`}</div></div>`;
+    $("#rLer").onclick = () => { trocarModo("qc"); irPagina(0); };
+    $("#rTodas") && ($("#rTodas").onclick = async (e) => {
+      e.target.disabled = true;
+      try { for (const p of falta) { await api(`${base}/paginas/${p.id}/aprovar`, { method: "POST", body: { aprovada: true } }); p.aprovada = true; } } catch (x) { aviso(x.message, true); }
+      pintaMiniaturas(); pintaPainel(); pintaStatus();
+    });
   }
 
   function painelLetras(el, i, p) {
@@ -377,7 +427,7 @@ export async function telaEditor(obra, cap, vigente) {
         if (st.saiu) break;
         if (r.ocupado) { st.espera = true; clearTimeout(st.tEsp); st.tEsp = setTimeout(() => { st.espera = false; desenhar(p); }, 4000); continue; }
         if (r.job) { st.job = r.job; vigiar(); continue; }
-        aplicar(r); if (st.modo !== "trad" && !emCampo()) pintaPainel();
+        aplicar(r); if (st.modo !== "trad" && !emCampo() && !st.sujo) pintaPainel();
       } catch (e) { aviso(`Não deu para atualizar a página: ${e.message}`, true); }
     }
     st.desenhando = false; pintaStatus();
@@ -511,6 +561,7 @@ export async function telaEditor(obra, cap, vigente) {
     const its = visiveis(); if (qual && its.length) selecionar((qual === "fim" ? its.at(-1) : its[0]).id, foco);
   }
   function proximo(d, foco = false) {
+    if (naFila()) return irFila(seguinte(d));
     const its = visiveis(), k = its.findIndex((i) => i.id === st.sel), n = k + d;
     if (!its.length || (n >= its.length && k >= 0)) return d > 0 && st.pag < st.d.paginas.length - 1 && irPagina(st.pag + 1, "ini", foco);
     if (n < 0 && st.pag > 0) return irPagina(st.pag - 1, "fim", foco);
@@ -521,8 +572,11 @@ export async function telaEditor(obra, cap, vigente) {
     st.modo = m; localStorage.setItem("kuroko.modo", m);
     if (["rev", "qc"].includes(m) || (m === "trad" && st.ferr === "pincel")) st.ferr = "sel";
     if (st.multi.size && ["rev", "qc"].includes(m)) st.multi.clear();
-    pintaModos(); pintaSegs(); pintaPainel(); palco.marcar(); palco.cursor(); flutuante(); pintaStatus();
+    pintaModos(); pintaSegs(); pintaRoteiro(); pintaPainel(); palco.marcar(); palco.cursor(); flutuante(); pintaStatus();
+    if (naFila()) { abrirFila(); conferirFila(); }
   }
+  // abre já no primeiro texto a conferir, da página atual em diante
+  function abrirFila() { if (!itemSel() || !precisa(itemSel())) { const x = seguinte(1); if (x) irItem(x.k, x.i.id); else if (!itemSel()) pintaPainel(); } }
   function ferramenta(f) {
     if (st.vista === "cel" || ["rev", "qc"].includes(st.modo)) return;
     if (f !== "sel" && st.vista === "orig") trocarVista("trad");
@@ -540,7 +594,7 @@ export async function telaEditor(obra, cap, vigente) {
     const ids = alvos(), r = palco.retangulo(ids); if (!r) return;
     const f = document.createElement("div"); f.className = "flutuante"; f.id = "flut";
     const b = (id, ico, dica) => `<button class="btn ico peq fant" data-fa="${id}" title="${dica}" aria-label="${dica}">${ICO[ico]}</button>`;
-    f.innerHTML = st.modo === "rev" ? '<button class="btn peq fant" data-fa="ed" title="Editar a tradução">Editar</button><button class="btn peq fant" data-fa="ok">Revisado</button>'
+    f.innerHTML = st.modo === "rev" ? '<button class="btn peq fant" data-fa="apr" title="Aprovar como está e ir para o próximo (Ctrl+Enter)">Aprovar</button><button class="btn peq fant" data-fa="ok" title="Conferido, falta alguém aprovar">Revisado</button>'
       : ids.length > 1 ? b("jun", "juntar", "Juntar as caixas (M)") + b("del", "apagar", "Apagar as caixas (Delete)")
         : b("div", "dividir", "Dividir em duas (D)") + b("del", "apagar", "Apagar a caixa; o original fica na página (Delete)");
     const c = $("#centro").getBoundingClientRect(); $("#centro").append(f); const fr = f.getBoundingClientRect();
@@ -549,8 +603,8 @@ export async function telaEditor(obra, cap, vigente) {
     f.style.left = `${Math.max(8, Math.min(r.left - c.left, c.width - fr.width - 8))}px`; f.style.top = `${Math.min(y, lim)}px`;
     f.onclick = (e) => {
       const a = e.target.closest("[data-fa]")?.dataset.fa;
-      if (a === "ed") trocarModo("trad"); if (a === "div") dividir(); if (a === "jun") juntar(); if (a === "del") apagarCaixas();
-      if (a === "ok") salvar(pq().id, st.sel, { estado: "revisado" }).then(pintaPainel);
+      if (a === "apr") $("#rApr")?.click(); if (a === "div") dividir(); if (a === "jun") juntar(); if (a === "del") apagarCaixas();
+      if (a === "ok") { const x = seguinte(1), seguir = naFila(); salvar(pq().id, st.sel, { ...(st.sujo ? { translation: $("#rTrad").value } : {}), estado: "revisado" }).then(() => (seguir ? irFila(x) : pintaPainel())); }
     };
   }
 
@@ -569,7 +623,8 @@ export async function telaEditor(obra, cap, vigente) {
   // ================================================================ comandos
   $$("#modos button").forEach((b) => (b.onclick = () => trocarModo(b.dataset.m)));
   $$("#vista button").forEach((b) => (b.onclick = () => trocarVista(b.dataset.v)));
-  $$("#filtro button").forEach((b) => (b.onclick = () => { st.filtro = b.dataset.f; pintaSegs(); pintaRoteiro(); }));
+  const filtrar = (f) => { if (st.modo === "rev") { st.filaRev = f === "fila"; if (st.filaRev) abrirFila(); } else st.filtro = f; pintaSegs(); pintaRoteiro(); pintaPainel(); };
+  $("#filtro").onclick = (e) => { const f = e.target.closest("[data-f]")?.dataset.f; if (f) filtrar(f); };
   $("#fSel").onclick = () => ferramenta("sel"); $("#fNova").onclick = () => ferramenta("nova"); $("#fPinc").onclick = () => ferramenta("pincel");
   $("#bDesf").onclick = () => voltar("desfazer"); $("#bRef").onclick = () => voltar("refazer");
   $("#zMenos").onclick = () => palco.zoom(1 / 1.2); $("#zMais").onclick = () => palco.zoom(1.2);
@@ -588,8 +643,8 @@ export async function telaEditor(obra, cap, vigente) {
     ["Ver original", "O", () => trocarVista("orig")], ["Ver tradução", "T", () => trocarVista("trad")], ["Lado a lado", "L", () => trocarVista("lado")],
     ...(tira ? [["Prévia no celular", "C", () => trocarVista("cel")]] : []), ["Mostrar ou esconder as caixas", "B", verCaixas],
     ["Página inteira na tela", "Ctrl+0", () => mudarZoom("ajustar")], ["Tamanho real", "Ctrl+1", () => mudarZoom(1)],
-    ["Só o que precisa de atenção", "A", () => { st.filtro = st.filtro === "revisar" ? "todos" : "revisar"; pintaSegs(); pintaRoteiro(); }],
-    ["Editar a tradução do texto escolhido", "Enter", () => { if (st.modo !== "trad") trocarModo("trad"); $("#fTrad")?.focus(); }],
+    ["Só o que precisa de atenção", "A", () => filtrar(st.modo === "rev" ? (st.filaRev ? "pagina" : "fila") : st.filtro === "revisar" ? "todos" : "revisar")],
+    ["Editar a tradução do texto escolhido", "Enter", () => { if (!["trad", "rev"].includes(st.modo)) trocarModo("trad"); ($("#fTrad") || $("#rTrad"))?.focus(); }],
     ["Redesenhar esta página", "R", () => desenhar(pq().id)], ["Acrescentar páginas", "", () => acrescentar(st.pag + 1)],
     ["Exportar capítulo", "", () => (location.hash = `#/obra/${enc(obra)}/cap/${cap}/exportar`)], ["Alternar tema claro/escuro", "", trocarTema], ["Atalhos", "?", ajuda],
   ];
@@ -650,7 +705,7 @@ export async function telaEditor(obra, cap, vigente) {
 
   function pintaTudo() { pintaModos(); pintaSegs(); pintaRoteiro(); pintaMiniaturas(); pintaPainel(); pintaStatus(); flutuante(); }
   palco.refazer(); palco.irPara(st.pag); pintaTudo();
-  const its = visiveis(); if (its.length) selecionar(its[0].id);
+  const its = visiveis(); if (naFila() && !h.get("p")) abrirFila(); else if (its.length) selecionar(its[0].id);
 
   return () => {
     if (st.sujo && st.salvarAgora) st.salvarAgora();

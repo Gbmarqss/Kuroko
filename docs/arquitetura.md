@@ -30,6 +30,7 @@ páginas ─► tira (só webtoon) ─► detect ─► sfx (2ª passada) ─►
 | `kuroko/run.py` | executa um capítulo de ponta a ponta |
 | `kuroko/batch.py` | lote de capítulos, biblioteca por obra, CBZ com `ComicInfo.xml` |
 | `kuroko/provedores.py` | provedores sem chave do Kuroko: Claude Code e Codex CLI oficiais (subprocesso sem ferramentas), Gemini ([IA sem chave](ia-sem-chave.md)) |
+| `kuroko/duvidas.py` | por que conferir um texto: regras da [fila de revisão](revisao.md#fila-de-revisão), usadas pelo editor, pela lista de capítulos e pela tela de exportar |
 | `kuroko/revisao.py` | edições humanas (`work/revisao.json`): texto, forma, estado, comentários, QC, histórico e desfazer; aplicadas por cima da IA |
 | `kuroko/edicao.py` | caixas criadas, juntadas, divididas e apagadas, e o pincel; a página "efetiva" que as outras etapas usam |
 | `kuroko/paginas.py` | mover, apagar, acrescentar e trocar páginas, levando junto tudo o que se sabe delas |

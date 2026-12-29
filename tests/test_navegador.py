@@ -117,3 +117,17 @@ def test_termo_trocado_no_balao_vale_para_a_obra(tela, cap):
     t.fill("#fTrad", "O GRÊMIO!"); t.locator("#fTrad").blur(); t.wait_for_selector("#sSim"); assert "Grêmio" in t.locator("#sugestao").inner_text()
     t.click("#sSim"); t.wait_for_selector("#tA"); assert "GUERRA DA GRÊMIO" in t.locator("#modal").inner_text(); t.click("#tA"); t.wait_for_selector("text=Trocado em 1 texto(s)")
     assert revisao.ler(cap / "work")["itens"]["002#1"]["translation"] == "GUERRA DA GRÊMIO" and "Grêmio" in t.locator("#painel").inner_text()
+
+
+def test_fila_de_revisao(tela, cap):
+    t, w = tela, cap / "work"; falas(cap, ("THERE ARE 12 OF THEM!", "SÃO 21!"), ("ARE YOU COMING?", "VOCÊ VEM."))
+    from conftest import responder_tudo
+    responder_tudo(cap); t.goto(t.url.split("?")[0] + "?modo=rev"); t.reload(); t.wait_for_selector("#roteiro .fala.sel")
+    n = lambda: int(t.evaluate("() => (document.querySelector('#filtro .on').innerText.match(/\\d+/) || [0])[0]")); total = n()
+    assert "número 12" in t.locator(".motivos").inner_text() and t.locator("#roteiro .sep-pag").count() >= 2
+    t.keyboard.press("Enter"); t.keyboard.press("Control+a"); t.keyboard.type("SÃO 12!"); t.keyboard.press("Control+Enter")
+    t.wait_for_function(f"() => !document.querySelector('#filtro .on').innerText.includes('({total})')"); pronto(t)
+    a = revisao.ler(w)["itens"]["001#1"]; assert a["translation"] == "SÃO 12!" and a["estado"] == "aprovado" and n() == total - 1
+    assert t.locator("#roteiro .fala.sel").count() == 1 and "SÃO 12!" not in t.locator("#roteiro").inner_text()      # já está no próximo
+    t.keyboard.press("Escape"); t.click("#filtro [data-f=pagina]"); assert "VOCÊ" in t.locator("#roteiro").inner_text() or t.locator("#roteiro .fala").count()
+    t.click("#filtro [data-f=fila]"); t.wait_for_selector("#roteiro .sep-pag")

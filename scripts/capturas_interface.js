@@ -26,7 +26,13 @@ const cap = '#/obra/Kuroko%20Demo/cap/cap001';
   await ir(cap, 'escuro', 'trad'); await pg.waitForSelector('.fala'); await pg.click('.fala >> nth=3'); await foto('editor-escuro.png');
   await ir(cap, 'claro', 'trad'); await pg.waitForSelector('.fala'); await pg.click('.fala >> nth=3'); await foto('editor-claro.png');
   await ir(cap, 'claro', 'let'); await pg.waitForSelector('.fala'); await pg.click('.fala >> nth=3'); await foto('letreiramento.png');
-  await ir(cap, 'claro', 'rev'); await pg.waitForSelector('.fala'); await pg.click('.fala >> nth=1'); await foto('revisao.png');
+  // dois erros de propósito para a fila ter o que mostrar; desfeitos em seguida
+  const api = (url, method, corpo) => pg.evaluate(([u, m, c]) => fetch(u, { method: m, headers: { 'Content-Type': 'application/json' }, body: c && JSON.stringify(c) }).then((r) => { if (!r.ok) throw new Error(u + ' ' + r.status); }), [url, method, corpo]);
+  const item = '/api/obras/Kuroko%20Demo/cap/cap001';
+  await api(item + '/itens/001/1', 'PUT', { translation: 'ATRASADO.' }); await api(item + '/itens/001/4', 'PUT', { translation: 'W-WAIT... I FORGOT MY TICKET!' });
+  await api(item + '/paginas/001/desenhar', 'POST');
+  await ir(cap, 'claro', 'rev'); await pg.waitForSelector('.motivos'); await foto('revisao.png');
+  await api(item + '/historico/desfazer', 'POST'); await api(item + '/historico/desfazer', 'POST'); await api(item + '/paginas/001/desenhar', 'POST');
   await ir(cap, 'claro', 'qc'); await pg.waitForSelector('.fala'); await pg.keyboard.press('l'); await foto('qc-lado-a-lado.png');
   await ir(cap + '/exportar', 'claro'); await pg.waitForSelector('#ePsd'); await pg.locator('#eRot').evaluate((e) => e.closest('.cartao').scrollIntoView({ block: 'end' })); await semCaminho('~/Kuroko/Kuroko Demo');
   await foto('exportar.png');
