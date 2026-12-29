@@ -133,31 +133,39 @@ def principal():
     return "cpu"
 
 
-def _diagnostico():
-    import numpy as np
+def medir():
+    """[(provider, ms por página ou None)] da detecção em cada opção instalada, numa página de teste."""
     from PIL import Image, ImageDraw
-    print(f"MANGA_DEVICE={pedido()}")
-    print("Providers do ONNX Runtime instalados:", ", ".join(NOME.get(p, p) for p in disponiveis()))
-    print("Ordem que o Kuroko vai tentar:", " → ".join(NOME.get(p, p) for p in candidatos()))
     from . import detect
-    img = Image.new("RGB", (1200, 1700), "white")
-    d = ImageDraw.Draw(img)
+    img = Image.new("RGB", (1200, 1700), "white"); d = ImageDraw.Draw(img); out = []; antes = os.environ.get("MANGA_DEVICE")
     for i in range(4):
         d.ellipse((100, 100 + i * 380, 700, 400 + i * 380), outline="black", width=4)
         d.text((250, 230 + i * 380), "HELLO THERE!", fill="black")
-    alvos = [p for p in candidatos()]
-    for p in alvos:
-        os.environ["MANGA_DEVICE"] = CURTO[p]
+    try:
+        for p in [p for p in PROVEDORES.values() if p in disponiveis()] + [CPU]:
+            os.environ["MANGA_DEVICE"] = CURTO[p]; detect._sess = None
+            try:
+                detect.detect(img)                      # aquece
+                t = time.time()
+                for _ in range(3):
+                    detect.detect(img)
+                out.append((p, (time.time() - t) / 3 * 1000 if USO.get("deteccao") == p else None))
+            except Exception as e:
+                _avisa(f"{NOME.get(p, p)}: falhou ({str(e)[:150]})"); out.append((p, None))
+    finally:
         detect._sess = None
-        try:
-            detect.detect(img)  # aquece
-            t = time.time()
-            for _ in range(3):
-                detect.detect(img)
-            ms = (time.time() - t) / 3 * 1000
-            print(f"  detecção em {NOME.get(USO['deteccao'], USO['deteccao'])}: {ms:.0f} ms por página")
-        except Exception as e:
-            print(f"  {NOME.get(p, p)}: falhou ({str(e)[:150]})")
+        os.environ.pop("MANGA_DEVICE", None) if antes is None else os.environ.update(MANGA_DEVICE=antes)
+    return out
+
+
+def _diagnostico():
+    from .config import terminal_utf8
+    terminal_utf8()
+    print(f"MANGA_DEVICE={pedido()}")
+    print("Providers do ONNX Runtime instalados:", ", ".join(NOME.get(p, p) for p in disponiveis()))
+    print("Ordem que o Kuroko vai tentar:", " → ".join(NOME.get(p, p) for p in candidatos()))
+    for p, ms in medir():
+        print(f"  detecção em {NOME.get(p, p)}: " + (f"{ms:.0f} ms por página" if ms else "não funcionou"))
     for a in AVISOS:
         print("  aviso:", a)
 

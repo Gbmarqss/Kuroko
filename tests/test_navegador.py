@@ -109,6 +109,8 @@ def test_roteiro_e_psd_na_tela_de_exportar(tela, cap, tmp_path):
 
 def test_termo_trocado_no_balao_vale_para_a_obra(tela, cap):
     t = tela; falas(cap, ("THE GUILD!", "A GUILDA!"), ("GUILD WAR", "GUERRA DA GUILDA")); url = t.url.split("#")[0]
+    from conftest import responder_tudo
+    responder_tudo(cap)
     t.goto(f"{url}#/obra/Obra Teste"); t.wait_for_selector("[data-est=tratamento]"); t.select_option("[data-est=tratamento]", "voce"); t.wait_for_selector("text=Estilo salvo")
     assert json.loads((cap.parents[1] / "biblia.json").read_text(encoding="utf-8"))["estilo"] == {"tratamento": "voce"} and "não gasta de novo" in t.locator("#est").inner_text()
     t.goto(f"{url}#/obra/Obra Teste/cap/cap001"); t.wait_for_selector("#roteiro .fala"); t.click("#roteiro .fala"); t.wait_for_selector("#fTrad")

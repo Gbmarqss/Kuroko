@@ -144,16 +144,19 @@ def _ocr(d, page, it):
 
 def _cortar_texto(texto, parte):
     """Divide o texto perto da fração `parte`, de preferência no fim de uma frase."""
-    pal = texto.split()
+    sep = "" if re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", texto) else " "      # japonês e chinês não separam palavras
+    pal = texto.split() if sep else list("".join(texto.split()))
     if len(pal) < 2:
         return texto, ""
-    alvo = parte * len(" ".join(pal))
+    alvo = parte * len(sep.join(pal))
 
     def custo(k):
-        dist = abs(len(" ".join(pal[:k])) - alvo) / max(1, len(texto))
-        return dist - (0.25 if re.search(r"[.!?…]['\"”’)]*$", pal[k - 1]) else 0.08 if pal[k - 1][-1] in ",;:—-" else 0)
+        dist = abs(len(sep.join(pal[:k])) - alvo) / max(1, len(texto))
+        if not sep and pal[k] in "。、！？!?…」』）ーっゃゅょッャュョ":      # nunca começa a segunda metade
+            return dist + 1
+        return dist - (0.25 if re.search(r"[.!?…。！？」』]['\"”’)]*$", pal[k - 1]) else 0.08 if pal[k - 1][-1] in ",;:—-、" else 0)
     k = min(range(1, len(pal)), key=custo)
-    return " ".join(pal[:k]), " ".join(pal[k:])
+    return sep.join(pal[:k]), sep.join(pal[k:])
 
 
 def _corte(it):

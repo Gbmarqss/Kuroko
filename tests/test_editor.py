@@ -360,3 +360,26 @@ def test_renomear_e_apagar_obra(cli, cap):
     assert (lib / "Ação 2" / "Ação 2 - Cap. 001 [PT-BR].cbz").exists() and not (lib / "Obra Teste").exists()
     assert cli.get("/api/obras/Ação 2").json()["nome"] == "Ação: 2"
     assert cli.delete("/api/obras/Ação 2").status_code == 200 and [o["id"] for o in cli.get("/api/obras").json()] == ["Outra"]
+
+
+def test_dividir_texto_sem_espacos():
+    assert edicao._cortar_texto("待ってくれ！俺も行く", .5) == ("待ってくれ！", "俺も行く")
+    a, b = edicao._cortar_texto("ちょっと待っていて", .5); assert a and b and a + b == "ちょっと待っていて" and b[0] not in "っょ"
+    assert edicao._cortar_texto("HELLO", .5) == ("HELLO", "") and edicao._cortar_texto("WAIT! COME HERE", .4) == ("WAIT!", "COME HERE")
+
+
+@pytest.mark.parametrize("falha", ["replace", "unlink"])
+def test_trocar_imagem_que_falha_mantem_a_original(tmp_path, monkeypatch, falha):
+    from pathlib import Path
+    from kuroko import paginas
+    cap = pagina_falsa(tmp_path); (cap / "input" / "001.png").unlink(); velha = cap / "input" / "001.jpg"
+    Image.new("RGB", (400, 600), "red").save(velha); antes = velha.read_bytes(); original = Path.unlink
+    def preso(*a, **k):
+        raise PermissionError("em uso")
+    if falha == "replace":
+        monkeypatch.setattr(paginas.os, "replace", preso)
+    else:
+        monkeypatch.setattr(Path, "unlink", lambda self, *a, **k: preso() if self.suffix == ".jpg" else original(self, *a, **k))
+    with pytest.raises(ValueError):
+        paginas.trocar(cap, "001", Image.new("RGB", (400, 600), "blue"), True)
+    assert velha.read_bytes() == antes and [f.name for f in (cap / "input").iterdir()] == ["001.jpg"]

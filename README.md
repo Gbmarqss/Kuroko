@@ -47,9 +47,17 @@ A ideia é essa: uma tradução que parece que sempre esteve ali.
 
 A IA entra só onde precisa: corrigir o OCR e traduzir. Todo o resto roda no seu computador.
 
-## Instalação rápida
+## Instalação
 
-Requer **Python 3.10+**. Funciona só com CPU.
+### Windows
+
+Baixe o `Kuroko-...-instalador.exe` na página de [versões](https://github.com/Gbmarqss/Kuroko/releases) e abra. Não precisa de Python, terminal nem senha de administrador, e funciona sem placa de vídeo.
+
+O instalador ainda não tem assinatura digital, então o Windows pode avisar "O Windows protegeu o computador": clique em **Mais informações** e **Executar assim mesmo**. Para conferir o arquivo, compare com o `.sha256` da mesma página ([detalhes](docs/instalacao.md#windows-instalador)).
+
+### Pelo código (Windows, Linux e Mac)
+
+Requer **Python 3.11+**. Funciona só com CPU.
 
 ```bash
 git clone https://github.com/Gbmarqss/kuroko.git

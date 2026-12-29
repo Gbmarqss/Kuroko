@@ -8,6 +8,8 @@ import csv, difflib, json, os, re, shutil, subprocess, sys, threading, time
 from contextlib import contextmanager
 from pathlib import Path
 
+from .config import SEM_TERMINAL
+
 ETAPAS = {}
 
 
@@ -69,7 +71,7 @@ class Monitor:
         while not self._fim.wait(self.passo):
             try:
                 out = subprocess.run([self.smi, "--query-gpu=utilization.gpu,memory.used,memory.total,power.draw",
-                                      "--format=csv,noheader,nounits"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5).stdout
+                                      "--format=csv,noheader,nounits"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, **SEM_TERMINAL).stdout
                 vals = [float(x) if x.strip() not in ("[N/A]", "N/A") else 0.0 for x in out.splitlines()[0].split(",")]
                 self.amostras.append(vals)
             except Exception:
