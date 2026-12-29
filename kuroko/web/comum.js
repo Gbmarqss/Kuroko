@@ -63,6 +63,29 @@ export const escolherArquivos = (varios = true, aceita = "") => new Promise((ok)
   i.onchange = () => ok([...i.files]); i.oncancel = () => ok([]); i.click();
 });
 
+// ---------------------------------------------------------------- termos do glossário
+// Um termo mudou de tradução: mostra onde a forma antiga ainda está, a pessoa escolhe, e a troca é feita.
+// Devolve a resposta da API, ou null se a pessoa desistir.
+export async function trocarTermo(obra, t) {
+  const url = `/api/obras/${enc(obra)}/glossario/termo`, { textos } = await api(url, { method: "POST", body: t });
+  if (!textos.length) return api(url, { method: "POST", body: { ...t, aplicar: true } });
+  let r = null;
+  await new Promise((ok) => modal(`<h2>${esc(t.term)}: “${esc(t.de)}” vira “${esc(t.para)}”</h2>
+    <div class="mu peq" style="margin-bottom:8px">O glossário muda e os textos marcados também. Confira o artigo e a concordância.</div>
+    <div class="rolagem">${textos.map((m, i) => `<label class="mudanca"><span class="linha" style="align-items:flex-start"><input type="checkbox" checked data-t="${i}"><span class="mu peq">${+m.cap.slice(3)} · ${+m.pagina} · ${m.rot}</span></span>
+      <span><del>${esc(m.antes)}</del><br>${esc(m.depois)}</span></label>`).join("")}</div>
+    <div class="rodape"><button class="btn" id="tX">Cancelar</button><button class="btn pri" id="tA"></button></div>`, (j) => {
+    aoFechar = ok; const marc = () => $$("[data-t]", j).filter((c) => c.checked), conta = () => ($("#tA", j).textContent = marc().length ? `Trocar em ${marc().length}` : "Só no glossário");
+    conta(); $$("[data-t]", j).forEach((c) => (c.onchange = conta)); $("#tX", j).onclick = fecharModal;
+    $("#tA", j).onclick = async (e) => {
+      const quais = marc().map((c) => textos[+c.dataset.t]).map((m) => [m.cap, m.pagina, m.id]); e.target.disabled = true;
+      try { r = await api(url, { method: "POST", body: { ...t, aplicar: true, textos: quais } }); } catch (x) { aviso(x.message, true); }
+      fecharModal();
+    };
+  }));
+  return r;
+}
+
 // ---------------------------------------------------------------- tema e barra do topo
 export const tema = { get: () => localStorage.getItem("kuroko.tema") || (matchMedia("(prefers-color-scheme: light)").matches ? "claro" : "escuro") };
 export function aplicarTema(t) { document.documentElement.dataset.tema = t; localStorage.setItem("kuroko.tema", t); }

@@ -36,6 +36,7 @@ A ideia é essa: uma tradução que parece que sempre esteve ali.
 | Corrige o OCR e traduz | LLM só com **texto**, em blocos; recorte da imagem só para trechos duvidosos | **sim** (barato) |
 | Confere a tradução | regras: inglês que sobrou ("B-BUT"), caixa alta, tradução vazia | não |
 | Escolhe a fonte | compara o traço das letras com 41 fontes livres; no máximo 3 fontes por capítulo, iguais em toda a obra | não |
+| Lembra das suas escolhas | estilo da obra (você/tu, honoríficos), suas correções como exemplo e troca de termo em todos os capítulos ([detalhes](docs/interface.md#o-que-o-kuroko-aprende-com-você)) | não |
 | Continua no Photoshop e no Word | PSD em camadas com texto editável; roteiro em Word ou planilha que volta para o editor ([detalhes](docs/interface.md#continuar-em-outro-programa)) | não |
 | Aceita webtoon e manhwa | junta os arquivos numa tira, tira os cortes de cima dos balões e exporta fatias no tamanho da plataforma ([detalhes](docs/webtoon.md)) | não |
 | Apaga o original | refaz a cor do balão, inclusive preto, colorido ou em degradê; [LaMa](https://huggingface.co/ogkalu/lama-manga-onnx-dynamic) só onde o fundo é simples | não (modelo local) |

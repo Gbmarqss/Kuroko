@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import config, edicao, fila, paginas, revisao, roteiro, tira
+from . import config, custo, edicao, fila, memoria, paginas, revisao, roteiro, tira
 from .documento import PAGINA, TIRA, Documento, abrir_rgb, gravar
 from .lang import ROTULO
 from .fila import ESTUDIO, JOBS, Job
@@ -244,7 +244,7 @@ def obra(obra: str):
     caps = sorted((root / "capitulos").glob("cap*"), key=lambda c: float(c.name[3:] or 0))
     return {"id": root.name, "nome": bib.get("series", root.name), "lang": bib.get("lang", "en"),
             "to": bib.get("lang_dst", "pt-br"), "leitura": bib.get("leitura"), "credito": bib.get("credito", ""), "formato": bib.get("formato", PAGINA),
-            "glossario": bib.get("glossary", []), "capitulos": [_resumo_cap(c) for c in caps],
+            "glossario": bib.get("glossary", []), "estilo": bib.get("estilo", {}), "correcoes": len(memoria.correcoes(root / "capitulos" / "cap" / "work", 0)), "capitulos": [_resumo_cap(c) for c in caps],
             "jobs": [j.info() for j in JOBS.values() if j.obra == root.name][-10:]}
 
 
@@ -305,6 +305,47 @@ async def salvar_glossario(obra: str, req: Request):
     bib["glossary"] = [g for g in (await req.json()) if g.get("term")]
     bp.write_text(json.dumps(bib, ensure_ascii=False, indent=1), encoding="utf-8")
     return {"ok": True}
+
+
+@app.put("/api/obras/{obra}/estilo")
+def salvar_estilo(obra: str, d: dict = Body(...)):
+    """Vale para o que a IA traduzir daqui para a frente."""
+    bp = pasta_obra(obra) / "biblia.json"; bib = _json(bp, {}); bib["estilo"] = _tentar(memoria.conferir_estilo, d)
+    gravar(bp, json.dumps(bib, ensure_ascii=False, indent=1))
+    return bib["estilo"]
+
+
+@app.get("/api/obras/{obra}/correcoes")
+def ver_correcoes(obra: str):
+    """O que vai para a IA como exemplo do jeito da pessoa."""
+    return [{"original": o, "ia": i, "voce": v} for o, i, v in reversed(memoria.correcoes(pasta_obra(obra) / "capitulos" / "cap" / "work"))]
+
+
+@app.post("/api/obras/{obra}/glossario/termo")
+def mudar_termo(obra: str, d: dict = Body(...)):
+    """Muda a tradução de um termo no glossário e, se a pessoa quiser, nos textos já traduzidos da obra.
+    Sem "aplicar", só mostra onde a forma antiga ainda está. "textos" = [[capítulo, página, id]] escolhidos."""
+    root = pasta_obra(obra); bp = root / "biblia.json"; bib = _json(bp, {})
+    term, de, para = (" ".join(str(d.get(k) or "").split()) for k in ("term", "de", "para"))
+    if not term or not para:
+        raise HTTPException(400, "preencha o termo e a tradução")
+    achados = []
+    for c in sorted((root / "capitulos").glob("cap*"), key=lambda c: float(c.name[3:] or 0)) if de else []:
+        achados += [{"cap": c.name, **m} for m in memoria.trocas(_paginas(c, bib), term, de, para)]
+    if not d.get("aplicar"):
+        return {"textos": achados}
+    querem = {tuple(t) for t in d.get("textos", [])}; achados = [m for m in achados if (m["cap"], m["pagina"], m["id"]) in querem]
+    bib = _json(bp, {}); bib["glossary"] = memoria.por_termo(bib.get("glossary", []), term, para); gravar(bp, json.dumps(bib, ensure_ascii=False, indent=1)); jobs = []
+    for c in dict.fromkeys(m["cap"] for m in achados):
+        pags = roteiro.aplicar(root / "capitulos" / c / "work", [m for m in achados if m["cap"] == c], _autor(), f"termo “{term}”")
+        jobs.append(fila.enfileirar(Job(root.name, _serie(root), [c], sistema()["provedor_padrao"], True, pags, tipo="redesenhar")))
+    return {"textos": achados, "glossario": bib["glossary"], "jobs": jobs}
+
+
+@app.post("/api/obras/{obra}/estimar")
+def estimar(obra: str, d: dict = Body(...)):
+    caps = [c for c in d.get("capitulos", []) if re.fullmatch(r"cap\d+(\.\d+)?", str(c))]
+    return custo.estimar(lib(), [pasta_cap(obra, c) for c in caps], d.get("provedor") or "")
 
 
 def _baixar(dados, nome, tipo):
@@ -594,6 +635,15 @@ async def editar_item(obra: str, cap: str, pg: str, iid: int, req: Request):
         raise HTTPException(404, "caixa não encontrada")
     it = revisao.editar(work, pg, iid, ok, autor=_autor()); r = _depois(cdir, bib, pg)
     return {**it, "pagina_aprovada": r["pagina"]["aprovada"], **r}
+
+
+@app.get("/api/obras/{obra}/cap/{cap}/itens/{pg}/{iid}/termo")
+def termo_mudado(obra: str, cap: str, pg: str, iid: int):
+    """Depois de uma edição: a pessoa trocou a tradução de um termo do glossário?"""
+    cdir, bib, _ = _pagina(obra, cap, pg); it = next((i for p in _paginas(cdir, bib, pg) for i in p["itens"] if i["id"] == iid), None)
+    if not it or "translation" not in it["editado"]:
+        return None
+    return memoria.sugerir(it["traducao"], it["editado"]["translation"], roteiro.original(it), bib.get("glossary", []))
 
 
 def _ids(d):

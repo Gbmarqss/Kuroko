@@ -183,7 +183,8 @@ def resumo_texto(m, titulo=""):
         f"(fala {t['fala']}, livre/SFX {t['texto_livre']}; +{t['sfx_2a_passada']} SFX na 2ª passada, {t['sfx_nao_lidos']} não lidos)",
         f"│ OCR: confiança média {o['confianca_media']} · {o['leituras_suspeitas']} leituras suspeitas · {o['sem_leitura']} sem leitura",
         f"│ IA: {ia['calls']} pedidos agora ({ia['blocos_cache']} blocos do cache, {ia['blocos_pendentes']} pendentes) · "
-        f"tokens agora {ia['in']:,} entrada / {ia['out']:,} saída · total com cache {ia['in_total']:,} / {ia['out_total']:,}",
+        f"tokens agora {ia['in']:,} entrada / {ia['out']:,} saída · total com cache {ia['in_total']:,} / {ia['out_total']:,}"
+        + (f" · custou US$ {ia['usd']:.4f}" if ia.get("usd") else ""),
         f"│     recortes de imagem {ia['recortes_imagem']} · escalados {ia['escalados']} · modelos {ia['models'] or '-'}"
         + (f" · {ia['falhas']} respostas inválidas ({ia['in_falhas']:,}/{ia['out_falhas']:,} tokens perdidos)" if ia.get("falhas") else ""),
         f"│ Correções da IA: OCR corrigido em {ia['ocr_corrigido']}/{ia['textos_respondidos']} textos "

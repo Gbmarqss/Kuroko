@@ -157,7 +157,7 @@ def _colunas(cab, nomes):
     return {k: next(i for i, c in enumerate(cab) if c in ops) for k, ops in nomes.items() if any(c in ops for c in cab)}
 
 
-def _igual(t):
+def comparavel(t):
     """Para comparar: o Word troca sozinho aspas, reticências e travessões; isso não conta como edição."""
     for a, b in (("…", "..."), ("“", '"'), ("”", '"'), ("‘", "'"), ("’", "'"), ("–", "-"), ("—", "-"), ("--", "-"), ("\u00a0", " ")):
         t = t.replace(a, b)
@@ -183,11 +183,11 @@ def comparar(pags, roteiro):
     """O que muda se o roteiro for aplicado. Linha sem tradução não apaga nada."""
     its = {f"{p['id']}#{it['id']}": (p["id"], it) for p in pags for it in p["itens"]}; por_original = {}
     for k, (_, it) in its.items():
-        por_original.setdefault(_igual(original(it)), []).append(k)
+        por_original.setdefault(comparavel(original(it)), []).append(k)
     mudam, iguais, vazias, perdidas = {}, 0, 0, []
     for l in roteiro:
-        k = l["codigo"]; o = None if l["original"] is None else _igual(l["original"])
-        if o is not None and (k not in its or _igual(original(its[k][1])) != o):
+        k = l["codigo"]; o = None if l["original"] is None else comparavel(l["original"])
+        if o is not None and (k not in its or comparavel(original(its[k][1])) != o):
             cand = por_original.get(o, []); k = cand[0] if o and len(cand) == 1 else None
         if k not in its:
             if l["traducao"]:
@@ -196,14 +196,14 @@ def comparar(pags, roteiro):
         pg, it = its[k]; antes = em_vigor(it)
         if not l["traducao"]:
             vazias += bool(antes)
-        elif _igual(l["traducao"]) == _igual(antes):
+        elif comparavel(l["traducao"]) == comparavel(antes):
             iguais += 1
         else:
             mudam[k] = {"pagina": pg, "id": it["id"], "rot": it["rot"], "original": original(it), "antes": antes, "depois": l["traducao"]}
     return {"mudam": list(mudam.values()), "iguais": iguais, "vazias": vazias, "perdidas": perdidas}
 
 
-def aplicar(work, mudam, autor="você"):
+def aplicar(work, mudam, autor="você", rotulo="roteiro trazido de fora"):
     """Grava as traduções novas. Cada página é um passo de desfazer. Devolve as páginas mudadas."""
     pags = list(dict.fromkeys(m["pagina"] for m in mudam))
     for pg in pags:
@@ -213,7 +213,7 @@ def aplicar(work, mudam, autor="você"):
                     it = d["itens"].setdefault(revisao.chave(pg, m["id"]), {}); it["translation"] = m["depois"]; it.pop("short", None)
                     if it.get("action") or not m["antes"]:
                         it["action"] = "translate"
-        revisao.mudar(work, pg, "roteiro trazido de fora", fn, autor)
+        revisao.mudar(work, pg, rotulo, fn, autor)
     return pags
 
 

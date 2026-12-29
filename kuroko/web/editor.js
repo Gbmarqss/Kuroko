@@ -1,6 +1,6 @@
 // Editor do capítulo: rolagem contínua das páginas, 4 modos por papel, edição direta sobre a imagem.
 // Toda edição é gravada na hora e a página é redesenhada pelo servidor; o que aparece aqui é a página final.
-import { $, $$, esc, enc, ESTADOS, api, aviso, modal, fecharModal, perguntar, menu, escolherArquivos, ligarTema, trocarTema, topo, ICO } from "./comum.js";
+import { $, $$, esc, enc, ESTADOS, api, aviso, modal, fecharModal, perguntar, menu, escolherArquivos, trocarTermo, ligarTema, trocarTema, topo, ICO } from "./comum.js";
 import { criarPalco } from "./palco.js";
 
 const MODOS = [["trad", "Tradução"], ["rev", "Revisão"], ["let", "Letreiramento"], ["qc", "QC"]];
@@ -135,6 +135,43 @@ export async function telaEditor(obra, cap, vigente) {
     const o = (i.ocr || "").toLowerCase();
     return st.d.glossario.filter((g) => g.term && o.includes(g.term.toLowerCase()));
   }
+  const usa = (g, t) => t.toLowerCase().includes((g.pt || g.translation || "").toLowerCase());
+  // depois de editar: a pessoa trocou a tradução de um termo do glossário? Oferece levar para a obra toda
+  const termosVistos = new Set();
+  async function verTermo(pg, id) {
+    const a = itemDe(pg, id), k = `${pg}#${id}|${a?.editado.translation}`;
+    if (!a || a.editado.translation == null || termosVistos.has(k)) return;
+    termosVistos.add(k); const s = await api(`${base}/itens/${pg}/${id}/termo`).catch(() => null);
+    if (s && !termosVistos.has(`${s.term}|${s.para}`)) { st.sugestao = s; pintaSugestao(); }
+  }
+  function pintaSugestao() {
+    const el = $("#sugestao"), s = st.sugestao; if (!el) return;
+    el.innerHTML = s ? `<div class="sugestao"><div style="margin-bottom:8px"><b>${esc(s.term)}</b> era “${esc(s.de)}” e você escreveu “${esc(s.para)}”. Usar na obra toda?</div>
+      <div class="linha"><button class="btn peq pri" id="sSim">Usar sempre</button><button class="btn peq" id="sNao">Só aqui</button></div></div>` : "";
+    if (!s) return;
+    const fim = () => { termosVistos.add(`${s.term}|${s.para}`); st.sugestao = null; pintaSugestao(); };
+    $("#sNao").onclick = fim; $("#sSim").onclick = () => mudarTermo(s, fim);
+  }
+  async function mudarTermo(t, fim) {
+    try {
+      const r = await trocarTermo(obra, t); if (!r) return;
+      st.d.glossario = r.glossario; fim && fim(); aviso(r.textos.length ? `Trocado em ${r.textos.length} texto(s)` : "Glossário atualizado");
+      const j = r.jobs.find((x) => x.capitulos.includes(cap)); if (j) { st.job = j; vigiar(); }
+      pintaPainel();
+    } catch (e) { aviso(e.message, true); }
+  }
+  function novoTermo() {
+    const sel = (e) => (e ? e.value.slice(e.selectionStart, e.selectionEnd).trim() : "");
+    modal(`<h2>Termo do glossário</h2><label class="campo"><span>Original</span><input type="text" id="tO" value="${esc(sel($("#fOcr")))}"></label>
+      <label class="campo"><span>Tradução</span><input type="text" id="tP" value="${esc(sel($("#fTrad")))}"></label>
+      <div class="rodape"><button class="btn" id="tC">Cancelar</button><button class="btn pri" id="tS">Salvar</button></div>`, (j) => {
+      const ir = () => {
+        const term = $("#tO", j).value.trim(), para = $("#tP", j).value.trim(); if (!term || !para) return aviso("Preencha os dois campos", true);
+        const g = st.d.glossario.find((x) => x.term.trim().toLowerCase() === term.toLowerCase()), de = g ? g.pt || g.translation || "" : ""; fecharModal(); mudarTermo({ term, de: de === para ? "" : de, para });
+      };
+      $("#tC", j).onclick = fecharModal; $("#tS", j).onclick = ir; $$("input", j).forEach((c) => (c.onkeydown = (e) => { if (e.key === "Enter") ir(); }));
+    });
+  }
   const cabeca = (i) => `<div class="linha" style="margin-bottom:10px"><b>Texto ${i.rot}</b><span class="tag">${i.tipo === "text_bubble" ? "balão" : "fora do balão"}</span>
       ${i.sfx ? '<span class="tag">SFX</span>' : ""}<span class="espaco"></span><span class="tag ${PRONTOS.includes(i.estado) ? "ok" : ""}">${ESTADOS[i.estado] || i.estado}</span></div>`;
 
@@ -153,14 +190,15 @@ export async function telaEditor(obra, cap, vigente) {
 
   function painelTraducao(el, i, p) {
     const gl = glosDe(i), ac = acaoDe(i), id = i.id, pg = p.id, texto = ac === "translate" || ac === "pendente";
-    el.innerHTML = cabeca(i) + `
+    el.innerHTML = `<div id="sugestao"></div>` + cabeca(i) + `
       <label class="campo"><span>Original</span><textarea id="fOcr" rows="2" title="Corrija se a leitura automática errou" placeholder="${st.lendo ? "Lendo o texto…" : ""}">${esc(i.editado.ocr_fixed ?? i.ocr)}</textarea></label>
       <label class="campo"><span>Tradução</span><textarea id="fTrad" rows="4" ${texto ? "" : "disabled"}>${esc(textoAtual(i))}</textarea></label>
       <label class="campo"><span>Versão curta (só se a completa não couber)</span><input type="text" id="fCurta" value="${esc(curtaAtual(i))}" ${texto ? "" : "disabled"}></label>
       <label class="campo"><span>O que fazer</span><select id="fAcao"><option value="translate">Traduzir</option><option value="keep" ${ac === "keep" ? "selected" : ""}>Manter o original</option><option value="limpar" ${ac === "limpar" ? "selected" : ""}>Só apagar o original</option></select></label>
       <div class="linha" style="margin-bottom:14px"><button class="btn pri" id="fOk" title="Confirmar e ir para o próximo (Ctrl+Enter)">Confirmar</button>
         <button class="btn" id="fIA" title="Traduz só este texto com a IA escolhida na tela inicial">${ac === "pendente" ? "Traduzir com a IA" : "Traduzir de novo"}</button></div>
-      ${gl.length ? `<h3>Glossário</h3>${gl.map((g) => `<div class="peq"><b>${esc(g.term)}</b> → ${esc(g.pt || g.translation || "")}</div>`).join("")}` : ""}
+      <div class="linha"><h3>Glossário</h3><span class="espaco"></span><button class="btn ico peq fant" id="fTermo" title="Guardar um termo no glossário. O que estiver selecionado nos campos já vem preenchido" aria-label="Guardar um termo no glossário">${ICO.mais}</button></div>
+      ${gl.map((g) => `<div class="peq" style="margin-bottom:3px"><b>${esc(g.term)}</b> → ${esc(g.pt || g.translation || "")} ${texto && textoAtual(i) && !usa(g, textoAtual(i)) ? '<span class="tag av">não usado aqui</span>' : ""}</div>`).join("") || '<div class="peq mu">Nenhum termo neste texto.</div>'}
       <h3>Contexto</h3>${contexto(i)}
       ${i.nota_ia ? `<h3>Nota da IA</h3><div class="peq mu">${esc(i.nota_ia)}</div>` : ""}
       <h3>Nota interna</h3><textarea id="fNota" rows="2" placeholder="Visível só para a equipe">${esc(i.nota)}</textarea>`;
@@ -178,7 +216,9 @@ export async function telaEditor(obra, cap, vigente) {
     };
     for (const [c, e] of Object.entries(campos)) e.addEventListener("input", () => { tocados.add(c); st.sujo = true; pintaStatus(); clearTimeout(st.auto); st.auto = setTimeout(salvarCampos, 700); });
     $("#fAcao").onchange = async (e) => { const v = e.target.value; await salvarCampos(); await salvar(pg, id, { action: v === "translate" && !["keep", "limpar"].includes(itemDe(pg, id).acao) ? null : v }); pintaPainel(); };
-    $("#fOk").onclick = async () => { await salvarCampos(); const a = itemDe(pg, id); if (a.estado === "rascunho") await salvar(pg, id, { estado: "traduzido" }); proximo(1, true); };
+    pintaSugestao(); $("#fTermo").onmousedown = (e) => e.preventDefault(); $("#fTermo").onclick = novoTermo;      // não tira a seleção dos campos
+    campos.trad.addEventListener("change", async () => { await salvarCampos(); verTermo(pg, id); });
+    $("#fOk").onclick = async () => { await salvarCampos(); verTermo(pg, id); const a = itemDe(pg, id); if (a.estado === "rascunho") await salvar(pg, id, { estado: "traduzido" }); proximo(1, true); };
     $("#fIA").onclick = async () => {
       await salvarCampos();
       if ("translation" in itemDe(pg, id).editado && await perguntar("Traduzir de novo?", "A tradução que você escreveu neste texto será trocada pela da IA. Dá para desfazer.", [["ok", "Traduzir", "pri"]]) !== "ok") return;

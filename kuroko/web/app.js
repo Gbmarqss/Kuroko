@@ -1,5 +1,5 @@
 // Kuroko — interface local (sem build). Rotas e telas Início, Obra e Exportar; o editor fica em editor.js.
-import { $, $$, esc, enc, LANGS, ETAPA, api, aviso, modal, fecharModal, perguntar, menu, escolherArquivos, ligarTema, topo, quando, ICO } from "./comum.js";
+import { $, $$, esc, enc, LANGS, ETAPA, api, aviso, modal, fecharModal, perguntar, menu, escolherArquivos, trocarTermo, ligarTema, topo, quando, ICO } from "./comum.js";
 import { telaEditor } from "./editor.js";
 
 // ---------------------------------------------------------------- roteamento
@@ -137,6 +137,14 @@ function apagarObra(o) {
   });
 }
 
+const ops = (lista, sel) => lista.map(([v, t]) => `<option value="${v}" ${v === (sel || "") ? "selected" : ""}>${t}</option>`).join("");
+const dolar = (v) => (v < 0.01 ? "menos de US$ 0,01" : `cerca de US$ ${v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+function previsao(e) {
+  if (!e.paginas) return "A IA já respondeu estes capítulos: não gasta de novo.";
+  const pags = `${e.paginas} ${e.paginas === 1 ? "página" : "páginas"}`;
+  if (e.tipo === "api") return e.usd == null ? `${pags} para a IA, sem preço conhecido para este modelo` : `${pags} para a IA, ${dolar(e.usd)}`;
+  return `${pags} para ${{ plano: "a IA, no limite do seu plano", chave: "a IA, na cota da sua chave", local: "a IA local, sem custo", manual: "responder" }[e.tipo]}`;
+}
 async function telaObra(id, n) {
   const [o, sis] = await Promise.all([api(`/api/obras/${enc(id)}`), api("/api/sistema")]);
   vigente(n);
@@ -163,11 +171,16 @@ async function telaObra(id, n) {
           <label class="linha mu peq" title="Usa a detecção e o OCR já feitos; só pede à IA o que falta"><input type="checkbox" id="pular"> Reaproveitar OCR</label>
           <select id="provSel" style="width:auto">${sis.provedores.map((p) => `<option value="${p.id}" ${p.id === sis.provedor_padrao ? "selected" : ""} ${p.pronto ? "" : "disabled"}>${esc(p.nome)}${p.pronto ? "" : " (não configurado)"}</option>`).join("")}</select>
           <button class="btn pri" id="bTrad" ${prontos.length ? "" : "disabled"}>Traduzir selecionados</button></div>
-          ${prontos.length ? "" : '<div class="mu peq" style="text-align:right;margin-top:6px">Configure uma IA na tela inicial.</div>'}` : ""}
+          <div class="mu peq" id="est" style="text-align:right;margin-top:6px">${prontos.length ? "" : "Configure uma IA na tela inicial."}</div>` : ""}
       </div>
       <div class="cartao" id="filaC"><h2>Fila</h2><div id="fila" class="mu">Nada rodando.</div></div>
     </div>
     <div>
+      <div class="cartao"><h2>Estilo da tradução</h2>
+        ${o.to === "pt-br" ? `<label class="campo"><span>Tratamento</span><select data-est="tratamento">${ops([["", "A IA decide"], ["voce", "Você"], ["tu", "Tu"]], o.estilo.tratamento)}</select></label>` : ""}
+        <label class="campo"><span>Honoríficos (-san, -kun, -nim)</span><select data-est="honorificos">${ops([["", "A IA decide"], ["manter", "Manter"], ["adaptar", "Trocar pelo tom ou por um tratamento"]], o.estilo.honorificos)}</select></label>
+        <label class="campo"><span>Recado para a IA</span><textarea data-est="recado" rows="2" maxlength="600" placeholder="Ex.: sem palavrão; a Mika fala gíria">${esc(o.estilo.recado || "")}</textarea></label>
+        <div class="linha mu peq">${o.correcoes ? `<span>Você corrigiu ${o.correcoes} ${o.correcoes === 1 ? "tradução" : "traduções"}. A IA aprende com as últimas.</span><span class="espaco"></span><button class="btn peq fant" id="bCorr">Ver</button>` : "<span>As correções que você fizer no editor viram exemplo para a IA.</span>"}</div></div>
       <div class="cartao"><div class="cab"><h2>Glossário da obra</h2><span class="espaco"></span><button class="btn peq" id="gAdd">Adicionar</button>
           <button class="btn ico peq fant" id="gMais" title="Glossário em planilha" aria-label="Glossário em planilha">${ICO.pontos}</button></div>
         <div class="mu peq" style="margin-bottom:8px">Nomes e termos fixos. A IA recebe esta lista em todo capítulo.</div>
@@ -185,7 +198,25 @@ async function telaObra(id, n) {
   };
   pintaGlos();
   $("#gAdd").onclick = () => { glos.push({ term: "", pt: "" }); pintaGlos(); $("#gSalvar").hidden = false; $$("#glos input").at(-2)?.focus(); };
-  $("#gSalvar").onclick = async () => { await api(`/api/obras/${enc(id)}/glossario`, { method: "PUT", body: glos }); $("#gSalvar").hidden = true; aviso("Glossário salvo"); };
+  let salvo = glos.map((g) => ({ ...g }));
+  $("#gSalvar").onclick = async () => {
+    try {
+      await api(`/api/obras/${enc(id)}/glossario`, { method: "PUT", body: glos }); $("#gSalvar").hidden = true; aviso("Glossário salvo");
+      const mudou = glos.flatMap((g) => { const v = salvo.find((x) => x.term === g.term); return v?.pt && g.pt && v.pt !== g.pt ? [{ term: g.term, de: v.pt, para: g.pt }] : []; });
+      salvo = glos.map((g) => ({ ...g }));
+      for (const t of mudou) { const r = await trocarTermo(id, t); if (r?.jobs.length) { aviso(`Trocado em ${r.textos.length} texto(s)`); acompanhar(); } }
+    } catch (e) { aviso(e.message, true); }
+  };
+  // estilo: salvo a cada mudança
+  $$("[data-est]").forEach((c) => (c.onchange = async () => {
+    try { await api(`/api/obras/${enc(id)}/estilo`, { method: "PUT", body: Object.fromEntries($$("[data-est]").map((x) => [x.dataset.est, x.value])) }); aviso("Estilo salvo. Vale para o que for traduzido daqui para a frente"); }
+    catch (e) { aviso(e.message, true); }
+  }));
+  $("#bCorr") && ($("#bCorr").onclick = async () => {
+    const cs = await api(`/api/obras/${enc(id)}/correcoes`);
+    modal(`<h2>O que a IA recebe como exemplo</h2><div class="rolagem">${cs.map((c) => `<div class="mudanca" style="grid-template-columns:1fr"><div><div class="mu peq">${esc(c.original)}</div><del>${esc(c.ia)}</del><div>${esc(c.voce)}</div></div></div>`).join("")}</div>
+      <div class="rodape"><button class="btn" id="cX">Fechar</button></div>`, (j) => ($("#cX", j).onclick = fecharModal));
+  });
   const trazerGlos = async () => {
     const [f] = await escolherArquivos(false, ".csv,.docx"); if (!f) return;
     const fd = new FormData(); fd.append("arquivo", f);
@@ -206,7 +237,15 @@ async function telaObra(id, n) {
   $("#bAdd").onclick = () => adicionarCap(o);
   $("#fmtSel").onchange = async (e) => { try { await api(`/api/obras/${enc(id)}/formato`, { method: "PUT", body: { formato: e.target.value } }); aviso("Formato salvo"); } catch (x) { aviso(x.message, true); } };
   $("#soltar0") && ligarSoltar($("#soltar0"), (fs) => adicionarCap(o, fs));
-  $("#todos") && ($("#todos").onchange = (e) => $$(".selc").forEach((c) => (c.checked = e.target.checked)));
+  let pedido = 0;
+  const estimar = async () => {
+    const caps = $$(".selc").filter((c) => c.checked).map((c) => c.value), el = $("#est"), k = ++pedido; if (!el || !prontos.length) return;
+    if (!caps.length) return void (el.textContent = "");
+    try { const e = await api(`/api/obras/${enc(id)}/estimar`, { method: "POST", body: { capitulos: caps, provedor: $("#provSel").value } }); if (k === pedido) { el.textContent = previsao(e); el.title = e.tipo === "api" ? (e.medido ? "Pela média do que você já gastou com este modelo" : "Pela média de tokens por página") : ""; } }
+    catch { el.textContent = ""; }
+  };
+  $("#todos") && ($("#todos").onchange = (e) => { $$(".selc").forEach((c) => (c.checked = e.target.checked)); estimar(); });
+  $$(".selc").forEach((c) => (c.onchange = estimar)); $("#provSel") && ($("#provSel").onchange = estimar); estimar();
   $$("[data-del]").forEach((b) => b.addEventListener("click", async () => {
     if (await perguntar(`Apagar o capítulo ${esc(b.dataset.del.slice(3))}?`, "As páginas, as traduções e as edições dele somem. Não dá para desfazer.", [["ok", "Apagar", "perigo"]]) !== "ok") return;
     try { await api(`/api/obras/${enc(id)}/capitulos/${b.dataset.del}`, { method: "DELETE" }); rota(); } catch (e) { aviso(e.message, true); }
@@ -225,7 +264,7 @@ async function telaObra(id, n) {
       const pct = j.total ? Math.round((100 * (j.feitos + (j.estado === "rodando" ? 0.5 : 0))) / j.total) : 0;
       const cor = { "concluído": "ok", erro: "er", cancelado: "", rodando: "ac", "na fila": "", interrompido: "av" }[j.estado];
       return `<div style="margin-bottom:14px"><div class="linha"><b>${j.tipo === "redesenhar" ? "Redesenhar" : "Traduzir"} ${j.capitulos.map((c) => "cap. " + c.slice(3)).join(", ")}</b>
-        <span class="tag ${cor}">${j.estado}</span><span class="mu peq">${esc(j.provedor)} · ${j.segundos}s</span><span class="espaco"></span>
+        <span class="tag ${cor}">${j.estado}</span><span class="mu peq">${esc(j.provedor)} · ${j.segundos}s${j.usd ? ` · custou ${dolar(j.usd).replace("cerca de ", "")}` : ""}</span><span class="espaco"></span>
         ${["rodando", "na fila"].includes(j.estado) ? `<button class="btn peq perigo" data-cancel="${j.id}">Cancelar</button>` : j.estado !== "concluído" ? `<button class="btn peq" data-retomar="${j.id}">Continuar</button>` : ""}</div>
         <div class="barra" style="margin-top:6px"><i style="width:${j.estado === "concluído" ? 100 : pct}%"></i></div>
         <div class="mu peq" style="margin-top:4px">${esc(j.etapa)}</div>

@@ -64,5 +64,7 @@ Colunas do CSV: `data, obra, capitulo, paginas, baloes, textos, sfx_2a_passada, 
 
 ## Como estimar custo
 
-Multiplique `tokens_in_total` e `tokens_out_total` pelo preço por milhão de tokens do modelo (em openrouter.ai/models).
+A interface já mostra a previsão antes de traduzir e o gasto depois. Ela usa os seus capítulos já traduzidos com o mesmo modelo; sem histórico, a média de tokens por página. `usd` (nesta execução) e `usd_total` (com o cache) ficam em `output/metricas.json` quando o preço é conhecido: tabela da Anthropic em `kuroko/custo.py` e o valor informado pelo OpenRouter.
+
+Para outro modelo, multiplique `tokens_in_total` e `tokens_out_total` pelo preço por milhão de tokens.
 Em modelos `:free` o custo é zero. O que conta ali é o limite de pedidos por dia, e `pedidos_ia` mostra quantos você usou.

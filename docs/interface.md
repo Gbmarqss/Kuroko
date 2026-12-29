@@ -17,7 +17,7 @@ de comando na mesma obra.
 | Tela | Para quê |
 |---|---|
 | **Início** | obras, escolha da IA (login ou chave) e o que esta máquina tem (GPU ou CPU) |
-| **Obra** | capítulos com etapa (novo, IA pendente, em revisão, pronto, aprovado), envio de páginas (imagens, `.cbz`, `.zip`, arrastando), fila de tradução com progresso e cancelar, glossário da obra |
+| **Obra** | capítulos com etapa (novo, IA pendente, em revisão, pronto, aprovado), envio de páginas (imagens, `.cbz`, `.zip`, arrastando), fila de tradução com progresso e cancelar, estilo da tradução e glossário da obra ([memória](#o-que-o-kuroko-aprende-com-você)), previsão de gasto |
 | **Editor** | a página no centro, a lista de textos à esquerda e um único painel à direita que muda com o modo |
 | **Exportar** | checagens antes de publicar, CBZ, PDF de prova, PNGs em `.zip`, fatias para plataformas de webtoon, PSD em camadas, roteiro em Word ou planilha ([detalhes](#continuar-em-outro-programa)), abrir a pasta |
 
@@ -27,7 +27,7 @@ Um modo por função da equipe. O painel da direita mostra só o que aquela pess
 
 | Modo | Quem usa | O que tem |
 |---|---|---|
-| **Tradução** | tradutor | original (dá para corrigir o OCR), tradução, versão curta, manter ou só apagar o original, pedir a tradução de um texto só à IA, falas anterior e seguinte, termos do glossário que aparecem no texto, nota da IA, nota interna |
+| **Tradução** | tradutor | original (dá para corrigir o OCR), tradução, versão curta, manter ou só apagar o original, pedir a tradução de um texto só à IA, falas anterior e seguinte, termos do glossário que aparecem no texto (com aviso quando a tradução não usa o termo), nota da IA, nota interna |
 | **Revisão** | revisor | original × tradução, diferença entre o texto da IA e o editado, **por que conferir** (confiança baixa, não coube, inglês que sobrou...), revisado/aprovado, comentários, histórico do texto |
 | **Letreiramento** | letrista | mover, redimensionar e girar o texto direto na página; fonte, tamanho, cor, contorno e maiúsculas; pincel de limpeza; se coube no balão e os avisos da página |
 | **QC** | controle de qualidade | clique na página para marcar um problema no lugar exato, com categoria e gravidade; estados aberto → corrigido → verificado; aprovar a página |
@@ -93,6 +93,20 @@ Os atalhos ficam nas dicas dos botões e na janela **?**, não escritos nos bot�
 | Atalhos | `?` |
 
 Tema claro e escuro no botão ☀/☾ do canto (segue o sistema na primeira vez).
+
+## O que o Kuroko aprende com você
+
+- **Estilo da tradução**, na tela da Obra: você ou tu, honoríficos (-san, -kun, -nim) e um recado livre para a IA. Vale para o
+  que for traduzido daqui para a frente.
+- **Suas correções**: as últimas traduções que você mudou no editor vão como exemplo nos próximos capítulos. O botão **Ver**
+  mostra exatamente o que a IA recebe.
+- **Termos**: se você trocar a tradução de um termo do glossário num balão, o editor oferece **Usar sempre**. A tela mostra
+  onde a forma antiga ainda está, você desmarca o que não quiser, e cada página vira um passo do desfazer. A troca não mexe em
+  artigo nem em concordância ("a guilda" → "a grêmio"): confira antes de aplicar.
+- **Guardar um termo**: o **+** ao lado de Glossário, no painel de tradução. O que estiver selecionado já vem preenchido.
+
+Antes de traduzir, a tela da Obra diz quantas páginas ainda precisam da IA. Com chave da Anthropic ou do OpenRouter, mostra
+também o valor aproximado em dólar; depois, a fila mostra quanto custou. Assinatura gasta o limite do plano, sem valor por capítulo.
 
 ## Continuar em outro programa
 

@@ -23,6 +23,8 @@ páginas ─► tira (só webtoon) ─► detect ─► sfx (2ª passada) ─►
 | `kuroko/desenho.py` | desenha uma página inteira a partir do que foi lido, traduzido e editado; usado pelo capítulo e pelo editor |
 | `kuroko/limpa.py` | camada limpa (página sem os textos) guardada em `work/limpa/`; redesenhar não limpa de novo |
 | `kuroko/biblia.py` | resumos da obra, um por capítulo; a IA recebe só os dos capítulos anteriores |
+| `kuroko/memoria.py` | estilo da obra, correções da pessoa como exemplo no pedido e troca de termo nos capítulos ([memória](#memória)) |
+| `kuroko/custo.py` | preço por modelo, previsão antes de traduzir e páginas que ainda precisam da IA |
 | `kuroko/qa.py` | checagens finais: transbordo, letra pequena, sobreposição |
 | `kuroko/proof.py` | PDF de prova original \| tradução com marcações |
 | `kuroko/run.py` | executa um capítulo de ponta a ponta |
@@ -111,8 +113,19 @@ Cada tipo de texto (fala, narração, texto contornado) usa **uma fonte por cap�
 
 ```json
 {"series": "...", "glossary": [{"term": "...", "pt": "..."}],
- "summaries": [{"cap": "001", "resumo": "..."}, {"cap": "002", "resumo": "..."}], "fonts": {"dialogue": "ComicRelief-Bold.ttf", ...}}
+ "summaries": [{"cap": "001", "resumo": "..."}, {"cap": "002", "resumo": "..."}], "fonts": {"dialogue": "ComicRelief-Bold.ttf", ...},
+ "estilo": {"tratamento": "voce", "honorificos": "adaptar", "recado": "..."}}
 ```
+
+Se alguém mexer no glossário ou no estilo enquanto um capítulo é traduzido, vale o que a pessoa gravou, mais os termos novos do capítulo.
+
+### Memória
+
+O que a pessoa decide entra nos próximos pedidos à IA, sem treino e sem mandar nada a mais para fora:
+
+- **Estilo da obra**: vira regra no pedido e é conferido no `lint`. O estilo do dia do pedido fica gravado no bloco: mudar depois não faz o que já foi respondido voltar para a IA (nem gastar de novo).
+- **Correções**: as últimas 12 traduções trocadas à mão na obra (original, versão da IA, versão da pessoa) vão como exemplo. São lidas de `revisao.json` na hora, então desfazer uma edição também tira o exemplo.
+- **Termos**: quando a única troca numa frase é a de um termo do glossário, o editor pergunta se vale para a obra toda. A comparação é feita por código, sem IA.
 
 ## 8. Webtoon
 

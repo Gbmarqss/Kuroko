@@ -31,6 +31,9 @@ def definir(biblia: dict, cap: Path):
     Obra que já tem outro capítulo (feito antes de existir esta opção) continua em páginas. Devolve True se adivinhou."""
     if biblia.get("formato"):
         return False
+    if (cap / "work" / "tira.json").exists():       # caiu depois de montar a tira e antes de salvar a obra
+        biblia["formato"] = TIRA
+        return True
     novo = not (cap / "work").exists() and len(list(cap.parent.glob("cap*"))) == 1
     biblia["formato"] = sugerir([(f.largura, f.altura) for f in Documento.montar(cap / "input").folhas]) if novo else PAGINA
     return novo
