@@ -90,8 +90,9 @@ def _estilo(style, forma):
     return s
 
 
-def desenhar(p, res, fonts, sfx_keys, original, origem: Path, work: Path, ed):
-    """p = página de edicao.pagina; ed = revisao.ler(work). Devolve (imagem, linhas do relatório)."""
+def desenhar(p, res, fonts, sfx_keys, original, origem: Path, work: Path, ed, camadas=None):
+    """p = página de edicao.pagina; ed = revisao.ler(work). Devolve (imagem, linhas do relatório).
+    camadas: dicionário que recebe a página limpa e cada texto escrito nela (ver psd.py)."""
     pg = p["page"]; arte = os.environ.get("MANGA_TEXTO_ARTE", "discreto"); placed, notes, plano, so_limpar, report = [], [], [], [], []
     formas = {it["id"]: ed["itens"].get(edicao.chave(pg, it["id"]), {}) for it in p["items"]}
 
@@ -126,6 +127,8 @@ def desenhar(p, res, fonts, sfx_keys, original, origem: Path, work: Path, ed):
         plano.append((it, r, fz))
     apagar = [(it, fz["style"]) for it, _, fz in plano if not (it.get("novo") and not it.get("ocr"))]   # caixa sem texto lido: nada a apagar
     img, lisos = camada(work, origem, original, apagar + so_limpar, edicao.tracos(ed, pg))
+    if camadas is not None:
+        camadas.update(limpa=img.copy(), textos=placed)
     for it, r, fz in plano:
         plain = lisos.get(it["id"]); f = formas[it["id"]]; estilo = _estilo(fz["style"], f); cheia, curta, caps = dados(it, r)
         viz = [o["box"] for o, _, _ in plano if o is not it and o["kind"] == "text_bubble"]
@@ -178,18 +181,33 @@ def _ler(arq, padrao):
         return padrao
 
 
-def atualizar(cap: Path, pg: str, bible: dict):
-    """Redesenha uma página com as edições gravadas e atualiza o relatório. Não chama a IA.
-    Devolve False se o capítulo é de uma versão antiga e precisa passar uma vez pelo redesenho completo."""
-    work, out = cap / "work", cap / "output"; origem = next(p for p in (cap / "input").glob(f"{pg}.*"))
-    base = ler_respostas(work)
+def _refazer(cap: Path, pg: str, bible: dict, camadas=None):
+    """(original, imagem, relatório, respostas, fontes) de uma página com as edições gravadas. Não chama a IA.
+    None se o capítulo é de uma versão antiga e precisa passar uma vez pelo redesenho completo."""
+    work = cap / "work"; origem = next(p for p in (cap / "input").glob(f"{pg}.*")); base = ler_respostas(work)
     if base is None:
-        return False
+        return None
     original = abrir_rgb(origem); ed = revisao.ler(work); p = edicao.pagina(work, pg, ed, rtl())
     ids = {it["id"] for it in p["items"]}; res = {k: r for k, r in base.items() if k[0] == pg and k[1] in ids}
     revisao.aplicar(res, [p], work, lint, ed); _, sfx = separar_sfx([p], res)
     fonts, _ = resolve_fonts([p], {pg: original}, res, bible); revisao.fontes(fonts, work, ed)
-    img, linhas = desenhar(p, res, fonts, sfx, original, origem, work, ed)
+    return (original, *desenhar(p, res, fonts, sfx, original, origem, work, ed, camadas), res, fonts)
+
+
+def em_camadas(cap: Path, pg: str, bible: dict):
+    """(original, limpa, pronta, [(item, onde e como o texto foi escrito)]) para exportar em camadas."""
+    c = {}; r = _refazer(cap, pg, bible, c)
+    if r is None:
+        raise ValueError("este capítulo foi feito numa versão antiga: use “Gerar de novo” uma vez e repita")
+    return r[0], c["limpa"], r[1], c["textos"]
+
+
+def atualizar(cap: Path, pg: str, bible: dict):
+    """Redesenha uma página e atualiza o relatório. False: capítulo de versão antiga (ver _refazer)."""
+    r = _refazer(cap, pg, bible); work, out = cap / "work", cap / "output"
+    if r is None:
+        return False
+    _, img, linhas, res, fonts = r
     out.mkdir(parents=True, exist_ok=True); tmp = out / f"{pg}.tmp"
     img.save(tmp, "PNG", compress_level=1); os.replace(tmp, out / f"{pg}.png")
     rel = _ler(out / "relatorio.json", {"summary": "", "fonts": {}, "items": []})

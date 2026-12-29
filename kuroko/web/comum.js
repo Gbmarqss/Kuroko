@@ -58,8 +58,8 @@ export function menu(x, y, itens) {
   function fechar() { m.replaceWith(); removeEventListener("pointerdown", fora, true); removeEventListener("keydown", tecla, true); }
   addEventListener("pointerdown", fora, true); addEventListener("keydown", tecla, true); $("button", m).focus();
 }
-export const escolherArquivos = (varios = true) => new Promise((ok) => {
-  const i = Object.assign(document.createElement("input"), { type: "file", multiple: varios, accept: varios ? "image/*,.cbz,.zip" : "image/*" });
+export const escolherArquivos = (varios = true, aceita = "") => new Promise((ok) => {
+  const i = Object.assign(document.createElement("input"), { type: "file", multiple: varios, accept: aceita || (varios ? "image/*,.cbz,.zip" : "image/*") });
   i.onchange = () => ok([...i.files]); i.oncancel = () => ok([]); i.click();
 });
 

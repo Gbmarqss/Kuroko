@@ -347,7 +347,7 @@ def _pronto(img, item, linhas, f, style, font_name, max_size, texto, forma, quad
         g = girada(box, giro); vx = mx * math.cos(a) - my * math.sin(a) - mx; vy = mx * math.sin(a) + my * math.cos(a) - my
         box = [math.floor(g[0] + vx), math.floor(g[1] + vy), math.ceil(g[2] + vx), math.ceil(g[3] + vy)]
     return {"fit": cabe, "used": texto, "size": f.tam, "max_size": max_size, "font": font_name, "rect": box, "moldura": moldura,
-            "linhas": [[t, round(x, 2), y] for t, x, y in linhas], "contorno": cont, "cor": style["fill"], "cor_contorno": style["stroke"]}
+            "linhas": [[t, round(x, 2), y] for t, x, y in linhas], "contorno": cont, "cor": style["fill"], "cor_contorno": style["stroke"], "giro": giro}
 
 
 def typeset(img: Image.Image, item, text_full, text_short, font_name, style, caps=True, allow_vertical=True, vizinhos=(), forma=None):
@@ -473,6 +473,11 @@ def _wrap(text, font, maxw):
     return lines + ([cur] if cur else [])
 
 
+def caixinha(draw, r, size):
+    """Fundo branco da legenda discreta."""
+    draw.rounded_rectangle(r, radius=max(4, size // 3), fill=(255, 255, 255, 235), outline=(0, 0, 0, 255), width=2)
+
+
 def typeset_caption(img: Image.Image, item, text, font_name, avoid=(), caps=True, forma=None):
     """Tradução discreta de texto sobre a arte: caixinha branca com letra pequena, ao lado do
     original (embaixo, em cima, à esquerda, à direita) ou, se não houver espaço, no canto dele.
@@ -480,14 +485,14 @@ def typeset_caption(img: Image.Image, item, text, font_name, avoid=(), caps=True
     W, H = img.size; draw = ImageDraw.Draw(img, "RGBA")
     t = text.upper() if caps else text; forma = forma or {}
 
-    def caixinha(r, f, lines, size, cabe=True):
+    def escrever(r, f, lines, size, cabe=True):
         pad = max(5, size // 3); lh = int(size * 1.18); larg = r[2] - r[0]
-        draw.rounded_rectangle(r, radius=max(4, size // 3), fill=(255, 255, 255, 235), outline=(0, 0, 0, 255), width=2)
+        caixinha(draw, r, size)
         pos = [(l, r[0] + (larg - f.largura(l)) / 2, r[1] + pad + k * lh) for k, l in enumerate(lines)]
         for l, x, y in pos:
             f.desenhar(img, x, y, l, "black")
         return {"fit": cabe, "used": t, "size": size, "max_size": size, "font": font_name, "rect": list(r), "moldura": list(r),
-                "linhas": [[l, round(x, 2), y] for l, x, y in pos], "contorno": 0, "cor": "black", "cor_contorno": "white"}
+                "linhas": [[l, round(x, 2), y] for l, x, y in pos], "contorno": 0, "cor": "black", "cor_contorno": "white", "caixa": True}
 
     def cabe_em(q, size):
         f = Fonte(FONTS / font_name, size); pad = max(5, size // 3); lines = _wrap(t, f, q[2] - q[0] - 2 * pad)
@@ -496,7 +501,7 @@ def typeset_caption(img: Image.Image, item, text, font_name, avoid=(), caps=True
     q = forma.get("quadro")
     if q:
         size = forma.get("tamanho") or next((k for k in range(60, 8, -1) if cabe_em(q, k)[2]), 8)
-        return caixinha(q, *cabe_em(q, size)[:2], size, cabe_em(q, size)[2])
+        return escrever(q, *cabe_em(q, size)[:2], size, cabe_em(q, size)[2])
     x0, y0, x1, y1 = item["box"]; bw = x1 - x0
     maxw = int(min(max(bw, 0.24 * W), 0.42 * W))
     size = forma.get("tamanho") or int(min(max(18, 0.02 * W), 34)); menor = min(size, 12)
@@ -510,7 +515,7 @@ def typeset_caption(img: Image.Image, item, text, font_name, avoid=(), caps=True
         for bx, by in cands:
             bx, by = int(bx), int(by); r = [bx, by, bx + bwid, by + bhei]
             if bx >= 2 and by >= 2 and r[2] <= W - 2 and r[3] <= H - 2 and not any(_overlap(r, a) for a in avoid):
-                return caixinha(r, f, lines, size)
+                return escrever(r, f, lines, size)
         size -= 2
     if avoid:      # sem lugar livre: aceita encostar em outro texto
         return typeset_caption(img, item, text, font_name, (), caps, forma)

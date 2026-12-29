@@ -36,6 +36,7 @@ A ideia é essa: uma tradução que parece que sempre esteve ali.
 | Corrige o OCR e traduz | LLM só com **texto**, em blocos; recorte da imagem só para trechos duvidosos | **sim** (barato) |
 | Confere a tradução | regras: inglês que sobrou ("B-BUT"), caixa alta, tradução vazia | não |
 | Escolhe a fonte | compara o traço das letras com 41 fontes livres; no máximo 3 fontes por capítulo, iguais em toda a obra | não |
+| Continua no Photoshop e no Word | PSD em camadas com texto editável; roteiro em Word ou planilha que volta para o editor ([detalhes](docs/interface.md#continuar-em-outro-programa)) | não |
 | Aceita webtoon e manhwa | junta os arquivos numa tira, tira os cortes de cima dos balões e exporta fatias no tamanho da plataforma ([detalhes](docs/webtoon.md)) | não |
 | Apaga o original | refaz a cor do balão, inclusive preto, colorido ou em degradê; [LaMa](https://huggingface.co/ogkalu/lama-manga-onnx-dynamic) só onde o fundo é simples | não (modelo local) |
 | Preserva a arte | texto solto **sobre o desenho** não é apagado: a tradução vai numa legenda pequena ao lado; SFX desenhado também fica, com nota | não |
@@ -85,7 +86,7 @@ pincel e desfaça o que quiser: a página se redesenha em menos de um segundo, s
 | ![Modo Revisão no tema claro](docs/img/interface/revisao.png) | ![Modo QC com original e tradução lado a lado](docs/img/interface/qc-lado-a-lado.png) |
 | **Revisão**: original, tradução da IA, comentários e histórico | **QC**: lado a lado, apontamentos na página e aprovação |
 | ![Letreiramento com as alças em volta do texto](docs/img/interface/letreiramento.png) | ![Exportar: checklist e arquivos](docs/img/interface/exportar.png) |
-| **Letreiramento**: mover, girar e redimensionar na própria página | **Exportar**: o que falta conferir, CBZ, PDF de prova e PNGs |
+| **Letreiramento**: mover, girar e redimensionar na própria página | **Exportar**: o que falta conferir, CBZ, PDF de prova, PNGs, PSD e roteiro |
 
 <sub>Capturas feitas com a página de demonstração (`docs/demo/`) por [`scripts/capturas_interface.js`](scripts/capturas_interface.js).</sub>
 
