@@ -10,7 +10,7 @@ python -m kuroko.batch PASTA [PASTA ...] --series "Nome da Obra" [opções]
 |---|---|---|
 | `--series` | obrigatório | nome da obra: vai no nome dos arquivos, no CBZ e na pasta da biblioteca |
 | `--provider` | `anthropic` | `anthropic` (Claude), `codex` (conta do ChatGPT), `antigravity` (conta Google), `claude-code` (assinatura Claude, experimental), `manual` (pendentes para o Claude Code via MCP), `gemini`, `openrouter`, `local` (Ollama/llama.cpp no seu PC, [detalhes](llm-local.md)) ou `file` (só lê respostas já gravadas). Sem chave: [IA sem chave](ia-sem-chave.md) |
-| `--paginas` | — | só redesenha estas páginas (ex.: `001,004`), usando OCR e IA já guardados; é o que o botão Redesenhar do editor usa |
+| `--paginas` | — | só redesenha estas páginas (ex.: `001,004`), usando OCR e IA já guardados; páginas ainda sem resultado entram junto |
 | `--lib` | `biblioteca` | onde ficam as obras traduzidas |
 | `--skip-extract` | desligado | reaproveita a detecção e o OCR da execução anterior (bem mais rápido) |
 | `--lang` | o da bíblia, ou `en` | idioma de origem: `en`, `ja` ([japonês](japones.md)), `ko` ([coreano](webtoon.md#coreano)), `pt`, `es`, `fr`, `it` ou `de`. Fica gravado na bíblia da obra |

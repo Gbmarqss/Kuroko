@@ -173,8 +173,13 @@ def text_style(page_img, item):
 DEFAULTS = {"dialogue": "ComicNeue-Bold.ttf", "caption": "LeagueGothic.ttf", "caption_outlined": "Anton-Regular.ttf"}
 
 
+def sem_original(item):
+    """Caixa criada à mão onde não havia texto: não há letra para comparar."""
+    return bool(item.get("novo")) and not (item.get("ocr") or "").strip()
+
+
 def style_class(item, style):
-    if item["kind"] == "text_bubble":
+    if item["kind"] == "text_bubble" or sem_original(item):
         return "dialogue"
     return "caption_outlined" if style["outlined"] else "caption"
 
@@ -191,7 +196,7 @@ def resolve_fonts(pages, imgs, review, bible=None, min_score=0.2):
                 continue
             st = text_style(imgs[p["page"]], it); cls = style_class(it, st)
             # fonte já conhecida pela bíblia: não precisa comparar de novo
-            m = None if cls in bible_fonts else match_item(imgs[p["page"]], it, fixed_text=r["ocr_fixed"])
+            m = None if cls in bible_fonts or sem_original(it) else match_item(imgs[p["page"]], it, fixed_text=r["ocr_fixed"])
             per_item[(p["page"], it["id"])] = {"style": st, "class": cls, "match": m}
             if m and m[0]["score"] >= min_score:
                 w = min(1.0, m[0]["h"] / 30)   # amostra pequena = pouca evidência

@@ -4,6 +4,7 @@ from pathlib import Path
 from PIL import Image
 from .detect import detect
 from .documento import abrir_rgb, gravar
+from .geometria import inside, reading_order
 from .ocr import ocr_crop, ocr_best, suspicious
 from .sfx import find_small_sfx
 from .ocr_ja import ocr_crop_ja
@@ -12,11 +13,6 @@ from .lang import is_ja, is_ko, sem_latim, asiaticos, src, rtl
 import os
 
 SFX_PASS = os.environ.get("MANGA_SFX_PASS", "1") != "0"
-
-def inside(inner, outer, tol=0.7):
-    x0, y0, x1, y1 = inner; X0, Y0, X1, Y1 = outer
-    iw = max(0, min(x1, X1) - max(x0, X0)); ih = max(0, min(y1, Y1) - max(y0, Y0))
-    return iw * ih >= tol * (x1 - x0) * (y1 - y0)
 
 def dedupe(texts):
     """Remove caixas de texto quase contidas em outra maior (o detector às vezes duplica)."""
@@ -27,22 +23,6 @@ def dedupe(texts):
             keep.append(d)
     return keep
 
-def reading_order(items, page_w, rtl=True):
-    """Mangá: faixas de cima para baixo; dentro da faixa, direita -> esquerda."""
-    items = sorted(items, key=lambda d: d["box"][1])
-    bands = []
-    for d in items:
-        y0, y1 = d["box"][1], d["box"][3]
-        for b in bands:
-            if y0 < b["y1"] - 0.3 * (y1 - y0):
-                b["items"].append(d); b["y1"] = max(b["y1"], y1); break
-        else:
-            bands.append({"y1": y1, "items": [d]})
-    out = []
-    for b in bands:
-        out += sorted(b["items"], key=lambda d: -d["box"][2] if rtl else d["box"][0])
-    return out
-
 def _verified(r):
     """Confirma detecção fraca: o OCR precisa ler palavra real (>=3 letras, confiança boa)."""
     import re
@@ -50,6 +30,17 @@ def _verified(r):
         return asiaticos(r["text"]) >= 2 and r["conf"] >= (0.6 if is_ko() else 0)
     good = [s for s in r["segments"] if s["conf"] >= 0.6 and len(re.sub(r"[^A-Za-z]", "", s["text"])) >= 3]
     return bool(good)
+
+def ler_texto(img, box, pad=4):
+    """OCR de uma caixa, com o leitor do idioma do capítulo. {"text", "conf", "flags", "segments"}"""
+    x0, y0, x1, y1 = box; cx0, cy0 = max(0, x0-pad), max(0, y0-pad)
+    crop = img.crop((cx0, cy0, min(img.width, x1+pad), min(img.height, y1+pad)))
+    if is_ja():
+        return ocr_crop_ja(crop, (cx0, cy0))
+    if is_ko():
+        return ocr_crop_ko(crop, (cx0, cy0))
+    r = ocr_crop(crop, (cx0, cy0))
+    return ocr_best(crop, (cx0, cy0), first=r) if suspicious(r) else r
 
 def process_page(path: Path, workdir: Path):
     img = abrir_rgb(path)
@@ -59,17 +50,7 @@ def process_page(path: Path, workdir: Path):
     texts = dedupe([d for d in dets if d["label"] != "bubble"])
     items = []
     for d in reading_order(texts, img.width, rtl=rtl()):
-        x0, y0, x1, y1 = d["box"]; pad = 4
-        cx0, cy0 = max(0, x0-pad), max(0, y0-pad)
-        crop = img.crop((cx0, cy0, min(img.width, x1+pad), min(img.height, y1+pad)))
-        if is_ja():
-            r = ocr_crop_ja(crop, (cx0, cy0))
-        elif is_ko():
-            r = ocr_crop_ko(crop, (cx0, cy0))
-        else:
-            r = ocr_crop(crop, (cx0, cy0))
-        if not sem_latim() and suspicious(r):
-            r = ocr_best(crop, (cx0, cy0), first=r)
+        r = ler_texto(img, d["box"])
         if d["score"] < 0.4 and not _verified(r):
             continue  # detecção fraca que o OCR não confirmou = ruído
         bub = next((b["box"] for b in bubbles if inside(d["box"], b["box"])), None)

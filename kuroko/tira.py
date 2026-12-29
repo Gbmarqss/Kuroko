@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from . import edicao, revisao
 from .detect import detect
 from .documento import Documento, Paginas, TIRA, PAGINA, gravar
 
@@ -158,13 +159,9 @@ SAIDAS = {
 
 def ocupadas(doc: Documento, work: Path, relatorio: dict):
     """Faixas da tira com balão, texto original ou texto traduzido (a legenda pode sair do lugar do original)."""
-    out = []
+    out = []; ed = revisao.ler(work)
     for f in doc.folhas:
-        try:
-            itens = json.loads((work / f"{f.nome}.json").read_text(encoding="utf-8")).get("items", [])
-        except (OSError, ValueError):
-            itens = []
-        for it in itens:
+        for it in edicao.pagina(work, f.nome, ed)["items"]:
             for b in (it["box"], it.get("bubble")):
                 if b:
                     out.append((f.y + max(0, b[1]), f.y + min(f.altura, b[3])))

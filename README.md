@@ -73,8 +73,8 @@ python -m kuroko serve      # abre o editor no navegador: http://localhost:8765
 
 Crie a obra, arraste as páginas (imagens, `.cbz` ou `.zip`), escolha a IA e acompanhe a fila. O editor tem
 um modo para cada função da equipe (**Tradução**, **Revisão**, **Letreiramento**, **QC**), tema claro e
-escuro, e atalhos de teclado. Edite um texto, clique em **Redesenhar** e a página é refeita na hora, sem
-gastar IA de novo. Detalhes: [docs/interface.md](docs/interface.md).
+escuro, e atalhos de teclado. Mova, gire e redimensione o texto direto na página, crie ou junte caixas, limpe sobras com o
+pincel e desfaça o que quiser: a página se redesenha em menos de um segundo, sem gastar IA de novo. Detalhes: [docs/interface.md](docs/interface.md).
 
 ![Editor do Kuroko no modo Tradução, tema escuro](docs/img/interface/editor-escuro.png)
 
@@ -84,8 +84,8 @@ gastar IA de novo. Detalhes: [docs/interface.md](docs/interface.md).
 | **Início**: obras e quem traduz (contas de assinatura, chave ou LLM local) | **Obra**: capítulos, glossário e fila de tradução |
 | ![Modo Revisão no tema claro](docs/img/interface/revisao.png) | ![Modo QC com original e tradução lado a lado](docs/img/interface/qc-lado-a-lado.png) |
 | **Revisão**: original, tradução da IA, comentários e histórico | **QC**: lado a lado, apontamentos na página e aprovação |
-| ![Editor no tema claro](docs/img/interface/editor-claro.png) | ![Exportar: checklist e arquivos](docs/img/interface/exportar.png) |
-| **Tema claro** | **Exportar**: o que falta conferir, CBZ, PDF de prova e PNGs |
+| ![Letreiramento com as alças em volta do texto](docs/img/interface/letreiramento.png) | ![Exportar: checklist e arquivos](docs/img/interface/exportar.png) |
+| **Letreiramento**: mover, girar e redimensionar na própria página | **Exportar**: o que falta conferir, CBZ, PDF de prova e PNGs |
 
 <sub>Capturas feitas com a página de demonstração (`docs/demo/`) por [`scripts/capturas_interface.js`](scripts/capturas_interface.js).</sub>
 
