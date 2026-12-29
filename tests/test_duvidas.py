@@ -53,4 +53,6 @@ def test_aprovar_tira_da_fila_e_motivo_novo_traz_de_volta(cli, isolado):
     cli.put(f"{base}/itens/001/1", json={"translation": "VOCÊ TEM 12?", "estado": "aprovado"}); assert not it()["conferir"] and [m["cod"] for m in it()["motivos"]] == ["leitura"]      # o que já foi aceito não volta
     assert cli.post(f"{base}/historico/desfazer").status_code == 200; assert it()["conferir"]                          # desfazer devolve à fila
     cli.put(f"{base}/itens/001/2", json={"estado": "aprovado"}); assert it(1)["conferir"]      # sem tradução não há o que aprovar
+    cli.put(f"{base}/itens/001/1", json={"translation": "VOCÊ TEM 12?", "estado": "aprovado"}); assert not it()["conferir"]
+    cli.put(f"{base}/itens/001/1", json={"translation": ""}); assert it()["conferir"] and it()["motivos"][0]["cod"] == "sem_traducao"      # apagou a tradução: volta, mesmo aprovado
     assert "visto" not in json.dumps([h["campo"] for h in revisao.ler(c / "work")["historico"]])

@@ -143,15 +143,15 @@ def contexto(trad, rep, itens, bib):
     for (pg, id_), t in trad.items():
         ed = itens.get(f"{pg}#{id_}", {})
         if (ed.get("action") or t.get("action")) == "translate" and not ed.get("apagada"):
-            falas.append((ed.get("ocr_fixed") or t.get("ocr_fixed", ""), ed.get("translation") or t.get("translation", "")))
-    return {"glossario": bib.get("glossary") or [], "repetidos": iguais(falas), "letra": statistics.median([r["size"] for r in rep.values() if r.get("size")] or [0]),
+            falas.append((ed.get("ocr_fixed") or t.get("ocr_fixed", ""), ed.get("translation", t.get("translation")) or ""))
+    return {"glossario": bib.get("glossary") or [], "repetidos": iguais([f for f in falas if f[1].strip()]), "letra": statistics.median([r["size"] for r in rep.values() if r.get("size")] or [0]),
             "de": bib.get("lang", "en"), "para": bib.get("lang_dst", "pt-br")}
 
 
 def do_item(it, ctx):
     """motivos() para um texto como o editor o recebe (app._paginas), com as edições da pessoa por cima."""
     ed = it["editado"]; humano = "translation" in ed
-    return motivos({"original": ed.get("ocr_fixed") or it["ocr"], "bruto": "" if "ocr_fixed" in ed else it["ocr_bruto"], "texto": ed.get("translation") or it["traducao"],
+    return motivos({"original": ed.get("ocr_fixed") or it["ocr"], "bruto": "" if "ocr_fixed" in ed else it["ocr_bruto"], "texto": (ed["translation"] if humano else it["traducao"]) or "",
                     "acao": ed.get("action") or ("translate" if humano and it["acao"] == "pendente" else it["acao"]), "balao": it["tipo"] == "text_bubble", "sfx": it["sfx"],
                     "confianca": it["confianca"], "humano": humano or "action" in ed, "lint": it["lint"], "coube": it["coube"], "tamanho": it["tamanho"],
                     "tamanho_original": it["tamanho_original"]}, **ctx)
@@ -159,6 +159,6 @@ def do_item(it, ctx):
 
 def na_fila(motivos_, estado, visto=None):
     """O texto ainda pede conferência? visto = códigos que a pessoa já tinha diante dela ao conferir (None: capítulos antigos)."""
-    if estado not in PRONTOS:
+    if estado not in PRONTOS or any(m["cod"] == "sem_traducao" for m in motivos_):      # balão vazio nunca está pronto
         return bool(motivos_)
     return visto is not None and any(m["cod"] not in visto for m in motivos_)
