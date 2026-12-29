@@ -13,6 +13,9 @@ pillow>=10.4
 numpy>=1.26
 wordfreq>=3.1
 fonttools>=4.50
+# Texto igual em todo sistema (ligaturas e kerning): HarfBuzz + FreeType embutidos
+uharfbuzz>=0.40
+freetype-py>=2.5
 httpx>=0.27
 # Interface (python -m kuroko serve)
 fastapi>=0.110

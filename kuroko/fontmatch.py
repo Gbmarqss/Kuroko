@@ -13,7 +13,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from fontTools.ttLib import TTFont
-from PIL import Image, ImageDraw, ImageFont
+from .texto import Fonte
 
 FONTS = Path(__file__).resolve().parent / "fonts"
 PT_CHARS = "ÃÁÂÀÉÊÍÓÔÕÚÇãáâàéêíóôõúç"
@@ -67,10 +67,7 @@ def _stroke(mask):
 
 @lru_cache(4096)
 def _render(font_path, word):
-    f = ImageFont.truetype(font_path, 96)
-    im = Image.new("L", (96 * (len(word) + 2), 200), 0)
-    ImageDraw.Draw(im).text((20, 40), word, font=f, fill=255)
-    return _tight((np.array(im) > 127).astype(np.uint8))
+    return _tight((Fonte(font_path, 96).mascara(word) > 127).astype(np.uint8))
 
 
 def _norm(mask):

@@ -220,15 +220,19 @@ async function telaObra(id, n) {
     const ativos = js.some((j) => ["rodando", "na fila"].includes(j.estado));
     $("#fila").innerHTML = js.length ? js.map((j) => {
       const pct = j.total ? Math.round((100 * (j.feitos + (j.estado === "rodando" ? 0.5 : 0))) / j.total) : 0;
-      const cor = { "concluído": "ok", erro: "er", cancelado: "", rodando: "ac", "na fila": "" }[j.estado];
+      const cor = { "concluído": "ok", erro: "er", cancelado: "", rodando: "ac", "na fila": "", interrompido: "av" }[j.estado];
       return `<div style="margin-bottom:14px"><div class="linha"><b>${j.tipo === "redesenhar" ? "Redesenhar" : "Traduzir"} ${j.capitulos.map((c) => "cap. " + c.slice(3)).join(", ")}</b>
         <span class="tag ${cor}">${j.estado}</span><span class="mu peq">${esc(j.provedor)} · ${j.segundos}s</span><span class="espaco"></span>
-        ${["rodando", "na fila"].includes(j.estado) ? `<button class="btn peq perigo" data-cancel="${j.id}">Cancelar</button>` : ""}</div>
+        ${["rodando", "na fila"].includes(j.estado) ? `<button class="btn peq perigo" data-cancel="${j.id}">Cancelar</button>` : j.estado !== "concluído" ? `<button class="btn peq" data-retomar="${j.id}">Continuar</button>` : ""}</div>
         <div class="barra" style="margin-top:6px"><i style="width:${j.estado === "concluído" ? 100 : pct}%"></i></div>
         <div class="mu peq" style="margin-top:4px">${esc(j.etapa)}</div>
         <details><summary class="mu peq" style="cursor:pointer">Registro</summary><div class="log mono">${esc(j.log.join("\n"))}</div></details></div>`;
     }).join("") : "Nada rodando.";
     $$("[data-cancel]").forEach((b) => (b.onclick = async () => { await api(`/api/jobs/${b.dataset.cancel}/cancelar`, { method: "POST" }); acompanhar(); }));
+    $$("[data-retomar]").forEach((b) => (b.onclick = async () => {
+      try { await api(`/api/jobs/${b.dataset.retomar}/retomar`, { method: "POST" }); } catch (e) { aviso(e.message, true); }
+      clearTimeout(acompanhar.t); acompanhar();
+    }));
     const assin = js.map((j) => j.id + j.estado).join();
     if (ultimo && assin !== ultimo && !ativos) { ultimo = assin; return rota(); }
     ultimo = assin;
@@ -668,7 +672,7 @@ async function telaExportar(obra, cap, n) {
         ${okTodos ? "" : `<div style="margin-top:10px"><a class="btn peq" href="#/obra/${enc(obra)}/cap/${cap}">Voltar ao editor</a></div>`}</div>
       <div class="cartao"><div class="cab"><h2>Arquivos</h2><span class="espaco"></span>
           <button class="btn" id="eAbrir">Abrir pasta</button><button class="btn pri" id="eGerar" title="Redesenha o capítulo com todas as edições e gera CBZ e PDF de prova">Gerar de novo com as edições</button></div>
-        ${ex.arquivos.length ? `<table class="lista"><tbody>${ex.arquivos.map((f) => `<tr><td><b>${esc(f.nome)}</b><div class="mu peq">${f.tipo} · ${tam(f.tamanho)} · ${quando(f.quando)}</div></td>
+        ${ex.arquivos.length ? `<table class="lista"><tbody>${ex.arquivos.map((f) => `<tr><td><b>${esc(f.nome)}</b><div class="mu peq">${f.tipo} · ${tam(f.tamanho)} · ${quando(f.quando)}${f.desatualizado ? ' · <span class="tag av">desatualizado, use “Gerar”</span>' : ""}</div></td>
           <td style="text-align:right"><a class="btn peq" href="/api/obras/${enc(obra)}/arquivo/${enc(f.nome)}">Baixar</a></td></tr>`).join("")}
           <tr><td><b>Páginas em PNG</b><div class="mu peq">${ex.paginas} imagens soltas, para publicar em site ou rede social</div></td>
           <td style="text-align:right"><a class="btn peq" href="/api/obras/${enc(obra)}/cap/${cap}/png.zip">Baixar .zip</a></td></tr></tbody></table>`
