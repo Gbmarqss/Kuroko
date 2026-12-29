@@ -22,7 +22,7 @@ from PIL import Image
 from .documento import gravar
 from .ocr import unknown_words, fix_glued, ocr_alt
 from .sfx_br import PROMPT_REGRA
-from .lang import is_ja, ja_chars, caixa_alta, src, dst, base, classic, NOMES, LAT
+from .lang import is_ja, is_ko, sem_latim, ja_chars, asiaticos, caixa_alta, src, dst, base, classic, NOMES, LAT
 
 # Sonnet traduz o capítulo (texto curto em JSON); o Opus entra só no escalonamento com imagem
 ANTHROPIC_MODEL = os.environ.get("MANGA_LLM_MODEL", "claude-sonnet-5-5")
@@ -98,7 +98,13 @@ def system_generic():
            "pt-br": "a forma usada em mangá no Brasil (BAM, VUUSH, TUM; coração TUM TUM)",
            "es": "a forma usada em quadrinhos em espanhol (¡PUM!, ¡ZAS!, BUM)"}.get(dst(), "a forma usual de quadrinhos no idioma de destino")
     ja = ("O OCR (manga-ocr) pode juntar furigana ao texto, trocar kanji parecido e ler arte como texto.\n"
-          "Honoríficos (-san, -kun, -chan, -sensei) ficam como nas edições oficiais do idioma de destino.\n") if is_ja() else ""
+          "Honoríficos (-san, -kun, -chan, -sensei) ficam como nas edições oficiais do idioma de destino.\n") if is_ja() else (
+          "Coreano: o OCR pode juntar ou separar palavras no lugar errado. O texto omite sujeito e marca hierarquia (존댓말/반말):\n"
+          "deduza quem fala com quem pelos balões vizinhos e passe isso no registro. Tratamentos (oppa, hyung, noona, unnie, sunbae,\n"
+          "-nim, -ssi) seguem o uso das edições oficiais do idioma de destino: mantenha ou adapte, sempre do mesmo jeito na obra.\n"
+          "Nomes em romanização revisada, salvo forma já no glossário. Onomatopeia coreana (쿵, 두근, 휙) também é is_sfx.\n") if is_ko() else ""
+    caixa = ("- Tradução inteira em MAIÚSCULAS." if caixa_alta() else "- Use maiúsculas e minúsculas normais.") if sem_latim() \
+        else "- Mantenha a caixa do original: OCR em maiúsculas -> tradução inteira em maiúsculas."
     return f"""Você é tradutor e revisor profissional de quadrinhos/mangá, {o} -> {d}.
 Recebe o texto de um capítulo extraído por OCR algorítmico (pode ter erros: letra trocada, acento
 perdido, palavras grudadas, ordem de linhas errada). {ja}Para cada item:
@@ -117,7 +123,7 @@ perdido, palavras grudadas, ordem de linhas errada). {ja}Para cada item:
    (campo "pt" = forma no idioma de destino).
 Regras:
 - NENHUMA palavra em {o} na tradução (gagueira também se adapta: "M-MAS" -> "B-BUT").
-- Mantenha a caixa do original: OCR em maiúsculas -> tradução inteira em maiúsculas.
+{caixa}
 - Ortografia, concordância e pontuação corretas do idioma de destino.
 Siga a bíblia e o glossário da obra quando houver. Devolva TODOS os itens recebidos, com os mesmos
 page e id. Responda apenas com o JSON pedido.
@@ -392,14 +398,14 @@ def _lint_generic(r):
     issues = []
     o = r.get("ocr_fixed", "")
     letters = re.sub(rf"[^{LAT}]", "", o)
-    if (is_ja() and caixa_alta()) or (letters and sum(c.isupper() for c in letters) / len(letters) > 0.8):
+    if (sem_latim() and caixa_alta()) or (letters and sum(c.isupper() for c in letters) / len(letters) > 0.8):
         for k in ("translation", "short"):
             if r.get(k):
                 r[k] = r[k].upper()
     t = r.get("translation") or ""
-    if is_ja() and ja_chars(t):
-        issues.append("japonês na tradução")
-    elif not is_ja():
+    if sem_latim() and asiaticos(t):
+        issues.append(f"{NOMES[src()]} na tradução")
+    elif not sem_latim():
         try:
             from wordfreq import zipf_frequency as z
             so, de = base(src()), base(dst())
@@ -447,7 +453,7 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
         ck = workdir / f'llm_bloco_{chunk[0]["page"]}-{chunk[-1]["page"]}.json'
         terms = [g["term"] for g in glossary]
         bad = [(p, it) for p in chunk for it in p["items"]
-               if it["flags"] or (not is_ja() and unknown_words(it["ocr"], terms))]   # palavra inexistente = OCR errou
+               if it["flags"] or (not sem_latim() and unknown_words(it["ocr"], terms))]   # palavra inexistente = OCR errou
         b = dict(bible or {}); b["glossary"] = glossary
 
         def montar():                        # caro (recortes e 2ª leitura do OCR): só quando a IA vai ser chamada
@@ -455,7 +461,7 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
             for p, it in bad:
                 crop = text_crop(pages_img[p["page"]], it)
                 blk = _img_block(crop, max_side=384)
-                blk["_alt"] = (f'(sem imagem) OCR: {it["ocr"]}' if is_ja() else
+                blk["_alt"] = (f'(sem imagem) OCR: {it["ocr"]}' if sem_latim() else
                                f'2ª leitura do OCR (outro pré-processamento): {fix_glued(ocr_alt(crop))}')
                 content += [{"type": "text", "text": f'Recorte do texto original de [{p["page"]}#{it["id"]}] (OCR duvidoso):'}, blk]
             return content
@@ -556,7 +562,7 @@ def escalate_with_crops(flagged, pages_img, pages, bible, workdir: Path, provide
         page = next(p for p in pages if p["page"] == r["page"]); it = next(i for i in page["items"] if i["id"] == r["id"])
         crop = context_crop(pages_img[r["page"]], it); est += image_tokens(crop, 512)
         blk = _img_block(crop, max_side=512)
-        alt = it["ocr"] if is_ja() else fix_glued(ocr_alt(text_crop(pages_img[r["page"]], it)))
+        alt = it["ocr"] if sem_latim() else fix_glued(ocr_alt(text_crop(pages_img[r["page"]], it)))
         blk["_alt"] = f'(sem imagem) 2ª leitura do OCR: {alt}' \
                       + (f' | problema detectado: {r["note"]}' if "lint:" in r.get("note", "") else "")
         content += [{"type": "text", "text": f'[{r["page"]}#{r["id"]}] OCR: {r["ocr_fixed"]} | tradução atual: {r["translation"]}'}, blk]

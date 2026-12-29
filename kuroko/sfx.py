@@ -126,7 +126,7 @@ def find_small_sfx(img: Image.Image, existing_boxes, pad=6):
         if any(_overlap(b, e) > 0.2 for e in existing_boxes + [f["box"] for f in found]):
             continue
         w, h = b[2]-b[0], b[3]-b[1]
-        if w * h < 120 or w * h > 0.05 * img.width * img.height or min(w, h) < 8:
+        if w * h < 120 or w * h > 0.05 * img.width * min(img.height, 1.6 * img.width) or min(w, h) < 8:
             continue
         cx0, cy0 = max(0, b[0]-pad), max(0, b[1]-pad)
         crop = img.crop((cx0, cy0, min(img.width, b[2]+pad), min(img.height, b[3]+pad)))

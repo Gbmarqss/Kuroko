@@ -62,6 +62,24 @@ def _caps(text):
     return text
 
 
+def _largo(crop):
+    return crop.width > 7 * crop.height
+
+
+def _por_partes(crop, offset):
+    """Legenda de uma linha muito larga: o RapidOCR 1.x devolve vazio. Corta nos espaços entre palavras e lê cada parte."""
+    g = np.asarray(crop.convert("L"), dtype=np.int16); W, H = crop.size
+    m = max(2, H // 6); tinta = (np.abs(g[m:-m] - np.median(g)) > 60).sum(axis=0)      # sem a moldura de cima e de baixo
+    vao = np.convolve(tinta, np.ones(max(3, H // 8)), "same"); partes, x = [], 0
+    while W - x > 4 * H:
+        ini, fim = x + 2 * H, x + 4 * H; k = np.nonzero(vao[ini:fim] == vao[ini:fim].min())[0]
+        partes.append((x, ini + int(k[len(k) // 2]))); x = partes[-1][1]
+    rs = [ocr_crop(crop.crop((a, 0, b, H)), (offset[0] + a, offset[1])) for a, b in partes + [(x, W)]]
+    text = " ".join(r["text"] for r in rs if r["text"])
+    conf = round(float(np.mean([r["conf"] for r in rs if r["text"]])), 3) if text else 0.0
+    return {"text": text, "conf": conf, "flags": quality_flags(text, conf), "segments": [s for r in rs for s in r["segments"]]}
+
+
 def ocr_crop(crop: Image.Image, offset=(0, 0)):
     """offset = posição do recorte na página; os segmentos voltam em coordenadas da página."""
     f = 2.0 if crop.height < 400 else 1.0
@@ -73,6 +91,8 @@ def ocr_crop(crop: Image.Image, offset=(0, 0)):
         xs = [p[0] / f + offset[0] for p in pts]; ys = [p[1] / f + offset[1] for p in pts]
         segs.append({"text": _caps(txt), "conf": round(cf, 3),
                      "box": [int(min(xs)), int(min(ys)), int(max(xs)), int(max(ys))]})
+    if not segs and _largo(crop):
+        return _por_partes(crop, offset)
     text = _caps(" ".join(r[1] for r in _reading_order(res)).strip())
     conf = float(np.mean([r[2] for r in res])) if res else 0.0
     return {"text": text, "conf": round(conf, 3), "flags": quality_flags(text, conf), "segments": segs}

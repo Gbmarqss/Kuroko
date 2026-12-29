@@ -21,10 +21,10 @@ def test_bloqueia_outros_hosts_e_origens(isolado):
 
 def test_obra_capitulo_e_envio(cli):
     assert cli.post("/api/obras", json={"nome": "Minha Obra", "lang": "ja", "to": "pt-br"}).json() == {"id": "Minha Obra"}
-    png = io.BytesIO(); Image.new("RGB", (50, 80)).save(png, "PNG")
+    png = io.BytesIO(); Image.new("RGB", (60, 80)).save(png, "PNG")
     r = cli.post("/api/obras/Minha Obra/capitulos", data={"numero": "3"},
                  files=[("arquivos", ("p2.png", png.getvalue(), "image/png")), ("arquivos", ("p10.png", png.getvalue(), "image/png"))])
-    assert r.json() == {"id": "cap003", "paginas": 2}
+    assert r.json() == {"id": "cap003", "paginas": 2, "formato": "pagina", "adivinhou": True}
     o = cli.get("/api/obras/Minha Obra").json()
     assert o["lang"] == "ja" and o["capitulos"][0]["etapa"] == "novo"
     assert cli.post("/api/obras/Minha Obra/capitulos", data={"numero": "3"}, files=[("arquivos", ("a.png", png.getvalue(), "image/png"))]).status_code == 409

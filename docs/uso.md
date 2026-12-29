@@ -13,9 +13,10 @@ python -m kuroko.batch PASTA [PASTA ...] --series "Nome da Obra" [opções]
 | `--paginas` | — | só redesenha estas páginas (ex.: `001,004`), usando OCR e IA já guardados; é o que o botão Redesenhar do editor usa |
 | `--lib` | `biblioteca` | onde ficam as obras traduzidas |
 | `--skip-extract` | desligado | reaproveita a detecção e o OCR da execução anterior (bem mais rápido) |
-| `--lang` | o da bíblia, ou `en` | idioma de origem: `en`, `ja` ([japonês](japones.md)), `pt`, `es`, `fr`, `it` ou `de`. Fica gravado na bíblia da obra |
+| `--lang` | o da bíblia, ou `en` | idioma de origem: `en`, `ja` ([japonês](japones.md)), `ko` ([coreano](webtoon.md#coreano)), `pt`, `es`, `fr`, `it` ou `de`. Fica gravado na bíblia da obra |
 | `--to` | o da bíblia, ou `pt-br` | idioma de destino: `pt-br`, `en`, `es`, `fr`, `it` ou `de`. Fica gravado na bíblia |
-| `--leitura` | `rtl` para `ja`/`en`, `ltr` para os demais | ordem de leitura dos balões: `rtl` (mangá, direita→esquerda) ou `ltr` (quadrinho ocidental/BR). Fica gravado na bíblia |
+| `--formato` | o da bíblia; em obra nova, pelo tamanho das imagens | `pagina` (mangá, HQ) ou `tira` ([webtoon e manhwa](webtoon.md)). Fica gravado na bíblia |
+| `--leitura` | `rtl` para `ja`/`en` em páginas, `ltr` para os demais e para `tira` | ordem de leitura dos balões: `rtl` (mangá, direita→esquerda) ou `ltr` (quadrinho ocidental/BR). Fica gravado na bíblia |
 
 **Pastas de entrada:** cada pasta é um capítulo, e o nome dela termina no número do capítulo (`cap29`, `capitulo 29.1`, `30`).
 São aceitas imagens `.png`, `.jpg`, `.jpeg` e `.webp`, em ordem alfabética, então numere as páginas com zeros à esquerda (`001.png`).
