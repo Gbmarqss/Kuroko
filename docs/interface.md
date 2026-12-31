@@ -16,7 +16,8 @@ de comando na mesma obra.
 
 | Tela | Para quê |
 |---|---|
-| **Início** | obras, a IA que traduz (as outras ficam em "Conectar outra") e, com placa de vídeo, a escolha entre placa e processador com teste de velocidade |
+| **Início** | a estante com as obras |
+| **Ajustes** | a IA que traduz (as outras ficam em "Conectar outra"), atualização e, com placa de vídeo, a escolha entre placa e processador com teste de velocidade |
 | **Obra** | capítulos com etapa (novo, IA pendente, em revisão, pronto, aprovado), envio de páginas (imagens, `.cbz`, `.zip`, arrastando), fila de tradução com progresso e cancelar, estilo da tradução e glossário da obra ([memória](#o-que-o-kuroko-aprende-com-você)), previsão de gasto |
 | **Editor** | a página no centro, a lista de textos à esquerda e um único painel à direita que muda com o modo |
 | **Exportar** | checagens antes de publicar, CBZ, PDF de prova, PNGs em `.zip`, fatias para plataformas de webtoon, PSD em camadas, roteiro em Word ou planilha ([detalhes](#continuar-em-outro-programa)), abrir a pasta |
@@ -126,3 +127,13 @@ Na tela Exportar, depois que o capítulo foi gerado:
 A interface usa uma API REST em `/api/...` (obras, capítulos, tarefas, edições, QC, exportação).
 O código está em `kuroko/app.py`; a página em `kuroko/web/` (HTML, CSS e JS sem etapa de build): `app.js` tem as telas, `editor.js` o editor, `palco.js` as páginas e tudo o que se arrasta
 sobre elas, `comum.js` as peças que todos usam.
+
+## De que a interface é feita
+
+HTML, CSS e JavaScript sem framework nem etapa de compilação: as telas abrem na hora e nada é buscado na internet.
+
+- **Ícones:** [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons), da Microsoft (MIT), a família do Windows. `scripts/icones.py` gera `icones.js` só com os usados.
+- **Letra:** [Inter](https://rsms.me/inter/) (SIL OFL), embutida.
+- **Controles:** `controles.js` cuida das dicas, do seletor de cor e do número que muda ao arrastar o nome do campo. As listas usam o `select` estilizável do WebView2; num navegador sem esse recurso, abre a lista comum.
+
+As licenças estão em `kuroko/web/LICENCAS.md`.

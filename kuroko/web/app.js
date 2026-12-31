@@ -15,6 +15,7 @@ async function rota() {
     if (h[0] === "obra" && h[2] === "cap" && h[4] === "exportar") return await telaExportar(h[1], h[3], n);
     if (h[0] === "obra" && h[2] === "cap") return void (limpar = await telaEditor(h[1], h[3], () => vigente(n)));
     if (h[0] === "obra") return await telaObra(h[1], n);
+    if (h[0] === "ajustes") return await telaAjustes(n);
     return await telaInicio(n);
   } catch (e) {
     if (e instanceof Obsoleta || n !== rotaN) return; $("#app").innerHTML = topo("") + `<div class="pagina"><div class="miolo"><div class="cartao vazio">${esc(e.message)}<br><br><a href="#/">Voltar ao início</a></div></div></div>`; ligarTema(); }
@@ -29,8 +30,25 @@ api("/api/app").then((a) => a.janela && navigator.locks.request("kuroko-vivo", (
 setTimeout(verVersao, 9000); setInterval(verVersao, 1800e3);      // quem pergunta ao GitHub é o servidor, uma vez a cada seis horas
 
 // ================================================================ INÍCIO
+const capa = (o) => `<span class="capa">${o.capa ? `<img src="${esc(o.capa)}" alt="" loading="lazy">` : `<i>${esc([...o.nome][0] || "")}</i>`}</span>`;
 async function telaInicio(n) {
   const [sis, obras] = await Promise.all([api("/api/sistema"), api("/api/obras")]);
+  vigente(n);
+  const semIA = !sis.provedores.some((p) => p.pronto && p.id !== "manual");
+  $("#app").innerHTML = topo("<b>Início</b>") + `<div class="pagina"><div class="miolo">
+    ${semIA ? '<div class="faixa"><span>Conecte uma IA para começar a traduzir.</span><span class="espaco"></span><a class="btn peq pri" href="#/ajustes">Conectar</a></div>' : ""}
+    <div class="cab"><h1>Obras</h1><span class="espaco"></span>${obras.length > 8 ? '<input type="text" id="busca" placeholder="Procurar obra" aria-label="Procurar obra" style="width:220px">' : ""}<button class="btn pri" id="bNova">${ICO.mais}Nova obra</button></div>
+    ${obras.length ? `<div class="estante">${obras.map((o) => `<a class="obra" href="#/obra/${enc(o.id)}" data-nome="${esc(o.nome.toLowerCase())}">${capa(o)}<b title="${esc(o.nome)}">${esc(o.nome)}</b>
+        <span class="mu peq" title="Alterada em ${quando(o.alterado)}">${o.capitulos} ${o.capitulos === 1 ? "capítulo" : "capítulos"} · ${LANGS[o.lang] || o.lang}</span></a>`).join("")}</div>`
+      : `<div class="vazio grande">${ICO.estante}<b>Sua estante está vazia</b>Crie uma obra e envie as páginas de um capítulo: imagens, .cbz ou .zip.</div>`}
+  </div></div>`;
+  ligarTema(); $("#bNova").addEventListener("click", novaObra);
+  $("#busca") && ($("#busca").oninput = (e) => $$(".obra").forEach((a) => (a.hidden = !a.dataset.nome.includes(e.target.value.trim().toLowerCase()))));
+}
+
+// ================================================================ AJUSTES
+async function telaAjustes(n) {
+  const sis = await api("/api/sistema");
   vigente(n);
   AJUDA.manual = AJUDA.manual.replace("claude mcp add kuroko -- python -m kuroko.mcp", esc(sis.mcp));
   const prov = (p) => `
@@ -47,33 +65,22 @@ async function telaInicio(n) {
   // à vista: a escolhida e as prontas. O MCP está sempre "pronto", mas só interessa a quem já usa
   const [vista, resto] = sis.provedores.reduce((r, p) => (r[p.id === sis.provedor_padrao || (p.pronto && p.id !== "manual") ? 0 : 1].push(p), r), [[], []]);
   const nenhuma = !vista.some((p) => p.pronto), gpu = sis.aceleradores.filter((a) => a.id !== "CPUExecutionProvider");
-  const linhas = obras.map((o) => `<tr class="clic" data-id="${esc(o.id)}"><td><b>${esc(o.nome)}</b></td>
-      <td class="mu">${LANGS[o.lang] || o.lang} → ${LANGS[o.to] || o.to}</td><td>${o.capitulos}</td><td class="mu">${quando(o.alterado)}</td></tr>`).join("");
-  $("#app").innerHTML = topo("<b>Início</b>") + `<div class="pagina"><div class="miolo"><div class="grade">
-    <div class="cartao">
-      <div class="cab"><h2>Obras</h2><span class="espaco"></span><button class="btn pri" id="bNova">Nova obra</button></div>
-      ${obras.length ? `<table class="lista"><thead><tr><th>Obra</th><th>Idiomas</th><th>Capítulos</th><th>Alterada</th></tr></thead><tbody>${linhas}</tbody></table>`
-        : `<div class="vazio">Nenhuma obra ainda.<br>Crie uma e envie as páginas de um capítulo (imagens, .cbz ou .zip).</div>`}
-    </div>
-    <div>
-      <div class="cartao"><h2>Inteligência artificial</h2><div class="mu peq" style="margin-bottom:6px">Escolha quem traduz. As contas de assinatura usam o programa oficial de cada empresa, já logado no seu computador.</div>${vista.map(prov).join("")}
+  $("#app").innerHTML = topo('<a href="#/">Início</a> / <b>Ajustes</b>') + `<div class="pagina"><div class="miolo estreito">
+      <div class="cartao"><h2>${ICO.ia}Quem traduz</h2>${vista.map(prov).join("")}
         ${resto.length ? `<details ${nenhuma ? "open" : ""}><summary class="mais-prov">Conectar outra</summary>${resto.map(prov).join("")}</details>` : ""}</div>
-      <div class="cartao"><h2>Esta máquina</h2>
+      <div class="cartao"><h2>${ICO.maquina}Esta máquina</h2>
         ${gpu.length ? `<label class="campo"><span>Achar balões e limpar a arte com</span><select id="disp" ${sis.fixo ? 'disabled title="Definido por MANGA_DEVICE"' : ""}>${ops([["auto", "Automático (placa de vídeo, se funcionar)"], ["cpu", "Processador"]], sis.escolhido)}</select></label>
           <div class="linha"><span class="mu peq" id="medida">${gpu.map((a) => esc(a.nome)).join(" · ")}</span><span class="espaco"></span>${sis.fixo ? "" : '<button class="btn peq" id="bMedir" title="Mede as duas opções nesta máquina e fica com a mais rápida">Testar velocidade</button>'}</div>`
         : '<div>Usa o processador (sem placa de vídeo compatível).</div>'}
         <div class="mu peq" style="margin-top:8px">Biblioteca: <span class="mono">${esc(sis.biblioteca)}</span></div>
-        <div class="linha" style="margin-top:4px"><span class="mu peq">Kuroko ${esc(sis.versao)}</span><span class="espaco"></span><button class="btn peq fant" id="bVer">Procurar atualização</button></div>
-      </div>
-    </div></div></div></div>`;
+        <div class="linha" style="margin-top:4px"><span class="mu peq">Kuroko ${esc(sis.versao)}</span><span class="espaco"></span><button class="btn peq fant" id="bVer">${ICO.atualizar}Procurar atualização</button></div>
+      </div></div></div>`;
   ligarTema();
   // a tela aparece com o que já se sabe; o que é lento (abrir os programas, achar o LLM local) é conferido depois e ao voltar para a janela
   const conferir = async () => {
-    try { const s = await api("/api/sistema?conferir=true"); if (n === rotaN && $("#modal").hidden && JSON.stringify(s.provedores) !== JSON.stringify(sis.provedores)) telaInicio(n); } catch { /* fica como está */ }
+    try { const s = await api("/api/sistema?conferir=true"); if (n === rotaN && $("#modal").hidden && JSON.stringify(s.provedores) !== JSON.stringify(sis.provedores)) telaAjustes(n); } catch { /* fica como está */ }
   };
   limpar(); addEventListener("focus", conferir); limpar = () => removeEventListener("focus", conferir); conferir();
-  $$("tr.clic").forEach((tr) => tr.addEventListener("click", () => (location.hash = `#/obra/${enc(tr.dataset.id)}`)));
-  $("#bNova").addEventListener("click", novaObra);
   $("#bVer").onclick = async (e) => {
     e.target.disabled = true;
     try { const v = await api("/api/atualizacao?agora=true"); await verVersao(); if (v.nova) janelaVersao(); else aviso("Você já usa a versão mais nova"); } catch (x) { aviso(x.message, true); }
@@ -163,6 +170,13 @@ function renomearObra(o) {
     $("#oC", j).onclick = fecharModal; $("#oS", j).onclick = salvar; $("#oN", j).onkeydown = (e) => { if (e.key === "Enter") salvar(); };
   });
 }
+function mudarFormato(o) {
+  modal(`<h2>Formato da obra</h2><label class="campo"><span>Vale para os capítulos ainda não traduzidos</span><select id="fmtSel">${Object.entries(FORMATOS).map(([k, v]) => `<option value="${k}" ${k === o.formato ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+    <div class="rodape"><button class="btn" id="oC">Cancelar</button><button class="btn pri" id="oS">Salvar</button></div>`, (j) => {
+    $("#oC", j).onclick = fecharModal;
+    $("#oS", j).onclick = async () => { try { await api(`/api/obras/${enc(o.id)}/formato`, { method: "PUT", body: { formato: $("#fmtSel", j).value } }); fecharModal(); aviso("Formato salvo"); rota(); } catch (x) { aviso(x.message, true); } };
+  });
+}
 function apagarObra(o) {
   modal(`<h2>Apagar “${esc(o.nome)}”?</h2><div>${o.capitulos.length ? `Somem ${o.capitulos.length} capítulo(s), com as páginas, as traduções, as edições e os arquivos exportados.` : "A obra está vazia."} Não dá para desfazer.</div>
     <label class="campo" style="margin-top:12px"><span>Para confirmar, digite o nome da obra</span><input type="text" id="oN" autocomplete="off"></label>
@@ -187,49 +201,51 @@ async function telaObra(id, n) {
   const prontos = sis.provedores.filter((p) => p.pronto);
   const linhas = o.capitulos.map((c) => {
     const [cl, nome] = ETAPA[c.etapa] || ["", c.etapa];
-    return `<tr><td><input type="checkbox" class="selc" value="${c.id}" ${c.etapa === "novo" || c.etapa === "pendente" ? "checked" : ""}></td>
-      <td><b>Cap. ${esc(c.numero)}</b></td><td>${c.paginas}</td><td>${c.textos || "—"}</td>
-      <td>${c.revisar ? `<a class="tag av" href="#/obra/${enc(o.id)}/cap/${c.id}?modo=rev" title="Abrir a fila de revisão">${c.revisar}</a>` : '<span class="mu">0</span>'}</td>
-      <td>${c.qc_abertos ? `<span class="tag er">${c.qc_abertos}</span>` : '<span class="mu">0</span>'}</td>
+    const abrir = `#/obra/${enc(o.id)}/cap/${c.id}`, nada = '<span class="mu">—</span>';
+    return `<tr class="clic" data-ir="${abrir}"><td><input type="checkbox" class="selc" aria-label="Selecionar capítulo ${esc(c.numero)}" value="${c.id}" ${c.etapa === "novo" || c.etapa === "pendente" ? "checked" : ""}></td>
+      <td><a class="forte" href="${abrir}">Cap. ${esc(c.numero)}</a></td><td class="mu">${c.paginas}</td>
+      <td>${c.revisar ? `<a class="tag av" href="#/obra/${enc(o.id)}/cap/${c.id}?modo=rev" title="Abrir a fila de revisão">${c.revisar}</a>` : nada}</td>
+      <td>${c.qc_abertos ? `<a class="tag er" href="${abrir}?modo=qc" title="Abrir os apontamentos">${c.qc_abertos}</a>` : nada}</td>
       <td><span class="tag ${cl}">${nome}</span></td>
-      <td style="text-align:right;white-space:nowrap"><a class="btn peq" href="#/obra/${enc(o.id)}/cap/${c.id}">Abrir editor</a> ${c.textos ? `<a class="btn peq fant" href="#/obra/${enc(o.id)}/cap/${c.id}/exportar">Exportar</a>` : ""}
-        <button class="btn peq fant ico perigo" data-del="${c.id}" title="Apagar capítulo">✕</button></td></tr>`;
+      <td style="text-align:right;white-space:nowrap">${c.textos ? `<a class="btn peq fant" href="${abrir}/exportar">${ICO.exportar}Exportar</a>` : ""}
+        <button class="btn peq fant ico" data-mais="${c.id}" title="Opções do capítulo" aria-label="Opções do capítulo ${esc(c.numero)}">${ICO.pontos}</button></td></tr>`;
   }).join("");
-  $("#app").innerHTML = topo(`<a href="#/">Início</a> / <b>${esc(o.nome)}</b> <button class="btn ico peq fant" id="bObra" title="Opções da obra" aria-label="Opções da obra">${ICO.pontos}</button>`) + `<div class="pagina"><div class="miolo"><div class="grade">
-    <div>
+  $("#app").innerHTML = topo(`<a href="#/">Início</a> / <b>${esc(o.nome)}</b>`) + `<div class="pagina"><div class="miolo">
+    <div class="rosto">${capa(o)}<div class="dados"><h1>${esc(o.nome)}</h1><div class="mu">${LANGS[o.lang] || o.lang} → ${LANGS[o.to] || o.to} · ${FORMATOS[o.formato]}</div>${o.credito ? `<div class="mu peq">${esc(o.credito)}</div>` : ""}</div>
+      <span class="espaco"></span><button class="btn" id="bAdd">${ICO.mais}Adicionar capítulo</button><button class="btn ico" id="bObra" title="Opções da obra" aria-label="Opções da obra">${ICO.pontos}</button></div>
+    <div class="grade"><div>
       ${jp.instalado ? "" : '<div class="sugestao" id="jp"></div>'}
-      <div class="cartao">
-        <div class="cab"><h2>Capítulos</h2><span class="mu peq">${LANGS[o.lang] || o.lang} → ${LANGS[o.to] || o.to}</span><span class="espaco"></span>
-          <select id="fmtSel" style="width:auto" title="Vale para os capítulos ainda não traduzidos">${Object.entries(FORMATOS).map(([k, v]) => `<option value="${k}" ${k === o.formato ? "selected" : ""}>${v}</option>`).join("")}</select>
-          <button class="btn" id="bAdd">Adicionar capítulo</button></div>
-        ${o.capitulos.length ? `<table class="lista"><thead><tr><th style="width:26px"><input type="checkbox" id="todos"></th><th>Capítulo</th><th>Págs.</th><th>Textos</th><th>Revisar</th><th>QC</th><th>Etapa</th><th></th></tr></thead><tbody>${linhas}</tbody></table>`
-          : `<div class="soltar" id="soltar0">Arraste as páginas aqui (imagens, .cbz ou .zip) ou clique para escolher</div>`}
-        ${o.capitulos.length ? `<div class="linha" style="margin-top:14px;justify-content:flex-end">
+      <div class="cartao rente">
+        ${o.capitulos.length ? `<table class="lista"><thead><tr><th style="width:26px"><input type="checkbox" id="todos" aria-label="Selecionar todos"></th><th>Capítulo</th><th>Páginas</th><th>Revisar</th><th>QC</th><th>Etapa</th><th></th></tr></thead><tbody>${linhas}</tbody></table>`
+          : `<div class="soltar" id="soltar0">${ICO.imagens}<br>Arraste as páginas aqui (imagens, .cbz ou .zip) ou clique para escolher</div>`}
+        ${o.capitulos.length ? `<div class="linha acoes-cap">
           <label class="linha mu peq" title="Usa a detecção e o OCR já feitos; só pede à IA o que falta"><input type="checkbox" id="pular"> Reaproveitar OCR</label>
           <select id="provSel" style="width:auto">${sis.provedores.map((p) => `<option value="${p.id}" ${p.id === sis.provedor_padrao ? "selected" : ""} ${p.pronto ? "" : "disabled"}>${esc(p.nome)}${p.pronto ? "" : " (não configurado)"}</option>`).join("")}</select>
-          <button class="btn pri" id="bTrad" ${prontos.length ? "" : "disabled"}>Traduzir selecionados</button></div>
-          <div class="mu peq" id="est" style="text-align:right;margin-top:6px">${prontos.length ? "" : "Configure uma IA na tela inicial."}</div>` : ""}
+          <button class="btn pri" id="bTrad" ${prontos.length ? "" : "disabled"}>${ICO.traduzir}Traduzir selecionados</button></div>
+          <div class="mu peq" id="est">${prontos.length ? "" : '<a href="#/ajustes">Conecte uma IA</a> para traduzir.'}</div>` : ""}
       </div>
-      <div class="cartao" id="filaC"><h2>Fila</h2><div id="fila" class="mu">Nada rodando.</div></div>
+      <div class="cartao" id="filaC" hidden><h2>Andamento</h2><div id="fila" class="mu"></div></div>
     </div>
-    <div>
-      <div class="cartao"><h2>Estilo da tradução</h2>
+    <div class="cartao">
+      <div class="seg cheio" id="abas"><button data-aba="estilo">${ICO.ia}Estilo</button><button data-aba="glos">${ICO.livro}Glossário${o.glossario.length ? ` (${o.glossario.length})` : ""}</button></div>
+      <div data-painel="estilo">
         ${o.to === "pt-br" ? `<label class="campo"><span>Tratamento</span><select data-est="tratamento">${ops([["", "A IA decide"], ["voce", "Você"], ["tu", "Tu"]], o.estilo.tratamento)}</select></label>` : ""}
         <label class="campo"><span>Honoríficos (-san, -kun, -nim)</span><select data-est="honorificos">${ops([["", "A IA decide"], ["manter", "Manter"], ["adaptar", "Trocar pelo tom ou por um tratamento"]], o.estilo.honorificos)}</select></label>
         <label class="campo"><span>Recado para a IA</span><textarea data-est="recado" rows="2" maxlength="600" placeholder="Ex.: sem palavrão; a Mika fala gíria">${esc(o.estilo.recado || "")}</textarea></label>
         <div class="linha mu peq">${o.correcoes ? `<span>Você corrigiu ${o.correcoes} ${o.correcoes === 1 ? "tradução" : "traduções"}. A IA aprende com as últimas.</span><span class="espaco"></span><button class="btn peq fant" id="bCorr">Ver</button>` : "<span>As correções que você fizer no editor viram exemplo para a IA.</span>"}</div></div>
-      <div class="cartao"><div class="cab"><h2>Glossário da obra</h2><span class="espaco"></span><button class="btn peq" id="gAdd">Adicionar</button>
+      <div data-painel="glos" hidden><div class="cab"><span class="mu peq">Nomes e termos fixos, enviados à IA em todo capítulo.</span><span class="espaco"></span><button class="btn peq" id="gAdd">${ICO.mais}Adicionar</button>
           <button class="btn ico peq fant" id="gMais" title="Glossário em planilha" aria-label="Glossário em planilha">${ICO.pontos}</button></div>
-        <div class="mu peq" style="margin-bottom:8px">Nomes e termos fixos. A IA recebe esta lista em todo capítulo.</div>
         <div id="glos"></div><button class="btn peq pri" id="gSalvar" style="margin-top:8px" hidden>Salvar glossário</button></div>
-      ${o.credito ? `<div class="cartao"><h2>Crédito</h2><div class="peq">${esc(o.credito)}</div></div>` : ""}
     </div></div></div></div>`;
   ligarTema();
+  const aba = (a) => { sessionStorage.setItem("kuroko.aba", a); $$("[data-aba]").forEach((b) => b.classList.toggle("on", b.dataset.aba === a)); $$("[data-painel]").forEach((p) => (p.hidden = p.dataset.painel !== a)); };
+  $$("[data-aba]").forEach((b) => (b.onclick = () => aba(b.dataset.aba))); aba(sessionStorage.getItem("kuroko.aba") || "estilo");
+  $$("[data-ir]").forEach((tr) => tr.addEventListener("click", (e) => { if (!e.target.closest("a,button,input")) location.hash = tr.dataset.ir; }));
   // glossário
   let glos = o.glossario.map((g) => ({ ...g, pt: g.pt || g.translation || "" }));
   const pintaGlos = () => {
     $("#glos").innerHTML = glos.length ? glos.map((g, i) => `<div class="linha" style="margin-bottom:6px"><input type="text" value="${esc(g.term)}" data-i="${i}" data-k="term" placeholder="Original">
-      <input type="text" value="${esc(g.pt)}" data-i="${i}" data-k="pt" placeholder="Tradução"><button class="btn ico peq fant perigo" data-rm="${i}" title="Remover">✕</button></div>`).join("") : '<div class="mu peq">Vazio. A IA vai sugerindo termos a cada capítulo.</div>';
+      <input type="text" value="${esc(g.pt)}" data-i="${i}" data-k="pt" placeholder="Tradução"><button class="btn ico peq fant perigo" data-rm="${i}" title="Remover">${ICO.fechar}</button></div>`).join("") : '<div class="mu peq">Vazio. A IA vai sugerindo termos a cada capítulo.</div>';
     $$("#glos input").forEach((inp) => inp.addEventListener("input", () => { glos[inp.dataset.i][inp.dataset.k] = inp.value; $("#gSalvar").hidden = false; }));
     $$("#glos [data-rm]").forEach((b) => b.addEventListener("click", () => { glos.splice(+b.dataset.rm, 1); $("#gSalvar").hidden = false; pintaGlos(); }));
   };
@@ -278,12 +294,11 @@ async function telaObra(id, n) {
       pintaGlos(); $("#gSalvar").hidden = false; aviso(`${novos} termo(s) novo(s), ${mudados} mudado(s). Confira e salve.`);
     } catch (e) { aviso(e.message, true); }
   };
-  $("#gMais").onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.right - 190, r.bottom + 6, [["Baixar planilha (CSV)", () => (location.href = `/api/obras/${enc(id)}/glossario.csv`)], ["Trazer de uma planilha…", trazerGlos]]); };
+  $("#gMais").onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.right - 190, r.bottom + 6, [["Baixar planilha (CSV)", () => (location.href = `/api/obras/${enc(id)}/glossario.csv`), false, "baixar"], ["Trazer de uma planilha…", trazerGlos, false, "trazer"]]); };
   // obra
-  $("#bObra").onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.left, r.bottom + 6, [["Mudar o nome…", () => renomearObra(o)], ["Apagar a obra…", () => apagarObra(o), true]]); };
+  $("#bObra").onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.right - 180, r.bottom + 6, [["Mudar o nome…", () => renomearObra(o), false, "lapis"], ["Mudar o formato…", () => mudarFormato(o), false, "formato"], ["Apagar a obra…", () => apagarObra(o), true, "apagar"]]); };
   // capítulos
   $("#bAdd").onclick = () => adicionarCap(o);
-  $("#fmtSel").onchange = async (e) => { try { await api(`/api/obras/${enc(id)}/formato`, { method: "PUT", body: { formato: e.target.value } }); aviso("Formato salvo"); } catch (x) { aviso(x.message, true); } };
   $("#soltar0") && ligarSoltar($("#soltar0"), (fs) => adicionarCap(o, fs));
   let pedido = 0;
   const estimar = async () => {
@@ -294,10 +309,11 @@ async function telaObra(id, n) {
   };
   $("#todos") && ($("#todos").onchange = (e) => { $$(".selc").forEach((c) => (c.checked = e.target.checked)); estimar(); });
   $$(".selc").forEach((c) => (c.onchange = estimar)); $("#provSel") && ($("#provSel").onchange = estimar); estimar();
-  $$("[data-del]").forEach((b) => b.addEventListener("click", async () => {
-    if (await perguntar(`Apagar o capítulo ${esc(b.dataset.del.slice(3))}?`, "As páginas, as traduções e as edições dele somem. Não dá para desfazer.", [["ok", "Apagar", "perigo"]]) !== "ok") return;
-    try { await api(`/api/obras/${enc(id)}/capitulos/${b.dataset.del}`, { method: "DELETE" }); rota(); } catch (e) { aviso(e.message, true); }
-  }));
+  const apagarCap = async (c) => {
+    if (await perguntar(`Apagar o capítulo ${esc(c.slice(3))}?`, "As páginas, as traduções e as edições dele somem. Não dá para desfazer.", [["ok", "Apagar", "perigo"]]) !== "ok") return;
+    try { await api(`/api/obras/${enc(id)}/capitulos/${c}`, { method: "DELETE" }); rota(); } catch (e) { aviso(e.message, true); }
+  };
+  $$("[data-mais]").forEach((b) => (b.onclick = () => { const r = b.getBoundingClientRect(); menu(r.right - 180, r.bottom + 6, [["Apagar o capítulo…", () => apagarCap(b.dataset.mais), true, "apagar"]]); }));
   $("#bTrad") && ($("#bTrad").onclick = async () => {
     const caps = $$(".selc").filter((c) => c.checked).map((c) => c.value);
     try { await api(`/api/obras/${enc(id)}/traduzir`, { method: "POST", body: { capitulos: caps, provedor: $("#provSel").value, pular_extracao: $("#pular").checked } }); aviso("Na fila"); acompanhar(); }
@@ -308,7 +324,7 @@ async function telaObra(id, n) {
   const acompanhar = async () => {
     const js = (await api("/api/jobs")).filter((j) => j.obra === o.id).slice(-4).reverse();
     const ativos = js.some((j) => ["rodando", "na fila"].includes(j.estado));
-    $("#fila").innerHTML = js.length ? js.map((j) => {
+    $("#filaC").hidden = !js.length; $("#fila").innerHTML = js.length ? js.map((j) => {
       const pct = j.total ? Math.round((100 * (j.feitos + (j.estado === "rodando" ? 0.5 : 0))) / j.total) : 0;
       const cor = { "concluído": "ok", erro: "er", cancelado: "", rodando: "ac", "na fila": "", interrompido: "av" }[j.estado];
       return `<div style="margin-bottom:14px"><div class="linha"><b>${j.tipo === "redesenhar" ? "Redesenhar" : "Traduzir"} ${j.capitulos.map((c) => "cap. " + c.slice(3)).join(", ")}</b>
@@ -317,7 +333,7 @@ async function telaObra(id, n) {
         <div class="barra" style="margin-top:6px"><i style="width:${j.estado === "concluído" ? 100 : pct}%"></i></div>
         <div class="mu peq" style="margin-top:4px">${esc(j.etapa)}</div>
         <details><summary class="mu peq" style="cursor:pointer">Registro</summary><div class="log mono">${esc(j.log.join("\n"))}</div></details></div>`;
-    }).join("") : "Nada rodando.";
+    }).join("") : "";
     $$("[data-cancel]").forEach((b) => (b.onclick = async () => { await api(`/api/jobs/${b.dataset.cancel}/cancelar`, { method: "POST" }); acompanhar(); }));
     $$("[data-retomar]").forEach((b) => (b.onclick = async () => {
       try { await api(`/api/jobs/${b.dataset.retomar}/retomar`, { method: "POST" }); } catch (e) { aviso(e.message, true); }
@@ -342,7 +358,7 @@ function adicionarCap(o, arquivos = []) {
   const prox = Math.max(0, ...o.capitulos.map((c) => Math.floor(parseFloat(c.numero)))) + 1;
   modal(`<h2>Adicionar capítulo</h2>
     <label class="campo"><span>Número do capítulo</span><input type="text" id="cN" value="${prox}" style="width:120px"></label>
-    <div class="soltar" id="cS">Arraste as páginas aqui ou clique para escolher<br><span class="peq">Imagens (PNG, JPG, WebP), .cbz ou .zip. A ordem segue o nome dos arquivos.</span></div>
+    <div class="soltar" id="cS">${ICO.imagens}<br>Arraste as páginas aqui ou clique para escolher<br><span class="peq">Imagens (PNG, JPG, WebP), .cbz ou .zip. A ordem segue o nome dos arquivos.</span></div>
     <div id="cL" class="mu peq" style="margin-top:8px"></div>
     <div class="rodape"><button class="btn" id="cX">Cancelar</button><button class="btn pri" id="cE">Enviar</button></div>`, (j) => {
     const lista = () => ($("#cL", j).textContent = arquivos.length ? `${arquivos.length} arquivo(s): ${arquivos.slice(0, 4).map((f) => f.name).join(", ")}${arquivos.length > 4 ? "…" : ""}` : "");
@@ -366,16 +382,15 @@ async function telaExportar(obra, cap, n) {
   const tam = (b) => (b > 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.round(b / 1e3) + " KB");
   const okTodos = ex.checks.every((k) => k.ok);
   $("#app").innerHTML = topo(`<a href="#/">Início</a> / <a href="#/obra/${enc(obra)}">${esc(o.nome)}</a> / <a href="#/obra/${enc(obra)}/cap/${cap}">Cap. ${esc(c.numero)}</a> / <b>Exportar</b>`) + `
-    <div class="pagina"><div class="miolo" style="max-width:860px">
-      <div class="cartao"><div class="cab"><h2>Antes de exportar</h2><span class="espaco"></span>${okTodos ? '<span class="tag ok">Tudo certo</span>' : '<span class="tag av">Há pontos em aberto</span>'}</div>
-        ${ex.checks.map((k) => `<div class="check"><span class="ponto ${k.ok ? "ok" : "av"}"></span><span style="flex:1">${esc(k.texto)}</span>${!k.ok && k.modo ? `<a class="peq" href="#/obra/${enc(obra)}/cap/${cap}?modo=${k.modo}">${esc(k.detalhe)}</a>` : `<span class="mu peq">${esc(k.detalhe)}</span>`}</div>`).join("")}
-        ${okTodos ? "" : `<div style="margin-top:10px"><a class="btn peq" href="#/obra/${enc(obra)}/cap/${cap}">Voltar ao editor</a></div>`}</div>
-      <div class="cartao"><div class="cab"><h2>Arquivos</h2><span class="espaco"></span>
-          <button class="btn" id="eAbrir">Abrir pasta</button><button class="btn pri" id="eGerar" title="Redesenha o capítulo com todas as edições e gera CBZ e PDF de prova">Gerar de novo com as edições</button></div>
+    <div class="pagina"><div class="miolo estreito">
+      ${okTodos ? "" : `<div class="cartao"><div class="cab"><h2>Falta conferir</h2><span class="espaco"></span><a class="btn peq" href="#/obra/${enc(obra)}/cap/${cap}">Voltar ao editor</a></div>
+        ${ex.checks.filter((k) => !k.ok).map((k) => `<div class="check"><span class="ponto av"></span><span style="flex:1">${esc(k.texto)}</span>${k.modo ? `<a class="peq" href="#/obra/${enc(obra)}/cap/${cap}?modo=${k.modo}">${esc(k.detalhe)}</a>` : `<span class="mu peq">${esc(k.detalhe)}</span>`}</div>`).join("")}</div>`}
+      <div class="cartao"><div class="cab"><h2>Arquivos</h2>${okTodos ? '<span class="tag ok">Tudo conferido</span>' : ""}<span class="espaco"></span>
+          <button class="btn" id="eAbrir">${ICO.pasta}Abrir pasta</button><button class="btn pri" id="eGerar" title="Redesenha o capítulo com todas as edições e gera CBZ e PDF de prova">${ICO.atualizar}Gerar de novo com as edições</button></div>
         ${ex.arquivos.length ? `<table class="lista"><tbody>${ex.arquivos.map((f) => `<tr><td><b>${esc(f.nome)}</b><div class="mu peq">${f.tipo} · ${tam(f.tamanho)} · ${quando(f.quando)}${f.desatualizado ? ' · <span class="tag av">desatualizado, use “Gerar”</span>' : ""}</div></td>
-          <td style="text-align:right"><a class="btn peq" href="/api/obras/${enc(obra)}/arquivo/${enc(f.nome)}">Baixar</a></td></tr>`).join("")}
+          <td style="text-align:right"><a class="btn peq" href="/api/obras/${enc(obra)}/arquivo/${enc(f.nome)}">${ICO.baixar}Baixar</a></td></tr>`).join("")}
           <tr><td><b>Páginas em PNG</b><div class="mu peq">${ex.paginas} ${ex.paginas === 1 ? "imagem solta" : "imagens soltas"}</div></td>
-          <td style="text-align:right"><a class="btn peq" href="/api/obras/${enc(obra)}/cap/${cap}/png.zip" download>Baixar .zip</a></td></tr></tbody></table>`
+          <td style="text-align:right"><a class="btn peq" href="/api/obras/${enc(obra)}/cap/${cap}/png.zip" download>${ICO.baixar}Baixar .zip</a></td></tr></tbody></table>`
           : '<div class="vazio">Ainda não há arquivos deste capítulo. Use “Gerar”.</div>'}
         ${ex.fatias.length && ex.arquivos.length ? `<h3>Fatiar para publicar</h3><div class="mu peq" style="margin-bottom:8px">O corte procura o espaço entre os quadros e não passa por cima de balão.</div>
           ${ex.fatias.map((f) => `<div class="check"><span style="flex:1"><b>${esc(f.nome)}</b> <span class="mu peq">${esc(f.texto)}</span></span><button class="btn peq" data-fatia="${f.id}">Gerar .zip</button></div>`).join("")}<div id="eFat" class="peq" style="margin-top:8px"></div>` : ""}
@@ -385,7 +400,7 @@ async function telaExportar(obra, cap, n) {
       ${ex.arquivos.length ? `<div class="cartao"><h2>Continuar em outro programa</h2>
         <div class="check"><span style="flex:1"><b>Páginas em PSD</b><div class="mu peq">Photoshop ou Photopea. Cada fala é uma camada de texto editável; a limpeza e o original ficam separados.</div></span><button class="btn peq" id="ePsd">Gerar .zip</button></div>
         <div class="check"><span style="flex:1"><b>Roteiro</b><div class="mu peq">Original e tradução numa tabela, para revisar no Word ou na planilha e trazer de volta.</div></span>
-          <a class="btn peq" href="/api/obras/${enc(obra)}/cap/${cap}/roteiro.docx">Word</a><a class="btn peq" href="/api/obras/${enc(obra)}/cap/${cap}/roteiro.csv">Planilha</a><button class="btn peq" id="eRot">Trazer de volta…</button></div>
+          <a class="btn peq" href="/api/obras/${enc(obra)}/cap/${cap}/roteiro.docx">${ICO.baixar}Word</a><a class="btn peq" href="/api/obras/${enc(obra)}/cap/${cap}/roteiro.csv">${ICO.baixar}Planilha</a><button class="btn peq" id="eRot">${ICO.trazer}Trazer de volta…</button></div>
         <div id="eJob2"></div></div>` : ""}
       ${ex.credito ? `<div class="cartao"><h2>Crédito</h2><div class="peq">${esc(ex.credito)}</div><div class="mu peq" style="margin-top:6px">Lembre de manter o crédito e a licença ao publicar.</div></div>` : ""}
     </div></div>`;
@@ -395,7 +410,7 @@ async function telaExportar(obra, cap, n) {
     $$("[data-fatia]").forEach((x) => (x.disabled = true)); b.textContent = "Gerando…";
     try {
       const r = await api(`/api/obras/${enc(obra)}/cap/${cap}/fatias/${b.dataset.fatia}`, { method: "POST" });
-      if (r.avisos.length) alert(`${r.imagens} imagens, ${tam(r.tamanho)}.\n\nAtenção: ${r.avisos.join("; ")}.`); else aviso(`${r.imagens} imagens, ${tam(r.tamanho)}`);
+      if (r.avisos.length) await perguntar("Fatias prontas, com um aviso", `${r.imagens} imagens, ${tam(r.tamanho)}.<br><br>${r.avisos.map(esc).join("<br>")}`, [["ok", "Entendi", "pri"]], false); else aviso(`${r.imagens} imagens, ${tam(r.tamanho)}`);
       rota();
     } catch (e) { aviso(e.message, true); $$("[data-fatia]").forEach((x) => (x.disabled = false)); b.textContent = "Gerar .zip"; }
   }));
@@ -449,17 +464,17 @@ async function cartaoProva(obra, cap, n, tam) {
       ${c.estado === "ajustes" ? `<a class="btn peq" href="#/obra/${enc(obra)}/cap/${cap}?modo=qc">Ver no editor</a>` : ""}</div>`;
   };
   const linkHtml = (l) => {
-    if (!l) return `<button class="btn peq" id="pLink">Criar link</button>`;
+    if (!l) return `<button class="btn peq" id="pLink">${ICO.link}Criar link</button>`;
     if (l.estado === "erro") return `<button class="btn peq" id="pLink">Tentar de novo</button>`;
     return l.estado === "no ar" ? `<button class="btn peq" id="pFim">Encerrar</button>` : `<span class="mu peq">${l.estado === "baixando" ? `Baixando… ${l.pct}%` : "Abrindo o link…"}</span><button class="btn peq fant" id="pFim">Cancelar</button>`;
   };
   function pintar() {
     const l = p.link;
-    $("#prova").innerHTML = `<div class="cab"><h2>Prova para o cliente</h2><span class="espaco"></span><button class="btn peq" id="pCola">Colar resposta…</button></div>
+    $("#prova").innerHTML = `<div class="cab"><h2>Prova para o cliente</h2><span class="espaco"></span><button class="btn peq" id="pCola">${ICO.cliente}Colar resposta…</button></div>
       <div class="mu peq" style="margin-bottom:6px">O cliente comenta em cima da página e aprova, no celular ou no computador.</div>
-      <div class="check"><span style="flex:1"><b>Arquivo</b><div class="mu peq">Funciona com o seu computador desligado. A resposta volta por mensagem.</div></span><button class="btn peq" id="pArq">Gerar arquivo</button></div>
+      <div class="check"><span style="flex:1"><b>Arquivo</b><div class="mu peq">Funciona com o seu computador desligado. A resposta volta por mensagem.</div></span><button class="btn peq" id="pArq">${ICO.baixar}Gerar arquivo</button></div>
       ${p.disponivel ? `<div class="check"><span style="flex:1"><b>Link</b><div class="mu peq">Vale enquanto o Kuroko estiver aberto. A resposta chega sozinha.</div>${l?.erro ? `<div class="peq" style="color:var(--err)">${esc(l.erro)}</div>` : ""}</span>${linkHtml(l)}</div>
-        ${l?.url ? `<div class="linha" style="margin:4px 0 8px"><input id="pUrl" readonly value="${esc(l.url)}" class="mono" aria-label="Endereço da prova"><button class="btn pri" id="pCop">Copiar</button><button class="btn" id="pAtu" title="Troca as páginas do link pelas de agora; o endereço continua o mesmo">Atualizar páginas</button></div>` : ""}` : ""}
+        ${l?.url ? `<div class="linha" style="margin:4px 0 8px"><input id="pUrl" readonly value="${esc(l.url)}" class="mono" aria-label="Endereço da prova"><button class="btn pri" id="pCop">${ICO.copiar}Copiar</button><button class="btn" id="pAtu" title="Troca as páginas do link pelas de agora; o endereço continua o mesmo">Atualizar páginas</button></div>` : ""}` : ""}
       ${resposta(p.cliente)}`;
     $("#pArq").onclick = (e) => ocupar(e.currentTarget, "Gerando…", async () => { const r = await api(`${url}/arquivo`, { method: "POST" }); aviso(`Prova pronta, ${tam(r.tamanho)}`); location.href = `/api/obras/${enc(obra)}/arquivo/${enc(r.arquivo)}`; });
     $("#pCola").onclick = colar;
@@ -472,9 +487,9 @@ async function cartaoProva(obra, cap, n, tam) {
     if ($("#pAtu")) $("#pAtu").onclick = (e) => ocupar(e.currentTarget, "Atualizando…", async () => { await api(`${url}/link`, { method: "POST" }); aviso("O link já mostra as páginas de agora"); });
   }
   async function ocupar(b, txt, fn) {
-    const antes = b.textContent; b.disabled = true; b.textContent = txt;
+    const antes = b.innerHTML; b.disabled = true; b.textContent = txt;
     try { await fn(); } catch (e) { aviso(e.message, true); }
-    b.disabled = false; b.textContent = antes; if (n === rotaN) ver();
+    b.disabled = false; b.innerHTML = antes; if (n === rotaN) ver();
   }
   const chegou = (r) => `${r.nome || "O cliente"} ${r.estado === "aprovado" ? "aprovou o capítulo" : `pediu ajustes${r.novos ? `: ${r.novos} ${r.novos === 1 ? "comentário" : "comentários"}` : ""}`}${r.perdidos ? `. ${r.perdidos} em página que não existe mais` : ""}`;
   function colar() {

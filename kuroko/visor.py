@@ -1,8 +1,8 @@
 """A janela do Kuroko no Windows: python -m kuroko.visor ENDEREÇO (quem abre é janela.py).
 
 Usa o WebView2, o motor do Edge que já vem no Windows, dentro de uma janela nossa: o ícone fica nítido, a barra de
-tarefas mostra o Kuroko (e não o Edge) e o navegador não põe a janela para dormir. Cada linha recebida na entrada traz
-a janela para a frente. Sai com SEM_VISOR se não der para usar o WebView2; aí janela.py abre no navegador.
+tarefas mostra o Kuroko (e não o Edge) e o navegador não põe a janela para dormir. Pela entrada chegam "frente" (traz a
+janela para a frente) e "claro"/"escuro" (a barra de título acompanha o tema). Sai com SEM_VISOR se não der para usar o WebView2; aí janela.py abre no navegador.
 """
 import ctypes, os, sys, threading
 from pathlib import Path
@@ -23,6 +23,19 @@ def _tema_claro():
         return True
 
 
+def _claro():
+    t = config.ler_cfg().get("tema")
+    return t == "claro" if t in ("claro", "escuro") else _tema_claro()
+
+
+def pintar_barra(h, claro):
+    """Barra de título na cor do topo do programa. O Windows 10 só sabe claro ou escuro; o 11 aceita a cor exata."""
+    d = ctypes.windll.dwmapi; h = ctypes.c_void_p(h)
+    for atr, v in ((20, int(not claro)), (35, 0xFFFFFF if claro else 0x211D1C), (36, 0x1E1B1A if claro else 0xE4EAEC)):     # BBGGRR
+        d.DwmSetWindowAttribute(h, atr, ctypes.byref(ctypes.c_int(v)), 4)
+    ctypes.windll.user32.SetWindowPos(h, None, 0, 0, 0, 0, 0x0037)               # redesenha a moldura sem mover nem focar
+
+
 def main():
     if os.name != "nt":
         sys.exit(SEM_VISOR)
@@ -38,7 +51,7 @@ def main():
     webview.settings["ALLOW_DOWNLOADS"] = True
     tela = webview.screens[0]; pronto = threading.Event(); falhou = []
     jan = webview.create_window("Kuroko", sys.argv[1], width=1440, height=900, min_size=(900, 560), text_select=True, zoomable=True,
-                                maximized=tela.width < 1500 or tela.height < 960, background_color="#F3F2EE" if _tema_claro() else "#141517")
+                                maximized=tela.width < 1500 or tela.height < 960, background_color="#F3F2EE" if _claro() else "#141517")
 
     def ajustar():
         from System import Func, Type
@@ -57,6 +70,10 @@ def main():
             pronto.set(); ajustar(); print("[visor] janela pronta", flush=True)
     jan.events.loaded += carregou
 
+    def antes_de_abrir():
+        pintar_barra(jan.native.Handle.ToInt64(), _claro())
+    jan.events.before_show += antes_de_abrir
+
     # na primeira volta de minimizada, o WebView2 pode não desenhar nada até alguém mudar o tamanho da janela
     minimizada = threading.Event(); jan.events.minimized += minimizada.set
 
@@ -71,9 +88,11 @@ def main():
     jan.events.restored += voltou; jan.events.maximized += voltou
 
     def frente():
-        for _ in sys.stdin:
+        for linha in sys.stdin:
             pronto.wait(ESPERA)
             h = jan.native.Handle.ToInt64(); u = ctypes.windll.user32
+            if linha.strip() in ("claro", "escuro"):
+                pintar_barra(h, linha.strip() == "claro"); continue
             if u.IsIconic(ctypes.c_void_p(h)):
                 u.ShowWindow(ctypes.c_void_p(h), 9)                      # SW_RESTORE
             u.SetForegroundWindow(ctypes.c_void_p(h))
