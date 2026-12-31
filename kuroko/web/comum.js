@@ -1,4 +1,6 @@
 // Peças usadas por todas as telas: chamadas à API, avisos, janelas, menus, tema e ícones.
+import { ICO } from "./icones.js";
+export { ICO };
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -16,13 +18,13 @@ export async function api(url, opt = {}) {
   return j;
 }
 export function aviso(msg, erro = false) {
-  const a = $("#aviso"); a.textContent = msg; a.className = "aviso" + (erro ? " erro" : ""); a.hidden = false;
+  const a = $("#aviso"); a.innerHTML = erro ? ICO.erro : ICO.certo; a.append(msg); a.className = "aviso" + (erro ? " erro" : ""); a.hidden = false;
   clearTimeout(aviso.t); aviso.t = setTimeout(() => (a.hidden = true), erro ? 6000 : 2600);
 }
 
 let aoFechar = null;
 export function modal(html, aoAbrir) {
-  const m = $("#modal"); m.innerHTML = `<div class="janela">${html}</div>`; m.hidden = false;
+  const m = $("#modal"); m.innerHTML = `<div class="janela" role="dialog" aria-modal="true">${html}</div>`; m.hidden = false;
   m.onclick = (e) => { if (e.target === m) fecharModal(); };
   aoAbrir && aoAbrir($(".janela", m));
   $("input,textarea,select", m)?.focus();          // na hora: o que for digitado logo já cai no campo
@@ -32,9 +34,9 @@ export function fecharModal() {
   const f = aoFechar; aoFechar = null; f && f();
 }
 // pergunta com botões [[valor, texto, classe]]; devolve o valor escolhido, ou null se a pessoa desistir
-export const perguntar = (titulo, html, botoes) => new Promise((ok) => {
+export const perguntar = (titulo, html, botoes, desistir = true) => new Promise((ok) => {
   let r = null;
-  modal(`<h2>${titulo}</h2><div>${html}</div><div class="rodape"><button class="btn" data-r="">Cancelar</button>${botoes.map(([v, t, c]) => `<button class="btn ${c || ""}" data-r="${v}">${t}</button>`).join("")}</div>`, (j) => {
+  modal(`<h2>${titulo}</h2><div>${html}</div><div class="rodape">${desistir ? '<button class="btn" data-r="">Cancelar</button>' : ""}${botoes.map(([v, t, c]) => `<button class="btn ${c || ""}" data-r="${v}">${t}</button>`).join("")}</div>`, (j) => {
     aoFechar = () => ok(r);
     $$("[data-r]", j).forEach((b) => (b.onclick = () => { r = b.dataset.r || null; fecharModal(); }));
   });
@@ -42,8 +44,8 @@ export const perguntar = (titulo, html, botoes) => new Promise((ok) => {
 // menu pequeno perto de um botão ou do mouse: itens = [[texto, função, perigo?]]
 export function menu(x, y, itens) {
   const m = document.createElement("div"); m.className = "menu"; m.setAttribute("role", "menu");
-  itens.forEach(([t, fn, perigo]) => {
-    const b = document.createElement("button"); b.textContent = t; b.setAttribute("role", "menuitem"); if (perigo) b.className = "perigo";
+  itens.forEach(([t, fn, perigo, ico]) => {
+    const b = document.createElement("button"); if (ico) b.innerHTML = ICO[ico]; b.append(t); b.setAttribute("role", "menuitem"); if (perigo) b.className = "perigo";
     b.onclick = () => { fechar(); fn(); }; m.append(b);
   });
   document.body.append(m); const r = m.getBoundingClientRect();
@@ -88,15 +90,15 @@ export async function trocarTermo(obra, t) {
 
 // ---------------------------------------------------------------- tema e barra do topo
 export const tema = { get: () => localStorage.getItem("kuroko.tema") || (matchMedia("(prefers-color-scheme: light)").matches ? "claro" : "escuro") };
-export function aplicarTema(t) { document.documentElement.dataset.tema = t; localStorage.setItem("kuroko.tema", t); }
+export function aplicarTema(t) { document.documentElement.dataset.tema = t; localStorage.setItem("kuroko.tema", t); api("/api/config", { method: "POST", body: { tema: t } }).catch(() => {}); }      // a barra de título da janela acompanha
 aplicarTema(tema.get());
-const simbolo = () => (tema.get() === "escuro" ? "☀" : "☾");
+const simbolo = () => (tema.get() === "escuro" ? ICO.sol : ICO.lua);
 const botaoTema = () => `<button class="btn ico fant" id="bTema" title="Tema claro/escuro">${simbolo()}</button>`;
-export function trocarTema() { aplicarTema(tema.get() === "escuro" ? "claro" : "escuro"); const b = $("#bTema"); if (b) b.textContent = simbolo(); }
+export function trocarTema() { aplicarTema(tema.get() === "escuro" ? "claro" : "escuro"); const b = $("#bTema"); if (b) b.innerHTML = simbolo(); }
 export const ligarTema = () => { $("#bTema")?.addEventListener("click", trocarTema); pintarVersao(); };
 export function topo(migalha, direita = "") {
   return `<header class="topo"><a class="logo" href="#/"><img src="/static/icone.png" alt="">Kuroko</a>
-    <nav class="migalha">${migalha}</nav><div class="espaco"></div>${direita}<button class="btn peq nova-versao" id="bNovaV" hidden></button>${botaoTema()}</header>`;
+    <nav class="migalha">${migalha}</nav><div class="espaco"></div>${direita}<button class="btn peq nova-versao" id="bNovaV" hidden></button><a class="btn ico fant" href="#/ajustes" title="Ajustes" aria-label="Ajustes">${ICO.ajustes}</a>${botaoTema()}</header>`;
 }
 
 // ---------------------------------------------------------------- versão nova
@@ -134,19 +136,3 @@ function acompanhar() {
   }, 1000);
 }
 export const quando = (t) => (t ? new Date(t * 1000).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
-
-// ---------------------------------------------------------------- ícones (traço, 16 px)
-const svg = (d) => `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-export const ICO = {
-  sel: svg('<path d="M4 2.5 12 7.7 8.4 8.500 10.400 12.500 8.700 13.400 6.700 9.400 4 12z"/>'),
-  nova: svg('<path d="M6 13H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v3M12 10v5M9.500 12.500h5"/>'),
-  pincel: svg('<path d="M13.500 2.500 7.200 8.800M6.800 8.500c1.300.2 1.900 1 1.700 2.200-.3 1.900-2.200 2.900-5.500 2.600 1-.7 1-1.500 1.200-2.700.3-1.400 1.300-2.300 2.600-2.100z"/>'),
-  desfazer: svg('<path d="M5.500 3 2.500 6l3 3M2.800 6H9a4 4 0 0 1 0 8H6"/>'),
-  refazer: svg('<path d="M10.500 3l3 3-3 3M13.200 6H7a4 4 0 0 0 0 8h3"/>'),
-  caixas: svg('<rect x="2.500" y="2.500" width="11" height="11" rx="1.500" stroke-dasharray="2.500 2"/>'),
-  juntar: svg('<rect x="2" y="4.500" width="4" height="7" rx="1"/><rect x="10" y="4.500" width="4" height="7" rx="1"/><path d="M7 8h2"/>'),
-  dividir: svg('<rect x="2.500" y="2.500" width="11" height="4" rx="1"/><rect x="2.500" y="9.500" width="11" height="4" rx="1"/>'),
-  apagar: svg('<path d="M3 4.500h10M6.500 4.500V3h3v1.500M4.500 4.500l.6 8.500h5.800l.6-8.500"/>'),
-  mais: svg('<path d="M8 3.500v9M3.500 8h9"/>'), menos: svg('<path d="M3.500 8h9"/>'),
-  pontos: svg('<circle cx="3.500" cy="8" r=".8"/><circle cx="8" cy="8" r=".8"/><circle cx="12.500" cy="8" r=".8"/>'),
-};

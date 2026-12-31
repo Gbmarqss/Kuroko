@@ -20,7 +20,7 @@ const cap = '#/obra/Kuroko%20Demo/cap/cap001';
     await pg.goto(base + '/' + hash); await pg.reload();
   };
 
-  await ir('#/', 'claro'); await pg.waitForSelector('.cartao .mono'); await semCaminho('~/Kuroko'); await foto('inicio.png');
+  await ir('#/', 'claro'); await pg.waitForSelector('.obra img'); await foto('inicio.png');
   await ir('#/obra/Kuroko%20Demo', 'claro'); await pg.waitForSelector('#app > *'); await foto('obra.png');
 
   await ir(cap, 'escuro', 'trad'); await pg.waitForSelector('.fala'); await pg.click('.fala >> nth=3'); await foto('editor-escuro.png');

@@ -135,7 +135,14 @@ def main():
     a.PORTA["n"] = porta; a.VIVOS["janela"] = True; fila.restaurar()
     srv = uvicorn.Server(uvicorn.Config(a.app, log_level="warning", timeout_graceful_shutdown=2, timeout_keep_alive=75))
 
-    a.VIVOS["sair"] = lambda: setattr(srv, "should_exit", True)
+    def tema(t):
+        p = _VISOR["p"]
+        if p and p.poll() is None:
+            try:
+                p.stdin.write(t.encode() + b"\n"); p.stdin.flush()
+            except OSError:
+                pass
+    a.VIVOS["tema"] = tema; a.VIVOS["sair"] = lambda: setattr(srv, "should_exit", True)
 
     def versao_nova():
         """Depois de abrir, para não atrasar a tela: refaz o que a troca de versão tirou e vê se há outra."""

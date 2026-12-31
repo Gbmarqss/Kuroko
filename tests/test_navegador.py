@@ -100,7 +100,7 @@ def test_roteiro_e_psd_na_tela_de_exportar(tela, cap, tmp_path):
     t.click("#rA"); t.wait_for_selector("text=Roteiro aplicado", timeout=60000); assert revisao.ler(cap / "work")["itens"]["001#1"]["translation"] == "E AÍ!"
     t.wait_for_selector("#ePsd"); t.click("#ePsd"); t.wait_for_selector("text=PSD em camadas", timeout=60000)
     # glossário trazido de uma planilha: entra na lista e só vale depois de salvar
-    g = tmp_path / "g.csv"; g.write_text("Original;Tradução\nGuild;Guilda\n", encoding="utf-8"); t.goto(f"{url}#/obra/Obra Teste"); t.click("#gMais")
+    g = tmp_path / "g.csv"; g.write_text("Original;Tradução\nGuild;Guilda\n", encoding="utf-8"); t.goto(f"{url}#/obra/Obra Teste"); t.click("[data-aba=glos]"); t.click("#gMais")
     with t.expect_file_chooser() as c:
         t.click("text=Trazer de uma planilha")
     c.value.set_files(str(g)); t.wait_for_selector("text=1 termo(s) novo(s)"); t.click("#gSalvar"); t.wait_for_timeout(400)
@@ -144,7 +144,7 @@ def test_prova_do_cliente_vai_e_volta(tela, cap, tmp_path):
     with t.expect_download() as d:
         t.click("#pArq")
     d.value.save_as(tmp_path / "prova.html"); cel.goto((tmp_path / "prova.html").as_uri()); assert "Capítulo 1" in cel.title() and cel.locator("figure").count() == 6
-    cel.locator("figure").nth(1).click(position={"x": 100, "y": 60}); cel.fill("#t", "Aqui é “tu” — não <b>você</b>"); cel.click("#ok"); cel.reload(); assert cel.locator(".pino").count() == 1      # o rascunho sobrevive a fechar a aba
+    cel.locator("figure").nth(1).click(position={"x": 100, "y": 60}); cel.fill("#t", "Aqui é “tu” — não <b>você</b>"); cel.click("#ok"); cel.wait_for_timeout(400); cel.reload(); assert cel.locator(".pino").count() == 1      # o rascunho sobrevive a fechar a aba
     cel.click("#fim"); cel.click("[data-e=ajustes]"); assert "nome" in cel.locator("#err").inner_text(); cel.fill("#nome", "Ana"); cel.click("[data-e=ajustes]"); txt = cel.input_value("#txt"); assert not erros
     t.click("#pCola"); t.fill("#cT", txt); t.click("#cA"); t.wait_for_selector("#prova .tag:has-text('Pediu ajustes')")
     q, = revisao.ler(cap / "work")["qc"]; assert q["page"] == "002" and q["texto"] == "Aqui é “tu” — não <b>você</b>" and q["autor"] == "Ana"
@@ -157,6 +157,15 @@ def test_aviso_de_versao_nova(tela):
         if r.request.method == "POST": e.update(estado="baixando", pct=40)
         elif e["estado"] == "baixando": e.update(estado="pronta", pct=100)
         r.fulfill(json=e)
-    t.route("**/api/atualizacao*", rota); t.route("**/api/atualizacao/*", rota); t.goto(t.url.split("#")[0] + "#/"); t.click("#bVer"); t.wait_for_selector("#vA")
+    t.route("**/api/atualizacao*", rota); t.route("**/api/atualizacao/*", rota); t.goto(t.url.split("#")[0] + "#/ajustes"); t.click("#bVer"); t.wait_for_selector("#vA")
     assert t.locator(".novidades li").all_inner_texts() == ["Editor mais rápido", "<img src=x onerror=alert(1)>"]
     t.click("#vA"); t.wait_for_selector("#vA:has-text('Reiniciar agora')"); t.click("#vX"); assert t.locator("#bNovaV").inner_text() == "Reiniciar para atualizar"
+
+
+def test_controles_do_programa(tela):
+    t = tela; pronto(t); t.keyboard.press("3"); t.click("#roteiro .fala >> nth=0"); t.wait_for_selector("#lF")
+    t.click("#lF"); t.keyboard.press("Escape"); t.wait_for_timeout(150); assert t.locator("#roteiro .fala.sel").count() == 1      # fechar a lista não solta o texto
+    t.click("#lC"); t.fill(".cor-hex", "#ff8800"); t.keyboard.press("Enter"); t.wait_for_selector(".cor-ui", state="detached"); pronto(t); assert t.input_value("#lC") == "#ff8800"
+    n = t.locator("label.campo:has(#lG) > span").bounding_box(); arrastar(t, (n["x"] + 6, n["y"] + 6), (n["x"] + 46, n["y"] + 6)); pronto(t); assert t.input_value("#lG") == "20"
+    t.hover("#fPinc"); t.wait_for_selector(".dica-ui"); assert t.locator(".dica-ui kbd").inner_text() == "P" and t.locator("#fPinc[title]").count() == 0
+    t.mouse.move(5, 400); t.wait_for_selector(".dica-ui", state="detached")

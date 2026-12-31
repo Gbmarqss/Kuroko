@@ -25,9 +25,9 @@ export async function telaEditor(obra, cap, vigente) {
 
   const btn = (id, ico, dica) => `<button class="btn ico fant" id="${id}" title="${dica}" aria-label="${dica}">${ICO[ico]}</button>`;
   $("#app").innerHTML = topo(`<a href="#/">Início</a> / <a href="#/obra/${enc(obra)}">${esc(st.d.nome)}</a> / <b>Cap. ${esc(st.d.numero)}</b>`,
-    `<div class="seg" id="modos">${MODOS.map(([k, n], i) => `<button data-m="${k}" title="${n} (${i + 1})">${n}</button>`).join("")}</div>
-     <a class="btn pri" href="#/obra/${enc(obra)}/cap/${cap}/exportar">Exportar</a>
-     <button class="btn ico fant" id="bAjuda" title="Atalhos (?)">?</button>`) + `
+    `<div class="seg" id="modos">${MODOS.map(([k, n], i) => `<button data-m="${k}" title="${n} (${i + 1})">${ICO[{ trad: "traduzir", rev: "revisar", let: "letras", qc: "qc" }[k]]}<span>${n}</span></button>`).join("")}</div>
+     <a class="btn pri" href="#/obra/${enc(obra)}/cap/${cap}/exportar">${ICO.exportar}Exportar</a>
+     <button class="btn ico fant" id="bAjuda" title="Atalhos (?)" aria-label="Atalhos">${ICO.ajuda}</button>`) + `
     <div class="editor" id="ed">
       <aside class="lateral">
         <div class="filtros"><div class="seg" id="filtro" style="width:100%"></div></div>
@@ -200,8 +200,8 @@ export async function telaEditor(obra, cap, vigente) {
       <label class="campo"><span>Tradução</span><textarea id="fTrad" rows="4" ${texto ? "" : "disabled"}>${esc(textoAtual(i))}</textarea></label>
       <label class="campo"><span>Versão curta (só se a completa não couber)</span><input type="text" id="fCurta" value="${esc(curtaAtual(i))}" ${texto ? "" : "disabled"}></label>
       <label class="campo"><span>O que fazer</span><select id="fAcao"><option value="translate">Traduzir</option><option value="keep" ${ac === "keep" ? "selected" : ""}>Manter o original</option><option value="limpar" ${ac === "limpar" ? "selected" : ""}>Só apagar o original</option></select></label>
-      <div class="linha" style="margin-bottom:14px"><button class="btn pri" id="fOk" title="Confirmar e ir para o próximo (Ctrl+Enter)">Confirmar</button>
-        <button class="btn" id="fIA" title="Traduz só este texto com a IA escolhida na tela inicial">${ac === "pendente" ? "Traduzir com a IA" : "Traduzir de novo"}</button></div>
+      <div class="linha" style="margin-bottom:14px"><button class="btn pri" id="fOk" title="Confirmar e ir para o próximo (Ctrl+Enter)">${ICO.visto}Confirmar</button>
+        <button class="btn" id="fIA" title="Traduz só este texto com a IA escolhida nos Ajustes">${ICO.ia}${ac === "pendente" ? "Traduzir com a IA" : "Traduzir de novo"}</button></div>
       <div class="linha"><h3>Glossário</h3><span class="espaco"></span><button class="btn ico peq fant" id="fTermo" title="Guardar um termo no glossário. O que estiver selecionado nos campos já vem preenchido" aria-label="Guardar um termo no glossário">${ICO.mais}</button></div>
       ${gl.map((g) => `<div class="peq" style="margin-bottom:3px"><b>${esc(g.term)}</b> → ${esc(g.pt || g.translation || "")} ${texto && textoAtual(i) && !usa(g, textoAtual(i)) ? '<span class="tag av">não usado aqui</span>' : ""}</div>`).join("") || '<div class="peq mu">Nenhum termo neste texto.</div>'}
       <h3>Contexto</h3>${contexto(i)}
@@ -241,7 +241,7 @@ export async function telaEditor(obra, cap, vigente) {
       ${texto ? `<label class="campo"><span>Tradução</span><textarea id="rTrad" rows="4">${esc(atual)}</textarea></label>`
         : `<div class="mu peq" style="margin-bottom:10px">${ac === "keep" ? "Mantém o original na página." : "Só apaga o original."} <button class="btn peq fant" id="rEd">Mudar</button></div>`}
       ${i.editado.translation != null && ia && ia !== atual ? `<div class="diff peq" style="margin:-4px 0 12px"><span class="mu">A IA tinha escrito:</span> <del>${esc(ia)}</del></div>` : ""}
-      <div class="linha" style="margin-bottom:14px"><button class="btn pri" id="rApr" title="Aprovar como está e ir para o próximo (Ctrl+Enter)">Aprovar</button>
+      <div class="linha" style="margin-bottom:14px"><button class="btn pri" id="rApr" title="Aprovar como está e ir para o próximo (Ctrl+Enter)">${ICO.certo}Aprovar</button>
         <button class="btn" id="rPula" title="Deixar para depois (J)">Pular</button></div>
       <h3>Contexto</h3>${contexto(i)}
       ${i.nota_ia ? `<h3>Nota da IA</h3><div class="peq mu">${esc(i.nota_ia)}</div>` : ""}
@@ -300,12 +300,15 @@ export async function telaEditor(obra, cap, vigente) {
     });
   }
 
+  const nomeFonte = (f) => f.replace(/\.ttf$/, "").replace(/-Regular$/, "").replace(/-W(\d+)/, " $1").replace("-", " ").replace(/([a-z])([A-Z])/g, "$1 $2");
+  // cada fonte só é lida quando a lista abre: o navegador busca a que for desenhar
+  if (!$("#fontes")) document.head.append(Object.assign(document.createElement("style"), { id: "fontes", textContent: fontes.map((f) => `@font-face{font-family:"k ${f}";src:url("/api/fontes/${enc(f)}");font-display:swap}`).join("") }));
   function painelLetras(el, i, p) {
     const e = i.editado, pg = p.id, id = i.id, legenda = (e.modo ?? (i.estilo === "legenda" ? "legenda" : "texto")) === "legenda";
     const hex = (c, reserva) => (/^#[0-9a-f]{6}$/i.test(c) ? c : { black: "#000000", white: "#ffffff" }[c] || reserva);
     const mexido = ["font", "quadro", "desl", "giro", "tamanho", "cor", "borda", "modo", "caixa"].filter((c) => c in e);
     el.innerHTML = cabeca(i) + `
-      <label class="campo"><span>Fonte</span><select id="lF"><option value="">Automática${e.font ? "" : ` (${esc((i.fonte || "").replace(/\.ttf$/, "") || "—")})`}</option>${fontes.map((f) => `<option value="${esc(f)}" ${e.font === f ? "selected" : ""}>${esc(f.replace(/\.ttf$/, ""))}</option>`).join("")}</select></label>
+      <label class="campo"><span>Fonte</span><select id="lF"><option value="">Automática${e.font ? "" : ` (${esc(i.fonte ? nomeFonte(i.fonte) : "—")})`}</option>${fontes.map((f) => `<option value="${esc(f)}" ${e.font === f ? "selected" : ""} style="font-family:'k ${esc(f)}', Inter">${esc(nomeFonte(f))}</option>`).join("")}</select></label>
       <div class="pares">
         <label class="campo"><span>Tamanho</span><input type="number" id="lT" min="4" max="400" value="${e.tamanho ?? ""}" placeholder="${i.tamanho ? `auto (${i.tamanho})` : "auto"}"></label>
         <label class="campo"><span>Giro</span><input type="number" id="lG" min="-180" max="180" value="${e.giro ?? 0}" ${legenda ? "disabled" : ""} title="Em graus. Também dá para girar pela alça acima do texto"></label>
@@ -318,7 +321,7 @@ export async function telaEditor(obra, cap, vigente) {
           ${e.borda && e.borda !== "sem" ? `<input type="color" id="lBC" value="${e.borda}" title="Cor do contorno">` : ""}</div></label></div>`}
       ${i.coube === false ? `<div class="tag er" style="margin-bottom:10px">Não coube</div><div class="peq mu" style="margin-bottom:10px">Aumente a moldura, diminua a letra ou encurte o texto.</div>` : ""}
       ${i.usado && curtaAtual(i) && i.usado.toLowerCase() === curtaAtual(i).toLowerCase() && i.usado.toLowerCase() !== textoAtual(i).toLowerCase() ? '<div class="peq mu" style="margin-bottom:10px">A página está usando a versão curta.</div>' : ""}
-      ${mexido.length ? '<button class="btn peq" id="lAuto" title="Desfaz os ajustes de letra e posição deste texto">Voltar ao automático</button>' : ""}
+      ${mexido.length ? '<button class="btn peq" id="lAuto" title="Desfaz os ajustes de letra e posição deste texto">${ICO.refazerauto}Voltar ao automático</button>' : ""}
       ${p.qa.length ? `<h3>Avisos da página</h3>${p.qa.map((q) => `<div class="peq" style="margin-bottom:3px">• ${esc(q)}</div>`).join("")}` : ""}`;
     const muda = async (m) => { await salvar(pg, id, m); pintaPainel(); };
     $("#lF").onchange = (ev) => muda({ font: ev.target.value || null });
@@ -353,7 +356,7 @@ export async function telaEditor(obra, cap, vigente) {
     const COR = { aberto: "er", corrigido: "av", verificado: "ok" };
     el.innerHTML = `<div class="linha" style="margin-bottom:6px"><b>Controle de qualidade</b><span class="espaco"></span><span class="mu peq">Página ${p.id}</span></div>
       <div class="mu peq" style="margin-bottom:12px">Clique na página para apontar um problema no lugar exato.</div>
-      ${sel ? `<div class="bloco"><div class="linha"><b>#${sel.id}</b><span class="tag ${COR[sel.estado]}">${sel.estado}</span>${sel.origem === "cliente" ? `<span class="tag ac">${esc(sel.autor || "cliente")}</span>` : ""}<span class="espaco"></span><button class="btn ico peq fant perigo" id="qDel" title="Apagar">✕</button></div>
+      ${sel ? `<div class="bloco"><div class="linha"><b>#${sel.id}</b><span class="tag ${COR[sel.estado]}">${sel.estado}</span>${sel.origem === "cliente" ? `<span class="tag ac">${esc(sel.autor || "cliente")}</span>` : ""}<span class="espaco"></span><button class="btn ico peq fant perigo" id="qDel" title="Apagar" aria-label="Apagar">${ICO.apagar}</button></div>
         <label class="campo" style="margin-top:8px"><span>Problema</span><textarea id="qT" rows="2">${esc(sel.texto)}</textarea></label>
         <div class="linha"><select id="qC">${["texto", "tradução", "letreiramento", "limpeza", "arte"].map((c) => `<option ${c === sel.categoria ? "selected" : ""}>${c}</option>`).join("")}</select>
           <select id="qG">${["baixa", "media", "alta"].map((c) => `<option value="${c}" ${c === sel.gravidade ? "selected" : ""}>${c === "media" ? "média" : c}</option>`).join("")}</select></div>
@@ -532,16 +535,16 @@ export async function telaEditor(obra, cap, vigente) {
   }
   function menuPagina(k, x, y) {
     const p = st.d.paginas[k];
-    menu(x, y, [["Acrescentar página antes…", () => acrescentar(k)], ["Acrescentar página depois…", () => acrescentar(k + 1)], ["Trocar a imagem…", () => trocarImagem(k)],
-      ...(k > 0 ? [["Mover para a esquerda", () => moverPagina(k, k - 1)]] : []), ...(k < st.d.paginas.length - 1 ? [["Mover para a direita", () => moverPagina(k, k + 2)]] : []),
+    menu(x, y, [["Acrescentar página antes…", () => acrescentar(k), false, "imagem"], ["Acrescentar página depois…", () => acrescentar(k + 1), false, "imagem"], ["Trocar a imagem…", () => trocarImagem(k), false, "imagens"],
+      ...(k > 0 ? [["Mover para a esquerda", () => moverPagina(k, k - 1), false, "esquerda"]] : []), ...(k < st.d.paginas.length - 1 ? [["Mover para a direita", () => moverPagina(k, k + 2), false, "paradireita"]] : []),
       ["Apagar página", async () => {
         if (await perguntar(`Apagar a página ${p.id}?`, "A imagem, as traduções e as edições dela somem. Não dá para desfazer.", [["ok", "Apagar", "perigo"]]) === "ok")
           mexer(async () => { await api(`${base}/paginas/${p.id}`, { method: "DELETE" }); return { pagina: st.d.paginas[Math.max(0, k - 1)].id }; }, "Página apagada");
-      }, true]]);
+      }, true, "apagar"]]);
   }
 
   // ================================================================ seleção e navegação
-  const emCampo = () => /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
+  const emCampo = () => /INPUT|TEXTAREA|SELECT|OPTION/.test(document.activeElement?.tagName);
   function marcar(k, id) {               // Shift ou Ctrl + clique: várias caixas da mesma página
     if (["rev", "qc"].includes(st.modo)) return irItem(k, id);
     if (k !== st.pag) return irItem(k, id);
@@ -640,7 +643,7 @@ export async function telaEditor(obra, cap, vigente) {
   $("#fSel").onclick = () => ferramenta("sel"); $("#fNova").onclick = () => ferramenta("nova"); $("#fPinc").onclick = () => ferramenta("pincel");
   $("#bDesf").onclick = () => voltar("desfazer"); $("#bRef").onclick = () => voltar("refazer");
   $("#zMenos").onclick = () => palco.zoom(1 / 1.2); $("#zMais").onclick = () => palco.zoom(1.2);
-  $("#zNum").onclick = () => { const r = $("#zNum").getBoundingClientRect(); menu(r.left, r.bottom + 6, [["Página inteira", () => mudarZoom("ajustar")], ["Largura da tela", () => mudarZoom("largura")], ["50%", () => mudarZoom(0.5)], ["100%", () => mudarZoom(1)], ["200%", () => mudarZoom(2)]]); };
+  $("#zNum").onclick = () => { const r = $("#zNum").getBoundingClientRect(); menu(r.left, r.bottom + 6, [["Página inteira", () => mudarZoom("ajustar"), false, "inteira"], ["Largura da tela", () => mudarZoom("largura"), false, "largura"], ["50%", () => mudarZoom(0.5)], ["100%", () => mudarZoom(1)], ["200%", () => mudarZoom(2)]]); };
   const verCaixas = () => { st.caixas = !st.caixas; $("#palco").classList.toggle("limpo", !st.caixas); pintaSegs(); };
   $("#bCaixas").onclick = verCaixas;
   $("#bAjuda").onclick = ajuda;
@@ -690,6 +693,7 @@ export async function telaEditor(obra, cap, vigente) {
     const campo = emCampo(), ctrl = e.ctrlKey || e.metaKey, t = e.key.toLowerCase();
     if (e.key === "Escape") {
       if (!$("#modal").hidden) return fecharModal();
+      if (document.activeElement.tagName === "OPTION") return;            // a lista aberta fecha sozinha
       if (campo) return document.activeElement.blur();
       if (st.ferr !== "sel") return ferramenta("sel");
       return selecionar(null);

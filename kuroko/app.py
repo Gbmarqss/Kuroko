@@ -29,7 +29,7 @@ PROVEDORES = ["anthropic", "claude-code", "codex", "gemini", "openrouter", "loca
 app = FastAPI(title="Kuroko", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=WEB), name="static")
 PORTA = {"n": 8765}
-VIVOS = {"n": 0, "janela": False, "sair": None}          # janelas abertas; janela = rodando como programa instalado (janela.py)
+VIVOS = {"n": 0, "janela": False, "sair": None, "tema": None}          # janelas abertas; janela = rodando como programa instalado (janela.py)
 JAPONES = {"estado": "", "linha": ""}
 
 
@@ -248,6 +248,10 @@ async def salvar_config(req: Request):
     ok = {k: d[k] for k in ("provedor", "biblioteca", "tema", "papel", "dispositivo", "atualizar") if k in d}
     if ok.get("dispositivo") not in (None, "auto", "cpu", "cuda", "dml", "coreml", "rocm"):
         raise HTTPException(400, "dispositivo inválido")
+    if "tema" in ok and ok["tema"] not in ("claro", "escuro"):
+        raise HTTPException(400, "tema inválido")
+    if VIVOS["tema"] and "tema" in ok:
+        VIVOS["tema"](ok["tema"])
     return config.salvar_cfg(**ok)
 
 
@@ -298,6 +302,14 @@ def fontes():
     return sorted(f.name for f in FONTS.glob("*.ttf"))
 
 
+@app.get("/api/fontes/{nome}")
+def fonte(nome: str):
+    """O arquivo da fonte, para a lista mostrar cada uma com a própria letra."""
+    if nome not in fontes():
+        raise HTTPException(404, "fonte não encontrada")
+    return FileResponse(FONTS / nome, headers={"Cache-Control": "max-age=604800"})
+
+
 # ------------------------------------------------------------------ obras e capítulos
 @lru_cache(1024)
 def _contar_fila(cdir, _quando):
@@ -334,13 +346,22 @@ def _resumo_cap(cdir: Path):
             "alterado": max((p.stat().st_mtime for p in [cdir, *(cdir / "output").glob("*")] if p.exists()), default=0)}
 
 
+def _capa(root):
+    """Endereço da capa: a primeira página do primeiro capítulo (traduzida, se já houver). O v muda quando a imagem muda."""
+    for c in sorted((root / "capitulos").glob("cap*"), key=lambda c: float(c.name[3:] or 0)):
+        if f := next((f for f in sorted((c / "input").glob("*")) if f.suffix.lower() in IMG_EXT), None):
+            s = c / "output" / f"{f.stem}.png"; f = s if s.exists() else f
+            return f"/api/obras/{quote(root.name)}/cap/{c.name}/img/capa/{f.stem}.png?v={f.stat().st_mtime_ns}"
+    return ""
+
+
 @app.get("/api/obras")
 def obras():
     out = []
     for b in sorted(lib().glob("*/biblia.json")):
         bib = _json(b, {}); caps = sorted((b.parent / "capitulos").glob("cap*"))
         out.append({"id": b.parent.name, "nome": bib.get("series", b.parent.name), "lang": bib.get("lang", "en"),
-                    "to": bib.get("lang_dst", "pt-br"), "capitulos": len(caps),
+                    "to": bib.get("lang_dst", "pt-br"), "capitulos": len(caps), "capa": _capa(b.parent),
                     "alterado": max([b.stat().st_mtime] + [c.stat().st_mtime for c in caps])})
     return sorted(out, key=lambda o: -o["alterado"])
 
@@ -370,7 +391,7 @@ def obra(obra: str):
     caps = sorted((root / "capitulos").glob("cap*"), key=lambda c: float(c.name[3:] or 0))
     return {"id": root.name, "nome": bib.get("series", root.name), "lang": bib.get("lang", "en"),
             "to": bib.get("lang_dst", "pt-br"), "leitura": bib.get("leitura"), "credito": bib.get("credito", ""), "formato": bib.get("formato", PAGINA),
-            "glossario": bib.get("glossary", []), "estilo": bib.get("estilo", {}), "correcoes": len(memoria.correcoes(root / "capitulos" / "cap" / "work", 0)), "capitulos": [_resumo_cap(c) for c in caps],
+            "glossario": bib.get("glossary", []), "estilo": bib.get("estilo", {}), "capa": _capa(root), "correcoes": len(memoria.correcoes(root / "capitulos" / "cap" / "work", 0)), "capitulos": [_resumo_cap(c) for c in caps],
             "jobs": [j.info() for j in JOBS.values() if j.obra == root.name][-10:]}
 
 
@@ -684,22 +705,25 @@ def capitulo(obra: str, cap: str):
 
 
 @lru_cache(600)
-def _miniatura(arq, _quando):
+def _miniatura(arq, _quando, lado=(112, 168)):
     """Começo da página em tamanho de selo (a tira inteira viraria um risco)."""
-    im = abrir_rgb(arq); w, h = im.size; im = im.crop((0, 0, w, min(h, int(w * 1.5)))); im.thumbnail((112, 168)); b = io.BytesIO(); im.save(b, "JPEG", quality=80)
+    im = abrir_rgb(arq); w, h = im.size; im = im.crop((0, 0, w, min(h, int(w * 1.5)))); im.thumbnail(lado); b = io.BytesIO(); im.save(b, "JPEG", quality=80)
     return b.getvalue()
 
 
 @app.get("/api/obras/{obra}/cap/{cap}/img/{tipo}/{pg}.png")
 def imagem(obra: str, cap: str, tipo: str, pg: str):
-    if tipo not in ("input", "output", "limpa", "mini") or not re.fullmatch(r"\d{3}", pg):
+    if tipo not in ("input", "output", "limpa", "mini", "capa") or not re.fullmatch(r"\d{3}", pg):
         raise HTTPException(400, "inválido")
     cdir = pasta_cap(obra, cap)
-    f = arquivo_limpo(cdir / "work", pg) if tipo == "limpa" else cdir / "output" / f"{pg}.png" if tipo == "output" else next((cdir / "input").glob(f"{pg}.*"), None)
+    if tipo == "capa":
+        tipo, lado = "mini", (400, 600); f = cdir / "output" / f"{pg}.png"; f = f if f.exists() else next((cdir / "input").glob(f"{pg}.*"), None)
+    else:
+        lado = (112, 168); f = arquivo_limpo(cdir / "work", pg) if tipo == "limpa" else cdir / "output" / f"{pg}.png" if tipo == "output" else next((cdir / "input").glob(f"{pg}.*"), None)
     if not f or not f.exists():
         raise HTTPException(404, "página ainda não traduzida")
     if tipo == "mini":
-        return Response(_miniatura(f, f.stat().st_mtime_ns), media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
+        return Response(_miniatura(f, f.stat().st_mtime_ns, lado), media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
     return FileResponse(f, headers={"Cache-Control": "no-cache"})
 
 
