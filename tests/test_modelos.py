@@ -27,6 +27,16 @@ def test_atalho_que_nao_abre_vira_copia_propria(hub):
     assert modelos.arquivo("a/b", "m.onnx") == p and len(hub.baixou) == 1                       # da segunda vez já está lá
 
 
+def test_biblioteca_que_tropeca_no_atalho(hub, monkeypatch):
+    hf = sys.modules["huggingface_hub"]; certo = hf.hf_hub_download
+
+    def baixar(repo, nome, local_dir=None, **k):
+        if not local_dir:
+            raise OSError(22, "The symbolic link cannot be followed because its type is disabled")
+        return certo(repo, nome, local_dir=local_dir, **k)
+    monkeypatch.setattr(hf, "hf_hub_download", baixar); assert open(modelos.arquivo("a/b", "m.onnx"), "rb").read() == b"modelo"
+
+
 def test_modelo_estragado_baixa_de_novo_uma_vez(hub, monkeypatch):
     hub.ponta.write_bytes(b"cortado"); abertos = []
 
