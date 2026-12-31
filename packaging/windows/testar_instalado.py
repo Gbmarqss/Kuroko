@@ -49,7 +49,8 @@ import ctypes, sys, time
 from ctypes import wintypes
 from PIL import ImageGrab
 u = ctypes.windll.user32; h = ctypes.c_void_p(int(sys.argv[1])); r = wintypes.RECT()
-for _ in range(24):
+for k in range(24):
+    if k == 12: u.ShowWindow(h, 3); time.sleep(1)
     u.ShowWindow(h, 6); time.sleep(1.5); ini = time.perf_counter(); u.ShowWindow(h, 9); u.GetWindowRect(h, ctypes.byref(r)); achou = "nunca"
     while time.perf_counter() - ini < 15:
         cores = ImageGrab.grab((r.left + 20, r.top + 45, r.left + 620, r.top + 445)).convert("L").getcolors(256)

@@ -40,9 +40,6 @@ def main():
     if os.name != "nt":
         sys.exit(SEM_VISOR)
     config.terminal_utf8()
-    # o motor às vezes acha que a janela está coberta quando ela volta de minimizada, para de desenhar e fica em branco.
-    # (ElasticOverscroll repete o que o pywebview já desliga: aqui o último valor substitui o anterior)
-    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--disable-features=ElasticOverscroll,CalculateNativeWinOcclusion"
     try:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(ID)
         import webview
@@ -76,6 +73,19 @@ def main():
     def antes_de_abrir():
         pintar_barra(jan.native.Handle.ToInt64(), _claro())
     jan.events.before_show += antes_de_abrir
+
+    # na primeira volta de minimizada, o WebView2 pode não desenhar nada até alguém mudar o tamanho da janela
+    minimizada = threading.Event(); jan.events.minimized += minimizada.set
+
+    def redesenhar():
+        from System.Windows.Forms import DockStyle
+        w = jan.native.webview; w.Dock = getattr(DockStyle, "None"); w.Height -= 1; w.Dock = DockStyle.Fill
+
+    def voltou():
+        if minimizada.is_set():
+            from System import Func, Type
+            minimizada.clear(); jan.native.BeginInvoke(Func[Type](redesenhar))
+    jan.events.restored += voltou; jan.events.maximized += voltou
 
     def frente():
         for linha in sys.stdin:
