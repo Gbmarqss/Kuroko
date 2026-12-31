@@ -47,6 +47,35 @@ Name: "{autodesktop}\Kuroko"; Filename: "{app}\python\pythonw.exe"; Parameters: 
 
 [Run]
 Filename: "{app}\python\pythonw.exe"; Parameters: "-m kuroko.janela"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,Kuroko}"; Flags: nowait postinstall skipifsilent
+; atualização pedida dentro do Kuroko: abre de novo no fim
+Filename: "{app}\python\pythonw.exe"; Parameters: "-m kuroko.janela"; WorkingDir: "{app}"; Flags: nowait; Check: AbrirDepois
+
+[Code]
+function OpenProcess(Acesso: DWORD; Herda: BOOL; Pid: DWORD): THandle; external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(H: THandle; Ms: DWORD): DWORD; external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(H: THandle): BOOL; external 'CloseHandle@kernel32.dll stdcall';
+
+function AbrirDepois: Boolean;
+begin
+  Result := ExpandConstant('{param:ABRIR|0}') = '1';
+end;
+
+{ quem pede a atualização é o próprio Kuroko: espera ele fechar antes de trocar os arquivos }
+function InitializeSetup: Boolean;
+var
+  Pid: Integer;
+  H: THandle;
+begin
+  Result := True;
+  Pid := StrToIntDef(ExpandConstant('{param:ESPERAR|0}'), 0);
+  if Pid > 0 then begin
+    H := OpenProcess($00100000, False, Pid);
+    if H <> 0 then begin
+      WaitForSingleObject(H, 60000);
+      CloseHandle(H);
+    end;
+  end;
+end;
 
 [UninstallDelete]
 ; o que foi criado depois de instalar (leitor de japonês, cache do Python). As obras, em ~\Kuroko, ficam

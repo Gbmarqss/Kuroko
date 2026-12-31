@@ -1,5 +1,5 @@
 // Kuroko — interface local (sem build). Rotas e telas Início, Obra e Exportar; o editor fica em editor.js.
-import { $, $$, esc, enc, LANGS, ETAPA, api, aviso, modal, fecharModal, perguntar, menu, escolherArquivos, trocarTermo, ligarTema, topo, quando, ICO } from "./comum.js";
+import { $, $$, esc, enc, LANGS, ETAPA, api, aviso, modal, fecharModal, perguntar, menu, escolherArquivos, trocarTermo, ligarTema, verVersao, janelaVersao, atualizando, topo, quando, ICO } from "./comum.js";
 import { telaEditor } from "./editor.js";
 
 // ---------------------------------------------------------------- roteamento
@@ -24,8 +24,9 @@ addEventListener("hashchange", rota);
 api("/api/app").then((a) => a.janela && navigator.locks.request("kuroko-vivo", () => new Promise(() => {
   const s = new EventSource("/api/vivo"); let caiu;
   s.onopen = () => clearTimeout(caiu);
-  s.onerror = () => { clearTimeout(caiu); caiu = setTimeout(async () => { try { await api("/api/app"); } catch { modal(`<h2>O Kuroko foi encerrado</h2><p>O que você fez está salvo. Abra de novo pelo atalho.</p>`); } }, 4000); };
+  s.onerror = () => { clearTimeout(caiu); caiu = setTimeout(async () => { try { await api("/api/app"); } catch { if (!atualizando) modal(`<h2>O Kuroko foi encerrado</h2><p>O que você fez está salvo. Abra de novo pelo atalho.</p>`); } }, 4000); };
 }))).catch(() => {});
+setTimeout(verVersao, 9000); setInterval(verVersao, 1800e3);      // quem pergunta ao GitHub é o servidor, uma vez a cada seis horas
 
 // ================================================================ INÍCIO
 async function telaInicio(n) {
@@ -62,7 +63,7 @@ async function telaInicio(n) {
           <div class="linha"><span class="mu peq" id="medida">${gpu.map((a) => esc(a.nome)).join(" · ")}</span><span class="espaco"></span>${sis.fixo ? "" : '<button class="btn peq" id="bMedir" title="Mede as duas opções nesta máquina e fica com a mais rápida">Testar velocidade</button>'}</div>`
         : '<div>Usa o processador (sem placa de vídeo compatível).</div>'}
         <div class="mu peq" style="margin-top:8px">Biblioteca: <span class="mono">${esc(sis.biblioteca)}</span></div>
-        <div class="mu peq" style="margin-top:4px">Kuroko ${esc(sis.versao)}</div>
+        <div class="linha" style="margin-top:4px"><span class="mu peq">Kuroko ${esc(sis.versao)}</span><span class="espaco"></span><button class="btn peq fant" id="bVer">Procurar atualização</button></div>
       </div>
     </div></div></div></div>`;
   ligarTema();
@@ -73,6 +74,11 @@ async function telaInicio(n) {
   limpar(); addEventListener("focus", conferir); limpar = () => removeEventListener("focus", conferir); conferir();
   $$("tr.clic").forEach((tr) => tr.addEventListener("click", () => (location.hash = `#/obra/${enc(tr.dataset.id)}`)));
   $("#bNova").addEventListener("click", novaObra);
+  $("#bVer").onclick = async (e) => {
+    e.target.disabled = true;
+    try { const v = await api("/api/atualizacao?agora=true"); await verVersao(); if (v.nova) janelaVersao(); else aviso("Você já usa a versão mais nova"); } catch (x) { aviso(x.message, true); }
+    e.target.disabled = false;
+  };
   const dispositivo = (v) => api("/api/config", { method: "POST", body: { dispositivo: v } });
   $("#disp") && ($("#disp").onchange = async (e) => { try { await dispositivo(e.target.value); aviso("Salvo"); } catch (x) { aviso(x.message, true); } });
   $("#bMedir") && ($("#bMedir").onclick = async (e) => {

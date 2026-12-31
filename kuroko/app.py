@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import config, custo, duvidas, edicao, fila, link, memoria, paginas, prova, revisao, roteiro, tira
+from . import atualizar, config, custo, duvidas, edicao, fila, link, memoria, paginas, prova, revisao, roteiro, tira
 from .documento import PAGINA, TIRA, Documento, abrir_rgb, gravar
 from .lang import ROTULO
 from .fila import ESTUDIO, JOBS, Job
@@ -29,7 +29,7 @@ PROVEDORES = ["anthropic", "claude-code", "codex", "gemini", "openrouter", "loca
 app = FastAPI(title="Kuroko", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=WEB), name="static")
 PORTA = {"n": 8765}
-VIVOS = {"n": 0, "janela": False}          # janelas abertas; janela = rodando como programa instalado (janela.py)
+VIVOS = {"n": 0, "janela": False, "sair": None}          # janelas abertas; janela = rodando como programa instalado (janela.py)
 JAPONES = {"estado": "", "linha": ""}
 
 
@@ -205,10 +205,47 @@ def instalar_japones():
     return japones()
 
 
+def ocupado():
+    """Há tradução, desenho ou instalação em andamento."""
+    return any(j.estado in fila.ATIVOS for j in list(JOBS.values())) or ESTUDIO.vez.locked() or JAPONES["estado"] == "instalando"
+
+
+@app.get("/api/atualizacao")
+def ver_atualizacao(agora: bool = False):
+    if not agora:
+        return atualizar.estado()
+    try:
+        return atualizar.consultar(True)
+    except RuntimeError as e:
+        raise HTTPException(502, str(e))
+
+
+@app.post("/api/atualizacao/baixar")
+def baixar_atualizacao():
+    try:
+        return atualizar.baixar()
+    except RuntimeError as e:
+        raise HTTPException(409, str(e))
+
+
+@app.post("/api/atualizacao/instalar")
+def instalar_atualizacao():
+    if not VIVOS["sair"]:
+        raise HTTPException(409, "feche o Kuroko e abra pelo atalho para atualizar")
+    if ocupado():
+        raise HTTPException(409, "espere a tradução terminar para atualizar")
+    try:
+        atualizar.instalar(japones()["instalado"])
+    except (RuntimeError, OSError) as e:
+        raise HTTPException(409, str(e))
+    threading.Timer(.7, VIVOS["sair"]).start()              # a resposta chega antes na tela
+    return {"ok": True}
+
+
 @app.post("/api/config")
 async def salvar_config(req: Request):
     d = await req.json()
-    ok = {k: d[k] for k in ("provedor", "biblioteca", "tema", "papel", "dispositivo") if k in d}
+    ok = {k: d[k] for k in ("provedor", "biblioteca", "tema", "papel", "dispositivo", "atualizar") if k in d}
     if ok.get("dispositivo") not in (None, "auto", "cpu", "cuda", "dml", "coreml", "rocm"):
         raise HTTPException(400, "dispositivo inválido")
     return config.salvar_cfg(**ok)

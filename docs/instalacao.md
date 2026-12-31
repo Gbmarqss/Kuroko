@@ -19,6 +19,12 @@ Bom saber:
 
 Para gerar o instalador, veja [`packaging/windows`](../packaging/windows): `montar.py` e depois o Inno Setup. No GitHub, uma tag `v1.2.3` monta, testa e publica.
 
+### Atualizar
+
+O Kuroko instalado procura versão nova no GitHub a cada seis horas e mostra um botão no topo. Nada muda sem você clicar: ele baixa o instalador oficial, confere o SHA-256, fecha, troca a versão e abre de novo. Obras, configurações e chaves ficam como estão. Se você usa o leitor de japonês, ele é baixado de novo depois da troca.
+
+A consulta não envia nada sobre você nem sobre suas obras. Para desligar, ponha `"atualizar": false` em `%APPDATA%\kuroko\config.json`. Quem tem a 1.0.0 precisa instalar a próxima à mão uma vez.
+
 ## Pelo código: requisitos
 
 - Python 3.11 ou mais novo (testado no 3.11 e no 3.13)
