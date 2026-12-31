@@ -99,7 +99,7 @@ export async function telaEditor(obra, cap, vigente) {
         <div class="o">${esc(i.editado.ocr_fixed ?? i.ocr) || "—"}</div><div class="t ${t || fim ? "" : "vaz"}">${fim ? `<span class="mu">${fim}</span>` : esc(t) || "sem tradução"}</div>
         ${tags.length ? `<div class="tags">${tags.join("")}</div>` : ""}</div></div>`;
     }).join("") : naFila() && p.lida ? '<div class="vazio-painel">Fila vazia.</div>' : `<div class="vazio-painel">${st.modo !== "rev" && st.filtro !== "todos" ? "Nada com esse filtro." : p.lida ? "Nenhum texto nesta página." : "Esta página ainda não foi traduzida."}
-        ${!p.lida && st.filtro === "todos" ? `<br><br><button class="btn" id="bTradPag" title="Lê os textos e pede a tradução à IA escolhida na tela inicial">${faltam.length > 1 ? `Traduzir as ${faltam.length} páginas que faltam` : "Traduzir esta página"}</button>` : ""}</div>`;
+        ${!p.lida && st.filtro === "todos" ? `<br><br><button class="btn" id="bTradPag" title="Lê os textos e pede a tradução à IA escolhida nos Ajustes">${faltam.length > 1 ? `Traduzir as ${faltam.length} páginas que faltam` : "Traduzir esta página"}</button>` : ""}</div>`;
     $$("#roteiro .fala").forEach((f) => f.addEventListener("click", (e) => (e.shiftKey || e.ctrlKey || e.metaKey ? marcar(+f.dataset.k, +f.dataset.id) : irItem(+f.dataset.k, +f.dataset.id))));
     $("#bTradPag") && ($("#bTradPag").onclick = () => tarefa({ paginas: faltam.map((x) => x.id) }));
     $("#roteiro .sel")?.scrollIntoView({ block: "nearest" });
@@ -261,9 +261,11 @@ export async function telaEditor(obra, cap, vigente) {
     $$("[data-term]", el).forEach((b) => (b.onclick = () => novoTermo(b.dataset.term, b.dataset.pt)));
     $("#rComOk").onclick = async () => { const t = $("#rCom").value.trim(); if (t) { await gravar({ comentario: t }); pintaPainel(); } };
   }
+  const CAMPO = { translation: "tradução", short: "versão curta", ocr_fixed: "original", action: "o que fazer", estado: "estado", nota: "nota", font: "fonte", tamanho: "tamanho", giro: "giro", cor: "cor", borda: "contorno", caixa: "maiúsculas", modo: "onde fica", quadro: "moldura", desl: "posição" };
+  const ACAO = { translate: "traduzir", keep: "manter o original", limpar: "só apagar o original" };
   const historico = (pg, id) => {
     const h = st.d.historico.filter((x) => x.chave === `${pg}#${id}`).slice(-6).reverse();
-    return h.length ? `<h3>Histórico</h3>${h.map((x) => `<div class="peq mu" style="margin-bottom:4px">${esc(x.quando.slice(5, 16))} · ${esc(x.campo)}: ${esc(String(x.depois ?? "automático").slice(0, 60))}</div>`).join("")}` : "";
+    return h.length ? `<h3>Histórico</h3>${h.map((x) => `<div class="peq mu" style="margin-bottom:4px">${esc(x.quando.replace(/^\d+-(\d+)-(\d+).(\d+:\d+).*/, "$2/$1 $3"))} · ${esc(CAMPO[x.campo] || x.campo)}: ${esc(String((x.campo === "action" && ACAO[x.depois]) || (x.depois ?? "automático")).slice(0, 60))}</div>`).join("")}` : "";
   };
 
   // ---------------------------------------------------------------- fila de revisão: os textos do capítulo com algum motivo para conferir

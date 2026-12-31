@@ -90,7 +90,9 @@ export async function trocarTermo(obra, t) {
 
 // ---------------------------------------------------------------- tema e barra do topo
 export const tema = { get: () => localStorage.getItem("kuroko.tema") || (matchMedia("(prefers-color-scheme: light)").matches ? "claro" : "escuro") };
-export function aplicarTema(t) { document.documentElement.dataset.tema = t; localStorage.setItem("kuroko.tema", t); api("/api/config", { method: "POST", body: { tema: t } }).catch(() => {}); }      // a barra de título da janela acompanha
+export function aplicarTema(t) { document.documentElement.dataset.tema = t; localStorage.setItem("kuroko.tema", t);
+  if (localStorage.getItem("kuroko.tema.janela") !== t) api("/api/config", { method: "POST", body: { tema: t } }).then(() => localStorage.setItem("kuroko.tema.janela", t)).catch(() => {});      // a barra de título da janela acompanha
+}
 aplicarTema(tema.get());
 const simbolo = () => (tema.get() === "escuro" ? ICO.sol : ICO.lua);
 const botaoTema = () => `<button class="btn ico fant" id="bTema" title="Tema claro/escuro">${simbolo()}</button>`;

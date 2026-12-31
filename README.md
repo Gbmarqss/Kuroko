@@ -91,11 +91,11 @@ pincel e desfaça o que quiser: a página se redesenha em menos de um segundo, s
 
 | | |
 |---|---|
-| ![Início: obras e escolha da IA](docs/img/interface/inicio.png) | ![Obra: capítulos, glossário e fila](docs/img/interface/obra.png) |
-| **Início**: obras e quem traduz (contas de assinatura, chave ou LLM local) | **Obra**: capítulos, glossário e fila de tradução |
+| ![Início: a estante com as obras](docs/img/interface/inicio.png) | ![Obra: capítulos, estilo e glossário](docs/img/interface/obra.png) |
+| **Início**: a estante; quem traduz (assinatura, chave ou LLM local) fica em Ajustes | **Obra**: capítulos, glossário e fila de tradução |
 | ![Modo Revisão no tema claro](docs/img/interface/revisao.png) | ![Modo QC com original e tradução lado a lado](docs/img/interface/qc-lado-a-lado.png) |
 | **Revisão**: original, tradução da IA, comentários e histórico | **QC**: lado a lado, apontamentos na página e aprovação |
-| ![Letreiramento com as alças em volta do texto](docs/img/interface/letreiramento.png) | ![Exportar: checklist e arquivos](docs/img/interface/exportar.png) |
+| ![Letreiramento com as alças em volta do texto](docs/img/interface/letreiramento.png) | ![Exportar: o que falta conferir e os arquivos](docs/img/interface/exportar.png) |
 | **Letreiramento**: mover, girar e redimensionar na própria página | **Exportar**: o que falta conferir, CBZ, PDF de prova, PNGs, PSD e roteiro |
 
 <sub>Capturas feitas com a página de demonstração (`docs/demo/`) por [`scripts/capturas_interface.js`](scripts/capturas_interface.js).</sub>
@@ -193,6 +193,7 @@ oferecê-la pela internet, precisa disponibilizar o código dela sob a mesma lic
 
 A AGPL não muda a licença do que é de terceiros:
 
+- os ícones e a letra da interface seguem as [licenças deles](kuroko/web/LICENCAS.md);
 - as fontes em `kuroko/fonts/` seguem as [próprias licenças](kuroko/fonts/FONTES.md);
 - os trechos de *Black Jack ni Yoroshiku* em `docs/img/exemplos/` são © Shuho Sato, nos [termos do autor](https://densho810.com/free/);
 - os modelos de IA baixados na primeira execução seguem as licenças de quem os publicou.

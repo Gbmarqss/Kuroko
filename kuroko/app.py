@@ -851,7 +851,7 @@ async def mudar_caixas(obra: str, cap: str, pg: str, acao: str, req: Request):
             raise HTTPException(400, "escreva o texto original antes de pedir a tradução")
         prov = sistema()["provedor_padrao"]
         if prov == "manual":
-            raise HTTPException(400, "escolha na tela inicial uma IA que responda direto; pelo MCP não dá para traduzir uma caixa só")
+            raise HTTPException(400, "escolha nos Ajustes uma IA que responda direto; pelo MCP não dá para traduzir uma caixa só")
         for i, t in textos.items():
             revisao.editar(work, pg, i, {"ia": t, "translation": None, "short": None, "action": None}, autor=_autor())
         root = pasta_obra(obra); job = fila.enfileirar(Job(root.name, _serie(root), [cap], prov, True, [pg], tipo="redesenhar"))
