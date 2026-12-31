@@ -93,3 +93,20 @@ def test_configuracao_nunca_aparece_vazia(isolado):
     ts = [threading.Thread(target=ler) for _ in range(3)] + [threading.Thread(target=lambda k=k: [config.salvar_cfg(**{f"k{k}": n}) for n in range(150)]) for k in range(3)]
     [t.start() for t in ts]; [t.join() for t in ts[3:]]; fim.set(); [t.join() for t in ts[:3]]
     assert set(vistos) == {"x"} and [config.ler_cfg()[f"k{k}"] for k in range(3)] == [149] * 3
+
+
+def test_configuracao_ocupada_nao_e_apagada(isolado, monkeypatch):
+    """Simula o Windows negando o acesso: por um instante, espera; se não passa, não grava por cima."""
+    from pathlib import Path
+    config.salvar_cfg(biblioteca="x"); ler = Path.read_text; falhas = [3]
+
+    def negado(self, *a, **k):
+        if self.name == "config.json" and falhas[0]:
+            falhas[0] -= 1; raise PermissionError(13, "acesso negado")
+        return ler(self, *a, **k)
+    monkeypatch.setattr(Path, "read_text", negado); monkeypatch.setattr(config.time, "sleep", lambda s: None)
+    assert config.salvar_cfg(tema="claro") == {"biblioteca": "x", "tema": "claro"}
+    falhas[0] = 10**6
+    with pytest.raises(PermissionError):
+        config.salvar_cfg(tema="escuro")
+    falhas[0] = 0; assert config.ler_cfg() == {"biblioteca": "x", "tema": "claro"}

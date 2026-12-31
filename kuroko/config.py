@@ -72,29 +72,36 @@ def biblioteca() -> Path:
     return p
 
 
+_CFG = threading.RLock()
+
+
+def _insistir(fn):
+    """No Windows, abrir e trocar um arquivo que outro processo está usando dá "acesso negado" por um instante."""
+    for k in range(40):
+        try:
+            return fn()
+        except PermissionError:
+            if k == 39:
+                raise
+            time.sleep(.025)
+
+
 def ler_cfg() -> dict:
     f = pasta_config() / "config.json"
-    try:
-        return json.loads(f.read_text(encoding="utf-8"))
-    except Exception:
-        return {}
-
-
-_GRAVA = threading.Lock()
+    with _CFG:
+        try:
+            return json.loads(_insistir(lambda: f.read_text(encoding="utf-8")))
+        except (FileNotFoundError, ValueError):
+            return {}
 
 
 def salvar_cfg(**kw):
-    """Troca o arquivo inteiro de uma vez: quem lê ao mesmo tempo nunca o vê vazio."""
-    with _GRAVA:
+    """Troca o arquivo inteiro de uma vez: quem lê ao mesmo tempo nunca o vê pela metade. Se não der para ler o que já
+    existe, falha em vez de gravar por cima."""
+    with _CFG:
         cfg = ler_cfg(); cfg.update(kw); f = pasta_config() / "config.json"; novo = f.with_name(f"config.{os.getpid()}.novo")
         novo.write_text(json.dumps(cfg, ensure_ascii=False, indent=1), encoding="utf-8")
-        for k in range(20):
-            try:
-                os.replace(novo, f); break
-            except PermissionError:                 # Windows: alguém está lendo agora
-                if k == 19:
-                    raise
-                time.sleep(.02)
+        _insistir(lambda: os.replace(novo, f))
     return cfg
 
 
