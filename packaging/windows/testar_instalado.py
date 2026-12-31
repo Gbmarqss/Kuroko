@@ -49,13 +49,13 @@ import ctypes, sys, time
 from ctypes import wintypes
 from PIL import ImageGrab
 u = ctypes.windll.user32; h = ctypes.c_void_p(int(sys.argv[1])); r = wintypes.RECT()
-for _ in range(6):
-    u.ShowWindow(h, 6); time.sleep(3); ini = time.perf_counter(); u.ShowWindow(h, 9); u.GetWindowRect(h, ctypes.byref(r)); achou = "nunca"
+for _ in range(24):
+    u.ShowWindow(h, 6); time.sleep(1.5); ini = time.perf_counter(); u.ShowWindow(h, 9); u.GetWindowRect(h, ctypes.byref(r)); achou = "nunca"
     while time.perf_counter() - ini < 15:
         cores = ImageGrab.grab((r.left + 20, r.top + 45, r.left + 620, r.top + 445)).convert("L").getcolors(256)
         if len(cores) > 30: achou = round((time.perf_counter() - ini) * 1000); break
         time.sleep(.03)
-    print(achou); time.sleep(1)
+    print(achou); time.sleep(.5)
 """
 
 
@@ -71,7 +71,7 @@ print("ms de /api/sistema:", [tempo("/api/sistema") for _ in range(5)], "conferi
 assert max(tempo("/api/sistema") for _ in range(5)) < 300, "voltar para Início ou para a obra não pode esperar"
 h = ctypes.c_void_p(janela()); u.ShowWindow(h, 6); esperar("minimiza", lambda: u.IsIconic(h), 10); time.sleep(1)
 # a moldura volta na hora; o que importa é quando o conteúdo aparece (a janela em branco também conta como espera)
-voltas = subprocess.run([str(app / "python" / "python.exe"), "-c", VOLTAR, str(h.value)], check=True, capture_output=True, text=True, timeout=180).stdout.split()
+voltas = subprocess.run([str(app / "python" / "python.exe"), "-c", VOLTAR, str(h.value)], check=True, capture_output=True, text=True, timeout=420).stdout.split()
 print("ms até o conteúdo aparecer ao voltar de minimizada:", voltas); foto("voltou.png"); assert "nunca" not in voltas, "a janela voltou em branco"
 u.ShowWindow(h, 6); time.sleep(1)
 assert subprocess.run([str(pyw), "-m", "kuroko.janela"], cwd=app, timeout=60).returncode == 0

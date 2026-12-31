@@ -40,6 +40,9 @@ def main():
     if os.name != "nt":
         sys.exit(SEM_VISOR)
     config.terminal_utf8()
+    # o motor às vezes acha que a janela está coberta quando ela volta de minimizada, para de desenhar e fica em branco.
+    # (ElasticOverscroll repete o que o pywebview já desliga: aqui o último valor substitui o anterior)
+    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--disable-features=ElasticOverscroll,CalculateNativeWinOcclusion"
     try:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(ID)
         import webview
