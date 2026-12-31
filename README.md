@@ -52,7 +52,7 @@ A IA entra só onde precisa: corrigir o OCR e traduzir. Todo o resto roda no seu
 
 ### Windows
 
-Baixe o `Kuroko-...-instalador.exe` na página de [versões](https://github.com/Gbmarqss/Kuroko/releases) e abra. Não precisa de Python, terminal nem senha de administrador, e funciona sem placa de vídeo.
+Baixe o `Kuroko-...-instalador.exe` na página de [versões](https://github.com/Gbmarqss/Kuroko/releases) e abra. O que mudou em cada uma está no [CHANGELOG](CHANGELOG.md). Não precisa de Python, terminal nem senha de administrador, e funciona sem placa de vídeo.
 
 O instalador ainda não tem assinatura digital, então o Windows pode avisar "O Windows protegeu o computador": clique em **Mais informações** e **Executar assim mesmo**. Para conferir o arquivo, compare com o `.sha256` da mesma página ([detalhes](docs/instalacao.md#windows-instalador)).
 

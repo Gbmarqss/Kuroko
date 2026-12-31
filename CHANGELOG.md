@@ -1,0 +1,29 @@
+# Mudanças
+
+## 1.1.0
+
+**Quem tem a 1.0.0 precisa baixar e instalar esta à mão uma vez.** As próximas chegam pelo botão, dentro do programa. Suas obras e configurações continuam no lugar.
+
+### Corrigido
+
+- **O Kuroko não traduzia em alguns Windows** e mostrava `INVALID_ARGUMENT` ao abrir o `detector.onnx`. Ele não depende mais dos atalhos que o Windows recusava, e um modelo estragado é baixado de novo sozinho.
+- A janela podia voltar em branco depois de minimizada.
+- O programa podia falhar ao abrir se lesse as configurações enquanto elas eram gravadas.
+- As mensagens de erro apareciam cortadas.
+
+### Novo
+
+- **Atualização automática:** um aviso no topo quando sai versão nova. Um clique baixa, outro reinicia já atualizado. O arquivo é conferido antes de instalar, e nada acontece no meio de uma tradução. Dá para desligar.
+- **Interface refeita:** ícones do Windows (Fluent) e controles próprios no lugar dos do navegador.
+- **Início** virou uma estante com capas, e as opções de IA e da máquina foram para **Ajustes**.
+- Cada fonte aparece com a própria letra na lista do letreiramento.
+- A barra da janela acompanha o tema claro ou escuro.
+
+### Por dentro
+
+- Suporte a chave de licença, desligado nesta versão: todas as funções estão liberadas.
+- `CONTRIBUTING.md` com as regras para quem quiser mandar código.
+
+## 1.0.0
+
+Primeira versão: tradução de mangá, manhwa e webtoon, editor na página, memória da obra, fila de revisão, prova para o cliente, exportação em CBZ, PDF, PSD e roteiro, e instalador para Windows.
