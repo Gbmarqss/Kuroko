@@ -40,7 +40,7 @@ async function telaInicio(n) {
     <div class="cab"><h1>Obras</h1><span class="espaco"></span>${obras.length > 8 ? '<input type="text" id="busca" placeholder="Procurar obra" aria-label="Procurar obra" style="width:220px">' : ""}<button class="btn pri" id="bNova">${ICO.mais}Nova obra</button></div>
     ${obras.length ? `<div class="estante">${obras.map((o) => `<a class="obra" href="#/obra/${enc(o.id)}" data-nome="${esc(o.nome.toLowerCase())}">${capa(o)}<b title="${esc(o.nome)}">${esc(o.nome)}</b>
         <span class="mu peq" title="Alterada em ${quando(o.alterado)}">${o.capitulos} ${o.capitulos === 1 ? "capítulo" : "capítulos"} · ${LANGS[o.lang] || o.lang}</span></a>`).join("")}</div>`
-      : '<div class="vazio grande">${ICO.estante}<b>Sua estante está vazia</b>Crie uma obra e envie as páginas de um capítulo: imagens, .cbz ou .zip.</div>'}
+      : `<div class="vazio grande">${ICO.estante}<b>Sua estante está vazia</b>Crie uma obra e envie as páginas de um capítulo: imagens, .cbz ou .zip.</div>`}
   </div></div>`;
   ligarTema(); $("#bNova").addEventListener("click", novaObra);
   $("#busca") && ($("#busca").oninput = (e) => $$(".obra").forEach((a) => (a.hidden = !a.dataset.nome.includes(e.target.value.trim().toLowerCase()))));

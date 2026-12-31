@@ -323,7 +323,7 @@ export async function telaEditor(obra, cap, vigente) {
           ${e.borda && e.borda !== "sem" ? `<input type="color" id="lBC" value="${e.borda}" title="Cor do contorno">` : ""}</div></label></div>`}
       ${i.coube === false ? `<div class="tag er" style="margin-bottom:10px">Não coube</div><div class="peq mu" style="margin-bottom:10px">Aumente a moldura, diminua a letra ou encurte o texto.</div>` : ""}
       ${i.usado && curtaAtual(i) && i.usado.toLowerCase() === curtaAtual(i).toLowerCase() && i.usado.toLowerCase() !== textoAtual(i).toLowerCase() ? '<div class="peq mu" style="margin-bottom:10px">A página está usando a versão curta.</div>' : ""}
-      ${mexido.length ? '<button class="btn peq" id="lAuto" title="Desfaz os ajustes de letra e posição deste texto">${ICO.refazerauto}Voltar ao automático</button>' : ""}
+      ${mexido.length ? `<button class="btn peq" id="lAuto" title="Desfaz os ajustes de letra e posição deste texto">${ICO.refazerauto}Voltar ao automático</button>` : ""}
       ${p.qa.length ? `<h3>Avisos da página</h3>${p.qa.map((q) => `<div class="peq" style="margin-bottom:3px">• ${esc(q)}</div>`).join("")}` : ""}`;
     const muda = async (m) => { await salvar(pg, id, m); pintaPainel(); };
     $("#lF").onchange = (ev) => muda({ font: ev.target.value || null });

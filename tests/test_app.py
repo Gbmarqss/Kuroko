@@ -105,3 +105,11 @@ def test_fontes_e_tema(cli, monkeypatch):  # noqa: F811
     assert cli.get("/api/fontes/FONTES.md").status_code == 404 and cli.get("/api/fontes/..%2Fapp.py").status_code == 404
     foi = []; monkeypatch.setitem(a.VIVOS, "tema", foi.append)
     assert cli.post("/api/config", json={"tema": "claro"}).status_code == 200 and foi == ["claro"] and cli.post("/api/config", json={"tema": "x\nfrente"}).status_code == 400 and foi == ["claro"]
+
+
+def test_icone_nao_vira_texto_na_tela():
+    """'...${ICO.x}...' entre aspas simples aparece cru para quem usa; tem de ser crase."""
+    import re
+    for f in (Path(__file__).parents[1] / "kuroko" / "web").glob("*.js"):
+        ruins = [ln for ln in f.read_text(encoding="utf-8").splitlines() if re.search(r"""[?:(,=] *'<[^'`]*\$\{""", ln)]
+        assert not ruins, (f.name, ruins[0][:160])
