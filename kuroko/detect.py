@@ -19,9 +19,8 @@ _torch = None
 def _onnx():
     global _sess
     if _sess is None:
-        from huggingface_hub import hf_hub_download
-        from .device import Sessao
-        _sess = Sessao(hf_hub_download(MODEL, ARQUIVO), "deteccao")
+        from .modelos import abrir
+        _sess = abrir(MODEL, ARQUIVO, "deteccao")
     return _sess
 
 

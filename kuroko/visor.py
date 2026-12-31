@@ -74,6 +74,19 @@ def main():
         pintar_barra(jan.native.Handle.ToInt64(), _claro())
     jan.events.before_show += antes_de_abrir
 
+    # na primeira volta de minimizada, o WebView2 pode não desenhar nada até alguém mudar o tamanho da janela
+    minimizada = threading.Event(); jan.events.minimized += minimizada.set
+
+    def redesenhar():
+        from System.Windows.Forms import DockStyle
+        w = jan.native.webview; w.Dock = getattr(DockStyle, "None"); w.Height -= 1; w.Dock = DockStyle.Fill
+
+    def voltou():
+        if minimizada.is_set():
+            from System import Func, Type
+            minimizada.clear(); jan.native.BeginInvoke(Func[Type](redesenhar))
+    jan.events.restored += voltou; jan.events.maximized += voltou
+
     def frente():
         for linha in sys.stdin:
             pronto.wait(ESPERA)
