@@ -48,7 +48,7 @@ def main():
     shutil.rmtree(DEST, ignore_errors=True); py = DEST / "python"; py.mkdir(parents=True)
     python_embutido(py); pacotes(py); visual_c(py)
     shutil.copy2(RAIZ / "LICENSE", DEST / "LICENSE.txt"); shutil.copy2(RAIZ / "kuroko" / "web" / "icone.ico", DEST / "kuroko.ico")
-    v = subprocess.run([str(py / "python.exe"), "-c", "import onnxruntime, cv2, rapidocr, uharfbuzz, freetype, kuroko.app, kuroko.config as c, webview.platforms.winforms; print(c.versao())"],
+    v = subprocess.run([str(py / "python.exe"), "-c", "import onnxruntime, cv2, rapidocr, uharfbuzz, freetype, cryptography.hazmat.primitives.asymmetric.ed25519, kuroko.app, kuroko.config as c, webview.platforms.winforms; print(c.versao())"],
                        check=True, capture_output=True, text=True, cwd=DEST).stdout.split()[-1]
     (DEST.parent / "versao.iss").write_text(f'#define Versao "{v}"\n', encoding="ascii")
     print(f"Kuroko {v} em {DEST}: {sum(f.stat().st_size for f in DEST.rglob('*') if f.is_file()) / 2**20:.0f} MB")

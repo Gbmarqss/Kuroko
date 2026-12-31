@@ -46,9 +46,30 @@ async function telaInicio(n) {
   $("#busca") && ($("#busca").oninput = (e) => $$(".obra").forEach((a) => (a.hidden = !a.dataset.nome.includes(e.target.value.trim().toLowerCase()))));
 }
 
+// ================================================================ KUROKO PRO
+// sem venda ligada (o normal no código aberto) nada disto aparece
+const dia = (d) => d.split("-").reverse().join("/");
+const selo = (lic) => (lic.liberado ? "" : ' <span class="tag pro">Pro</span>');
+async function temPro(qual) {
+  const lic = await api("/api/licenca"); if (lic.liberado) return true;
+  janelaPro(lic, qual); return false;
+}
+function janelaPro(lic, qual) {
+  modal(`<h2>${ICO.chave}Kuroko Pro</h2>${lic.licenca?.vencida ? `<p>A licença de ${esc(lic.licenca.nome)} venceu em ${dia(lic.licenca.ate)}.</p>` : qual ? `<p><b>${esc(lic.pro[qual])}</b> faz parte do Pro.</p>` : ""}
+      <p class="mu">O Pro libera:</p><ul class="lista-pro">${Object.values(lic.pro).map((t) => `<li>${ICO.visto}${esc(t)}</li>`).join("")}</ul>
+      <label class="campo"><span>Chave da licença</span><textarea id="lcT" rows="3" class="mono" placeholder="KUROKO-…" spellcheck="false"></textarea></label>
+      <div class="rodape">${lic.loja ? `<a class="btn" href="${esc(lic.loja)}" target="_blank" rel="noopener">Comprar</a><span class="espaco"></span>` : ""}<button class="btn" id="lcX">Agora não</button><button class="btn pri" id="lcA">Ativar</button></div>`, (j) => {
+    $("#lcX", j).onclick = fecharModal;
+    $("#lcA", j).onclick = async (e) => {
+      const b = e.currentTarget; b.disabled = true;
+      try { const r = await api("/api/licenca", { method: "POST", body: { chave: $("#lcT", j).value } }); fecharModal(); aviso(`Pro ativado para ${r.licenca.nome}`); rota(); } catch (x) { aviso(x.message, true); b.disabled = false; }
+    };
+  });
+}
+
 // ================================================================ AJUSTES
 async function telaAjustes(n) {
-  const sis = await api("/api/sistema");
+  const [sis, lic] = await Promise.all([api("/api/sistema"), api("/api/licenca")]);
   vigente(n);
   AJUDA.manual = AJUDA.manual.replace("claude mcp add kuroko -- python -m kuroko.mcp", esc(sis.mcp));
   const prov = (p) => `
@@ -74,13 +95,16 @@ async function telaAjustes(n) {
         : '<div>Usa o processador (sem placa de vídeo compatível).</div>'}
         <div class="mu peq" style="margin-top:8px">Biblioteca: <span class="mono">${esc(sis.biblioteca)}</span></div>
         <div class="linha" style="margin-top:4px"><span class="mu peq">Kuroko ${esc(sis.versao)}</span><span class="espaco"></span><button class="btn peq fant" id="bVer">${ICO.atualizar}Procurar atualização</button></div>
-      </div></div></div>`;
+      </div>${lic.venda ? `<div class="cartao"><h2>${ICO.chave}Kuroko Pro</h2><div class="linha"><span>${lic.licenca ? `${esc(lic.licenca.nome)}<span class="mu peq"> · ${lic.licenca.ate ? `${lic.licenca.vencida ? "venceu" : "vale até"} ${dia(lic.licenca.ate)}` : "sem prazo"}</span>` : '<span class="mu">Sem licença neste computador.</span>'}</span>
+        <span class="espaco"></span>${lic.liberado ? '<button class="btn peq perigo" id="bLicX">Remover deste computador</button>' : '<button class="btn peq" id="bLic">Ativar licença</button>'}</div></div>` : ""}</div></div>`;
   ligarTema();
   // a tela aparece com o que já se sabe; o que é lento (abrir os programas, achar o LLM local) é conferido depois e ao voltar para a janela
   const conferir = async () => {
     try { const s = await api("/api/sistema?conferir=true"); if (n === rotaN && $("#modal").hidden && JSON.stringify(s.provedores) !== JSON.stringify(sis.provedores)) telaAjustes(n); } catch { /* fica como está */ }
   };
   limpar(); addEventListener("focus", conferir); limpar = () => removeEventListener("focus", conferir); conferir();
+  $("#bLic") && ($("#bLic").onclick = () => janelaPro(lic));
+  $("#bLicX") && ($("#bLicX").onclick = async () => { if (await perguntar("Remover a licença?", "Guarde a chave: para ativar de novo, aqui ou em outro computador, é preciso colar.", [["ok", "Remover", "perigo"]])) { await api("/api/licenca", { method: "DELETE" }); rota(); } });
   $("#bVer").onclick = async (e) => {
     e.target.disabled = true;
     try { const v = await api("/api/atualizacao?agora=true"); await verVersao(); if (v.nova) janelaVersao(); else aviso("Você já usa a versão mais nova"); } catch (x) { aviso(x.message, true); }
@@ -376,7 +400,7 @@ function adicionarCap(o, arquivos = []) {
 
 // ================================================================ EXPORTAR
 async function telaExportar(obra, cap, n) {
-  const [ex, o] = await Promise.all([api(`/api/obras/${enc(obra)}/cap/${cap}/exportar`), api(`/api/obras/${enc(obra)}`)]);
+  const [ex, o, lic] = await Promise.all([api(`/api/obras/${enc(obra)}/cap/${cap}/exportar`), api(`/api/obras/${enc(obra)}`), api("/api/licenca")]);
   vigente(n);
   const c = o.capitulos.find((x) => x.id === cap);
   const tam = (b) => (b > 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.round(b / 1e3) + " KB");
@@ -398,9 +422,9 @@ async function telaExportar(obra, cap, n) {
         <div id="eJob"></div></div>
       ${ex.arquivos.length ? '<div class="cartao" id="prova"></div>' : ""}
       ${ex.arquivos.length ? `<div class="cartao"><h2>Continuar em outro programa</h2>
-        <div class="check"><span style="flex:1"><b>Páginas em PSD</b><div class="mu peq">Photoshop ou Photopea. Cada fala é uma camada de texto editável; a limpeza e o original ficam separados.</div></span><button class="btn peq" id="ePsd">Gerar .zip</button></div>
+        <div class="check"><span style="flex:1"><b>Páginas em PSD</b>${selo(lic)}<div class="mu peq">Photoshop ou Photopea. Cada fala é uma camada de texto editável; a limpeza e o original ficam separados.</div></span><button class="btn peq" id="ePsd">Gerar .zip</button></div>
         <div class="check"><span style="flex:1"><b>Roteiro</b><div class="mu peq">Original e tradução numa tabela, para revisar no Word ou na planilha e trazer de volta.</div></span>
-          <a class="btn peq" href="/api/obras/${enc(obra)}/cap/${cap}/roteiro.docx">${ICO.baixar}Word</a><a class="btn peq" href="/api/obras/${enc(obra)}/cap/${cap}/roteiro.csv">${ICO.baixar}Planilha</a><button class="btn peq" id="eRot">${ICO.trazer}Trazer de volta…</button></div>
+          <a class="btn peq" href="/api/obras/${enc(obra)}/cap/${cap}/roteiro.docx">${ICO.baixar}Word</a><a class="btn peq" href="/api/obras/${enc(obra)}/cap/${cap}/roteiro.csv">${ICO.baixar}Planilha</a><button class="btn peq" id="eRot">${ICO.trazer}Trazer de volta…${selo(lic)}</button></div>
         <div id="eJob2"></div></div>` : ""}
       ${ex.credito ? `<div class="cartao"><h2>Crédito</h2><div class="peq">${esc(ex.credito)}</div><div class="mu peq" style="margin-top:6px">Lembre de manter o crédito e a licença ao publicar.</div></div>` : ""}
     </div></div>`;
@@ -423,18 +447,19 @@ async function telaExportar(obra, cap, n) {
     };
     vig(); limpar = () => clearTimeout(vig.t);
   };
-  if ($("#prova")) cartaoProva(obra, cap, n, tam);
+  if ($("#prova")) cartaoProva(obra, cap, n, tam, lic);
   $("#eGerar").onclick = async () => {
     $("#eGerar").disabled = true;
     try { seguir(await api(`/api/obras/${enc(obra)}/cap/${cap}/renderizar`, { method: "POST", body: {} }), "#eJob", "Arquivos gerados"); }
     catch (e) { aviso(e.message, true); $("#eGerar").disabled = false; }
   };
   $("#ePsd") && ($("#ePsd").onclick = async (e) => {
-    const b = e.currentTarget; b.disabled = true; b.textContent = "Gerando…"; b.title = "Leva cerca de um segundo por página";
+    const b = e.currentTarget; if (!(await temPro("psd"))) return; b.disabled = true; b.textContent = "Gerando…"; b.title = "Leva cerca de um segundo por página";
     try { const r = await api(`/api/obras/${enc(obra)}/cap/${cap}/psd`, { method: "POST" }); aviso(`PSD pronto, ${tam(r.tamanho)}`); if (n === rotaN) rota(); }
     catch (x) { aviso(x.message, true); b.disabled = false; b.textContent = "Gerar .zip"; }
   });
   $("#eRot") && ($("#eRot").onclick = async () => {
+    if (!lic.liberado) return void temPro("roteiro");            // sem espera: o seletor de arquivos exige um clique recente
     const [f] = await escolherArquivos(false, ".docx,.csv"); if (!f) return;
     const enviar = (aplicar) => { const fd = new FormData(); fd.append("arquivo", f); fd.append("aplicar", aplicar); return api(`/api/obras/${enc(obra)}/cap/${cap}/roteiro`, { method: "POST", body: fd }); };
     try {
@@ -453,7 +478,7 @@ async function telaExportar(obra, cap, n) {
 }
 
 // ---------------------------------------------------------------- prova para o cliente
-async function cartaoProva(obra, cap, n, tam) {
+async function cartaoProva(obra, cap, n, tam, lic) {
   const url = `/api/obras/${enc(obra)}/cap/${cap}/prova`; let p, t = 0;
   const resposta = (c) => {
     if (!c) return "";
@@ -473,13 +498,14 @@ async function cartaoProva(obra, cap, n, tam) {
     $("#prova").innerHTML = `<div class="cab"><h2>Prova para o cliente</h2><span class="espaco"></span><button class="btn peq" id="pCola">${ICO.cliente}Colar resposta…</button></div>
       <div class="mu peq" style="margin-bottom:6px">O cliente comenta em cima da página e aprova, no celular ou no computador.</div>
       <div class="check"><span style="flex:1"><b>Arquivo</b><div class="mu peq">Funciona com o seu computador desligado. A resposta volta por mensagem.</div></span><button class="btn peq" id="pArq">${ICO.baixar}Gerar arquivo</button></div>
-      ${p.disponivel ? `<div class="check"><span style="flex:1"><b>Link</b><div class="mu peq">Vale enquanto o Kuroko estiver aberto. A resposta chega sozinha.</div>${l?.erro ? `<div class="peq" style="color:var(--err)">${esc(l.erro)}</div>` : ""}</span>${linkHtml(l)}</div>
+      ${p.disponivel ? `<div class="check"><span style="flex:1"><b>Link</b>${selo(lic)}<div class="mu peq">Vale enquanto o Kuroko estiver aberto. A resposta chega sozinha.</div>${l?.erro ? `<div class="peq" style="color:var(--err)">${esc(l.erro)}</div>` : ""}</span>${linkHtml(l)}</div>
         ${l?.url ? `<div class="linha" style="margin:4px 0 8px"><input id="pUrl" readonly value="${esc(l.url)}" class="mono" aria-label="Endereço da prova"><button class="btn pri" id="pCop">${ICO.copiar}Copiar</button><button class="btn" id="pAtu" title="Troca as páginas do link pelas de agora; o endereço continua o mesmo">Atualizar páginas</button></div>` : ""}` : ""}
       ${resposta(p.cliente)}`;
     $("#pArq").onclick = (e) => ocupar(e.currentTarget, "Gerando…", async () => { const r = await api(`${url}/arquivo`, { method: "POST" }); aviso(`Prova pronta, ${tam(r.tamanho)}`); location.href = `/api/obras/${enc(obra)}/arquivo/${enc(r.arquivo)}`; });
     $("#pCola").onclick = colar;
     if ($("#pLink")) $("#pLink").onclick = async (e) => {
-      const b = e.currentTarget, ok = await perguntar("Criar link da prova?", `Quem tiver o link vê as páginas deste capítulo, e nada mais do seu computador.${p.instalado ? "" : `<br><br>Para isso o Kuroko baixa uma vez o <b>cloudflared</b> (${p.mb} MB), programa gratuito da Cloudflare. O serviço não garante ficar sempre no ar; para prazos longos, prefira o arquivo.`}`, [["ok", p.instalado ? "Criar" : "Baixar e criar", "pri"]]);
+      const b = e.currentTarget; if (!(await temPro("link"))) return;
+      const ok = await perguntar("Criar link da prova?", `Quem tiver o link vê as páginas deste capítulo, e nada mais do seu computador.${p.instalado ? "" : `<br><br>Para isso o Kuroko baixa uma vez o <b>cloudflared</b> (${p.mb} MB), programa gratuito da Cloudflare. O serviço não garante ficar sempre no ar; para prazos longos, prefira o arquivo.`}`, [["ok", p.instalado ? "Criar" : "Baixar e criar", "pri"]]);
       if (ok) ocupar(b, "Preparando…", () => api(`${url}/link`, { method: "POST" }));
     };
     if ($("#pFim")) $("#pFim").onclick = (e) => ocupar(e.currentTarget, "Encerrando…", () => api(`${url}/link`, { method: "DELETE" }));

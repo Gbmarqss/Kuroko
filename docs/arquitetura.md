@@ -33,6 +33,7 @@ páginas ─► tira (só webtoon) ─► detect ─► sfx (2ª passada) ─►
 | `kuroko/duvidas.py` | por que conferir um texto: regras da [fila de revisão](revisao.md#fila-de-revisão), usadas pelo editor, pela lista de capítulos e pela tela de exportar |
 | `kuroko/prova.py` | [prova para o cliente](prova.md): a tela que ele abre, o arquivo e a leitura da resposta |
 | `kuroko/atualizar.py` | versão nova no Windows: consulta o GitHub, baixa, confere e chama o instalador |
+| `kuroko/licenca.py` | confere, sem internet, a chave do Kuroko Pro; desligado enquanto não há chave pública gravada (`scripts/licencas.py` cria e emite) |
 | `kuroko/link.py` | link ao vivo da prova: servidor separado, que só conhece as provas, e o túnel até a internet |
 | `kuroko/revisao.py` | edições humanas (`work/revisao.json`): texto, forma, estado, comentários, QC, histórico e desfazer; aplicadas por cima da IA |
 | `kuroko/edicao.py` | caixas criadas, juntadas, divididas e apagadas, e o pincel; a página "efetiva" que as outras etapas usam |

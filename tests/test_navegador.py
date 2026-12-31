@@ -169,3 +169,21 @@ def test_controles_do_programa(tela):
     n = t.locator("label.campo:has(#lG) > span").bounding_box(); arrastar(t, (n["x"] + 6, n["y"] + 6), (n["x"] + 46, n["y"] + 6)); pronto(t); assert t.input_value("#lG") == "20"
     t.hover("#fPinc"); t.wait_for_selector(".dica-ui"); assert t.locator(".dica-ui kbd").inner_text() == "P" and t.locator("#fPinc[title]").count() == 0
     t.mouse.move(5, 400); t.wait_for_selector(".dica-ui", state="detached")
+
+
+def test_kuroko_pro(tela, monkeypatch):
+    from cryptography.hazmat.primitives import serialization as ser
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    import base64
+    from kuroko import licenca
+    k = Ed25519PrivateKey.generate(); t = tela; base = t.url.split("#")[0]; pronto(t)
+    t.goto(base + "#/ajustes"); t.wait_for_selector("#bVer"); assert "Kuroko Pro" not in t.inner_text("body")      # sem venda, nem aparece
+    monkeypatch.setattr(licenca, "PUBLICA", base64.urlsafe_b64encode(k.public_key().public_bytes(ser.Encoding.Raw, ser.PublicFormat.Raw)).decode().rstrip("="))
+    t.reload(); t.click("#bLic"); t.fill("#lcT", "KUROKO-abc"); t.click("#lcA"); t.wait_for_selector("#aviso.erro"); assert t.is_visible("#lcT")
+    if pasta := os.environ.get("KUROKO_FOTOS"):
+        t.screenshot(path=f"{pasta}/pro1.png")
+    t.fill("#lcT", licenca.montar({"id": "1", "nome": "Editora <b>Ação</b>", "ate": ""}, k.sign)); t.click("#lcA"); t.wait_for_selector("#bLicX")
+    assert "Editora <b>Ação</b>" in t.inner_text("body")
+    if pasta:
+        t.screenshot(path=f"{pasta}/pro2.png")
+    t.click("#bLicX"); t.click('#modal [data-r="ok"]'); t.wait_for_selector("#bLic")
