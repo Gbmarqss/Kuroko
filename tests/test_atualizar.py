@@ -81,3 +81,15 @@ def test_instala_so_quando_da_e_guarda_o_leitor_de_japones(gh, cli, monkeypatch)
 def test_fora_do_instalador_so_avisa(gh, cli, monkeypatch):
     monkeypatch.setattr(at, "instalado", lambda: None); at.consultar(True); v = cli.get("/api/atualizacao").json()
     assert v["nova"] == "2.3.4" and v["sozinho"] is False and cli.post("/api/atualizacao/baixar").status_code == 409
+
+
+def test_configuracao_nunca_aparece_vazia(isolado):
+    import threading
+    config.salvar_cfg(biblioteca="x"); vistos, fim = [], threading.Event()
+
+    def ler():
+        while not fim.is_set():
+            vistos.append(config.ler_cfg().get("biblioteca"))
+    ts = [threading.Thread(target=ler) for _ in range(3)] + [threading.Thread(target=lambda k=k: [config.salvar_cfg(**{f"k{k}": n}) for n in range(150)]) for k in range(3)]
+    [t.start() for t in ts]; [t.join() for t in ts[3:]]; fim.set(); [t.join() for t in ts[:3]]
+    assert set(vistos) == {"x"} and [config.ler_cfg()[f"k{k}"] for k in range(3)] == [149] * 3

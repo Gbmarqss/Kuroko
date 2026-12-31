@@ -148,9 +148,10 @@ def main():
         """Depois de abrir, para não atrasar a tela: refaz o que a troca de versão tirou e vê se há outra."""
         time.sleep(4); atualizar.limpar()
         if config.ler_cfg().get("refazer_japones"):
-            config.salvar_cfg(refazer_japones=False)
-            if not a.japones()["instalado"]:
-                a.instalar_japones()
+            if a.japones()["instalado"]:
+                config.salvar_cfg(refazer_japones=False)
+            else:
+                a.instalar_japones()            # sem internet agora? o pedido fica e tenta na próxima vez que abrir
         while not srv.should_exit:
             atualizar.consultar(); time.sleep(600)
 

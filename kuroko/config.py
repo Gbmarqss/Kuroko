@@ -8,7 +8,7 @@ Nada disso vai para o repositório, para o CBZ ou para os relatórios.
 Logins de assinatura (Claude Code, Codex/ChatGPT) NÃO passam por aqui: quem guarda esses tokens é
 o programa oficial de cada empresa. O Kuroko só chama o programa.
 """
-import json, os, stat, sys
+import json, os, stat, sys, threading, time
 from pathlib import Path
 
 SERVICO = "kuroko"
@@ -80,9 +80,21 @@ def ler_cfg() -> dict:
         return {}
 
 
+_GRAVA = threading.Lock()
+
+
 def salvar_cfg(**kw):
-    cfg = ler_cfg(); cfg.update(kw)
-    (pasta_config() / "config.json").write_text(json.dumps(cfg, ensure_ascii=False, indent=1), encoding="utf-8")
+    """Troca o arquivo inteiro de uma vez: quem lê ao mesmo tempo nunca o vê vazio."""
+    with _GRAVA:
+        cfg = ler_cfg(); cfg.update(kw); f = pasta_config() / "config.json"; novo = f.with_name(f"config.{os.getpid()}.novo")
+        novo.write_text(json.dumps(cfg, ensure_ascii=False, indent=1), encoding="utf-8")
+        for k in range(20):
+            try:
+                os.replace(novo, f); break
+            except PermissionError:                 # Windows: alguém está lendo agora
+                if k == 19:
+                    raise
+                time.sleep(.02)
     return cfg
 
 
