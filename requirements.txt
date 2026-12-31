@@ -23,6 +23,8 @@ uvicorn>=0.29
 python-multipart>=0.0.9
 # Cofre do sistema para guardar as chaves (Windows Credential Manager, Keychain, Secret Service)
 keyring>=25
+# Confere a assinatura da licença do Pro
+cryptography>=42
 
 # Opcional: só para --provider anthropic
 anthropic>=0.40

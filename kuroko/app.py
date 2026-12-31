@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import atualizar, config, custo, duvidas, edicao, fila, link, memoria, paginas, prova, revisao, roteiro, tira
+from . import atualizar, config, custo, duvidas, edicao, fila, licenca, link, memoria, paginas, prova, revisao, roteiro, tira
 from .documento import PAGINA, TIRA, Documento, abrir_rgb, gravar
 from .lang import ROTULO
 from .fila import ESTUDIO, JOBS, Job
@@ -240,6 +240,30 @@ def instalar_atualizacao():
         raise HTTPException(409, str(e))
     threading.Timer(.7, VIVOS["sair"]).start()              # a resposta chega antes na tela
     return {"ok": True}
+
+
+# ------------------------------------------------------------------ licença do Pro
+def _pro(recurso: str):
+    if not licenca.estado()["liberado"]:
+        raise HTTPException(402, f"{licenca.PRO[recurso]} faz parte do Kuroko Pro")
+
+
+@app.get("/api/licenca")
+def ver_licenca():
+    return licenca.estado()
+
+
+@app.post("/api/licenca")
+def ativar_licenca(d: dict = Body(...)):
+    try:
+        return licenca.ativar(str(d.get("chave") or ""))
+    except licenca.Invalida as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/licenca")
+def remover_licenca():
+    return licenca.remover()
 
 
 @app.post("/api/config")
@@ -1029,6 +1053,7 @@ def _tudo_traduzido(cdir, para):
 def gerar_psd(obra: str, cap: str):
     """Páginas em camadas com texto editável, num .zip com as fontes. Uma página por pedido ao processo do editor:
     entre elas, quem está editando outro capítulo é atendido."""
+    _pro("psd")
     from . import psd
     root = pasta_obra(obra); cdir = pasta_cap(obra, cap); _livre(obra, cap); _tudo_traduzido(cdir, "em PSD"); fontes = set()
     doc = Documento.montar(cdir / "input", _formato_cap(cdir, _json(root / "biblia.json", {}))); dest = root / (_titulo_cap(root, cap) + FIM_PSD)
@@ -1053,6 +1078,7 @@ def baixar_roteiro(obra: str, cap: str, ext: str):
 @app.post("/api/obras/{obra}/cap/{cap}/roteiro")
 async def trazer_roteiro(obra: str, cap: str, arquivo: UploadFile = File(...), aplicar: bool = Form(False)):
     """Mostra o que o roteiro editado muda; com aplicar, grava as traduções e redesenha as páginas mudadas."""
+    _pro("roteiro")
     root = pasta_obra(obra); cdir = pasta_cap(obra, cap); b = await arquivo.read()
 
     def fazer():
@@ -1094,6 +1120,7 @@ def prova_arquivo(obra: str, cap: str):
 
 @app.post("/api/obras/{obra}/cap/{cap}/prova/link")
 def prova_link(obra: str, cap: str):
+    _pro("link")
     if not link.disponivel():
         raise HTTPException(409, "o link ainda não funciona neste sistema: mande o arquivo")
     root, cdir, pac = _pacote(obra, cap)

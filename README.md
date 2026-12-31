@@ -52,7 +52,7 @@ A IA entra só onde precisa: corrigir o OCR e traduzir. Todo o resto roda no seu
 
 ### Windows
 
-Baixe o `Kuroko-...-instalador.exe` na página de [versões](https://github.com/Gbmarqss/Kuroko/releases) e abra. Não precisa de Python, terminal nem senha de administrador, e funciona sem placa de vídeo.
+Baixe o `Kuroko-...-instalador.exe` na página de [versões](https://github.com/Gbmarqss/Kuroko/releases) e abra. O que mudou em cada uma está no [CHANGELOG](CHANGELOG.md). Não precisa de Python, terminal nem senha de administrador, e funciona sem placa de vídeo.
 
 O instalador ainda não tem assinatura digital, então o Windows pode avisar "O Windows protegeu o computador": clique em **Mais informações** e **Executar assim mesmo**. Para conferir o arquivo, compare com o `.sha256` da mesma página ([detalhes](docs/instalacao.md#windows-instalador)).
 
@@ -161,7 +161,7 @@ Mais opções, variáveis de ambiente e como revisar: [docs/uso.md](docs/uso.md)
 kuroko/            código (pipeline, interface web em kuroko/web/, servidor MCP, provedores de IA)
 kuroko/fonts/      fontes livres usadas na diagramação
 tests/             testes (pytest); tests/stubs/ imita os programas oficiais, sem chamar IA nenhuma
-scripts/           benchmark de modelos e capturas da interface
+scripts/           benchmark de modelos, capturas da interface e chaves de licença
 docs/              documentação, imagens (docs/img/{exemplos,interface,marca}) e a página de demonstração
 ```
 
@@ -191,9 +191,12 @@ O código do Kuroko é licenciado sob a [GNU AGPL v3](LICENSE) (`AGPL-3.0-only`)
 Em resumo: você pode usar, modificar e distribuir, inclusive comercialmente. Se distribuir uma versão modificada, ou
 oferecê-la pela internet, precisa disponibilizar o código dela sob a mesma licença. O que vale é o texto da licença.
 
+Quem não pode seguir a AGPL pode pedir ao autor uma licença comercial. Para mandar código, leia [CONTRIBUTING.md](CONTRIBUTING.md).
+
 A AGPL não muda a licença do que é de terceiros:
 
 - os ícones e a letra da interface seguem as [licenças deles](kuroko/web/LICENCAS.md);
 - as fontes em `kuroko/fonts/` seguem as [próprias licenças](kuroko/fonts/FONTES.md);
 - os trechos de *Black Jack ni Yoroshiku* em `docs/img/exemplos/` são © Shuho Sato, nos [termos do autor](https://densho810.com/free/);
+- as listas de palavras do [wordfreq](https://github.com/rspeer/wordfreq), de Robyn Speer, seguem a CC BY-SA 4.0;
 - os modelos de IA baixados na primeira execução seguem as licenças de quem os publicou.
