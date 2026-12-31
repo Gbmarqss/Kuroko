@@ -45,18 +45,27 @@ def arrastar(t, de, para):
     t.mouse.move(*de); t.mouse.down(); t.mouse.move((de[0] + para[0]) / 2, (de[1] + para[1]) / 2, steps=4); t.mouse.move(*para, steps=4); t.mouse.up()
 
 
+def medida(t, sel):
+    """A tela troca as caixas por novas ao redesenhar; medir bem nessa hora devolve None."""
+    for _ in range(100):
+        if b := t.locator(sel).first.bounding_box():
+            return b
+        t.wait_for_timeout(20)
+    raise AssertionError(f"{sel} não aparece")
+
+
 def meio(t, sel):
-    b = t.locator(sel).first.bounding_box(); return b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
+    b = medida(t, sel); return b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
 
 
 def test_letreiramento_na_pagina(tela, cap):
     t, w = tela, cap / "work"; ed = lambda: revisao.ler(w)["itens"].get("001#1", {})
     t.keyboard.press("Escape"); t.keyboard.press("3"); t.click("#roteiro .fala >> nth=0"); t.keyboard.press("r"); pronto(t); t.wait_for_selector(".alca.se")
-    z = t.locator(".folha").first.bounding_box()["width"] / 400; x, y = meio(t, ".caixa.sel")
+    z = medida(t, ".folha")["width"] / 400; x, y = meio(t, ".caixa.sel")
     arrastar(t, (x, y), (x + 60 * z, y + 200 * z)); pronto(t)
     dx, dy = ed()["desl"]; assert abs(dx - 60) <= 2 and abs(dy - 200) <= 2                       # anda na medida da página, em qualquer zoom
-    t.wait_for_selector(".fantasma", state="detached"); a = t.locator(".caixa.sel").bounding_box(); x, y = meio(t, ".alca.se")
-    arrastar(t, (x, y), (x + 80 * z, y + 60 * z)); pronto(t); b = t.locator(".caixa.sel").bounding_box(); q = ed()["quadro"]
+    t.wait_for_selector(".fantasma", state="detached"); a = medida(t, ".caixa.sel"); x, y = meio(t, ".alca.se")
+    arrastar(t, (x, y), (x + 80 * z, y + 60 * z)); pronto(t); b = medida(t, ".caixa.sel"); q = ed()["quadro"]
     assert "desl" not in ed() and abs(b["x"] - a["x"]) < 3 and abs(b["width"] - a["width"] - 80 * z) < 4 and q[2] - q[0] > 80      # o canto oposto fica parado
     x, y = meio(t, ".alca.giro"); cx, cy = meio(t, ".caixa.sel"); arrastar(t, (x, y), (cx + 200, cy)); pronto(t); assert abs(ed()["giro"] - 90) < 2
     t.keyboard.press("ArrowRight"); t.keyboard.press("ArrowRight"); t.wait_for_timeout(500); pronto(t); assert ed()["quadro"][0] == q[0] + 2
@@ -66,7 +75,7 @@ def test_letreiramento_na_pagina(tela, cap):
 
 
 def test_caixa_nova_pincel_e_caixas_juntas(tela, cap):
-    t, w = tela, cap / "work"; t.keyboard.press("Escape"); t.keyboard.press("n"); f = t.locator(".folha").first.bounding_box(); z = f["width"] / 400
+    t, w = tela, cap / "work"; t.keyboard.press("Escape"); t.keyboard.press("n"); f = medida(t, ".folha"); z = f["width"] / 400
     arrastar(t, (f["x"] + 200 * z, f["y"] + 400 * z), (f["x"] + 350 * z, f["y"] + 500 * z)); t.wait_for_selector("#roteiro .fala:has-text('+1')")
     b = [i["box"] for i in edicao.pagina(w, "001")["items"] if i.get("novo")]; assert len(b) == 1 and all(abs(p - q) <= 2 for p, q in zip(b[0], [200, 400, 350, 500]))
     t.keyboard.press("Escape"); t.keyboard.press("Escape"); t.click("#roteiro .fala >> nth=0"); t.click("#roteiro .fala >> nth=1", modifiers=["Shift"]); t.keyboard.press("m")
@@ -77,7 +86,7 @@ def test_caixa_nova_pincel_e_caixas_juntas(tela, cap):
 
 def test_rolagem_zoom_e_paginas(tela, cap):
     t = tela; t.keyboard.press("Escape"); mont = lambda: t.locator(".linha-pg").count(); assert mont() < 6                        # só as próximas da tela
-    c = t.locator("#palco").bounding_box(); t.mouse.move(c["x"] + c["width"] / 2, c["y"] + 400)
+    c = medida(t, "#palco"); t.mouse.move(c["x"] + c["width"] / 2, c["y"] + 400)
     for _ in range(6):
         t.mouse.wheel(0, 500); t.wait_for_timeout(60)
     t.wait_for_function("() => !document.querySelector('#status').innerText.startsWith('Página 1 ')")
@@ -166,6 +175,6 @@ def test_controles_do_programa(tela):
     t = tela; pronto(t); t.keyboard.press("3"); t.click("#roteiro .fala >> nth=0"); t.wait_for_selector("#lF")
     t.click("#lF"); t.keyboard.press("Escape"); t.wait_for_timeout(150); assert t.locator("#roteiro .fala.sel").count() == 1      # fechar a lista não solta o texto
     t.click("#lC"); t.fill(".cor-hex", "#ff8800"); t.keyboard.press("Enter"); t.wait_for_selector(".cor-ui", state="detached"); pronto(t); assert t.input_value("#lC") == "#ff8800"
-    n = t.locator("label.campo:has(#lG) > span").bounding_box(); arrastar(t, (n["x"] + 6, n["y"] + 6), (n["x"] + 46, n["y"] + 6)); pronto(t); assert t.input_value("#lG") == "20"
+    n = medida(t, "label.campo:has(#lG) > span"); arrastar(t, (n["x"] + 6, n["y"] + 6), (n["x"] + 46, n["y"] + 6)); pronto(t); assert t.input_value("#lG") == "20"
     t.hover("#fPinc"); t.wait_for_selector(".dica-ui"); assert t.locator(".dica-ui kbd").inner_text() == "P" and t.locator("#fPinc[title]").count() == 0
     t.mouse.move(5, 400); t.wait_for_selector(".dica-ui", state="detached")
