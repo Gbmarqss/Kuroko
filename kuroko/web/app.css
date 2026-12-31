@@ -206,3 +206,5 @@ label.mudanca { grid-template-columns: 92px 1fr; cursor: pointer; }
 .sugestao { background: var(--acSoft); border: 1px solid var(--ac); border-radius: 8px; padding: 10px; margin-bottom: 12px; }
 summary { cursor: pointer; } .mais-prov { padding: 10px 0 4px; color: var(--ac); font-weight: 500; }
 #pUrl { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid var(--bd); border-radius: 6px; background: var(--panel2); }
+.nova-versao { background: var(--acSoft); border-color: transparent; color: var(--ac); font-weight: 600; }
+.novidades { margin: 0; padding-left: 18px; max-height: 30vh; overflow: auto; } .novidades li { margin: 3px 0; } .erro-txt { color: var(--err); }

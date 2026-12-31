@@ -135,7 +135,7 @@ class Job:
                 "segundos": round((self.fim or time.time()) - self.inicio)}
 
     def _linha(self, l):
-        self.log.append(l[:400])
+        self.log.append(l[:2000])
         if m := re.search(r"custou US\$ (\d+\.\d+)", l):          # linha do resumo de cada capítulo (metrics.py)
             self.usd += float(m[1])
         if l.startswith("=== pronto"):

@@ -131,20 +131,31 @@ def main():
             ctypes.windll.user32.AllowSetForegroundWindow(-1)
         _pedir(porta, "/api/janela", "POST"); return
     import uvicorn
-    from . import app as a, fila, link
+    from . import app as a, atualizar, fila, link
     a.PORTA["n"] = porta; a.VIVOS["janela"] = True; fila.restaurar()
     srv = uvicorn.Server(uvicorn.Config(a.app, log_level="warning", timeout_graceful_shutdown=2, timeout_keep_alive=75))
 
-    def ocupado():
-        return any(j.estado in fila.ATIVOS for j in list(fila.JOBS.values())) or fila.ESTUDIO.vez.locked() or a.JAPONES["estado"] == "instalando"
+    a.VIVOS["sair"] = lambda: setattr(srv, "should_exit", True)
+
+    def versao_nova():
+        """Depois de abrir, para não atrasar a tela: refaz o que a troca de versão tirou e vê se há outra."""
+        time.sleep(4); atualizar.limpar()
+        if config.ler_cfg().get("refazer_japones"):
+            if a.japones()["instalado"]:
+                config.salvar_cfg(refazer_japones=False)
+            else:
+                a.instalar_japones()            # sem internet agora? o pedido fica e tenta na próxima vez que abrir
+        while not srv.should_exit:
+            atualizar.consultar(); time.sleep(600)
 
     def ao_subir():
         while not srv.started and not srv.should_exit:
             time.sleep(.05)
-        abrir(f"http://127.0.0.1:{porta}/"); _vigiar(srv, a.VIVOS, ocupado)
+        abrir(f"http://127.0.0.1:{porta}/"); _vigiar(srv, a.VIVOS, a.ocupado)
     threading.Thread(target=ao_subir, daemon=True).start()
     print(f"[janela] {time.strftime('%Y-%m-%d %H:%M:%S')} Kuroko {config.versao()} na porta {porta}")
     threading.Thread(target=a.sistema, args=(True,), daemon=True).start()      # adianta a consulta lenta
+    threading.Thread(target=versao_nova, daemon=True).start()
     srv.run(sockets=[s])
     if _VISOR["p"] and _VISOR["p"].poll() is None:
         _VISOR["p"].terminate()

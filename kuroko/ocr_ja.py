@@ -11,9 +11,15 @@ _mo = None
 def _get():
     global _mo
     if _mo is None:
+        from . import modelos                   # antes do manga_ocr: ajusta como os modelos são guardados
         from manga_ocr import MangaOcr
         from .metrics import device
-        _mo = MangaOcr(force_cpu=device() == "cpu")
+        cpu = device() == "cpu"
+        try:
+            _mo = MangaOcr(force_cpu=cpu)
+        except OSError as e:                    # arquivo que o sistema não abre
+            print(f"[modelo] manga-ocr não abriu: {e}", flush=True)
+            _mo = MangaOcr(modelos.pasta("kha-white/manga-ocr-base"), force_cpu=cpu)
     return _mo
 
 

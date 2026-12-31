@@ -5,7 +5,7 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: ["packaging/**", "kuroko/janela.py", "kuroko/visor.py", "kuroko/config.py", "kuroko/fila.py", "pyproject.toml", ".github/workflows/instalador.yml"]
+    paths: ["packaging/**", "kuroko/janela.py", "kuroko/visor.py", "kuroko/config.py", "kuroko/fila.py", "kuroko/atualizar.py", "pyproject.toml", ".github/workflows/instalador.yml"]
   workflow_dispatch:
 
 permissions:
@@ -77,6 +77,9 @@ jobs:
           KUROKO_E2E: "1"
       - name: Acrescentar o leitor de japonês e ler uma frase
         run: '& "$env:APP\python\python.exe" packaging/windows/testar_japones.py'
+      - name: Atualizar pelo próprio Kuroko
+        shell: pwsh
+        run: python packaging/windows/testar_atualizacao.py $env:APP (Get-Item build\windows\*-instalador.exe).FullName; if ($LASTEXITCODE) { exit 1 }
       - name: Desinstalar não deixa sobra nem apaga as obras
         shell: pwsh
         run: |
@@ -95,6 +98,14 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: instalador
-      - run: gh release create "$GITHUB_REF_NAME" *.exe *.sha256 --repo "$GITHUB_REPOSITORY" --title "Kuroko ${GITHUB_REF_NAME#v}" --generate-notes
+      # a tag pode vir da página de versões do GitHub: aí a versão já existe e só faltam os arquivos (os que já estiverem lá não são trocados)
+      - run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > tem.txt; then
+            for f in *.exe *.sha256; do grep -qxF "$f" tem.txt || falta+=("$f"); done
+            if [ "${#falta[@]}" -gt 0 ] && grep -qE '\.(exe|sha256)$' tem.txt; then echo "a versão tem só parte dos arquivos; confira à mão"; exit 1; fi
+            [ "${#falta[@]}" -eq 0 ] || gh release upload "$GITHUB_REF_NAME" "${falta[@]}" --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$GITHUB_REF_NAME" *.exe *.sha256 --repo "$GITHUB_REPOSITORY" --title "Kuroko ${GITHUB_REF_NAME#v}" --generate-notes
+          fi
         env:
           GH_TOKEN: ${{ github.token }}

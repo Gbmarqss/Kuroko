@@ -8,7 +8,7 @@ Nada disso vai para o repositório, para o CBZ ou para os relatórios.
 Logins de assinatura (Claude Code, Codex/ChatGPT) NÃO passam por aqui: quem guarda esses tokens é
 o programa oficial de cada empresa. O Kuroko só chama o programa.
 """
-import json, os, stat, sys
+import json, os, stat, sys, threading, time
 from pathlib import Path
 
 SERVICO = "kuroko"
@@ -72,17 +72,36 @@ def biblioteca() -> Path:
     return p
 
 
+_CFG = threading.RLock()
+
+
+def _insistir(fn):
+    """No Windows, abrir e trocar um arquivo que outro processo está usando dá "acesso negado" por um instante."""
+    for k in range(40):
+        try:
+            return fn()
+        except PermissionError:
+            if k == 39:
+                raise
+            time.sleep(.025)
+
+
 def ler_cfg() -> dict:
     f = pasta_config() / "config.json"
-    try:
-        return json.loads(f.read_text(encoding="utf-8"))
-    except Exception:
-        return {}
+    with _CFG:
+        try:
+            return json.loads(_insistir(lambda: f.read_text(encoding="utf-8")))
+        except (FileNotFoundError, ValueError):
+            return {}
 
 
 def salvar_cfg(**kw):
-    cfg = ler_cfg(); cfg.update(kw)
-    (pasta_config() / "config.json").write_text(json.dumps(cfg, ensure_ascii=False, indent=1), encoding="utf-8")
+    """Troca o arquivo inteiro de uma vez: quem lê ao mesmo tempo nunca o vê pela metade. Se não der para ler o que já
+    existe, falha em vez de gravar por cima."""
+    with _CFG:
+        cfg = ler_cfg(); cfg.update(kw); f = pasta_config() / "config.json"; novo = f.with_name(f"config.{os.getpid()}.novo")
+        novo.write_text(json.dumps(cfg, ensure_ascii=False, indent=1), encoding="utf-8")
+        _insistir(lambda: os.replace(novo, f))
     return cfg
 
 

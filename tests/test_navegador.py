@@ -149,3 +149,14 @@ def test_prova_do_cliente_vai_e_volta(tela, cap, tmp_path):
     t.click("#pCola"); t.fill("#cT", txt); t.click("#cA"); t.wait_for_selector("#prova .tag:has-text('Pediu ajustes')")
     q, = revisao.ler(cap / "work")["qc"]; assert q["page"] == "002" and q["texto"] == "Aqui é “tu” — não <b>você</b>" and q["autor"] == "Ana"
     t.click("#prova a:has-text('Ver no editor')"); t.wait_for_selector("#painel h3:has-text('Apontamentos')"); assert t.locator("#painel b:has-text('você')").count() == 0
+
+
+def test_aviso_de_versao_nova(tela):
+    t = tela; e = {"versao": "1.1.0", "nova": "2.0.0", "notas": "## What's Changed\n* Editor mais rápido by @x in https://github.com/x/y/pull/1\n* <img src=x onerror=alert(1)>", "mb": 193, "pagina": "https://github.com/", "sozinho": True, "ligado": True, "estado": "", "pct": 0, "erro": ""}
+    def rota(r):
+        if r.request.method == "POST": e.update(estado="baixando", pct=40)
+        elif e["estado"] == "baixando": e.update(estado="pronta", pct=100)
+        r.fulfill(json=e)
+    t.route("**/api/atualizacao*", rota); t.route("**/api/atualizacao/*", rota); t.goto(t.url.split("#")[0] + "#/"); t.click("#bVer"); t.wait_for_selector("#vA")
+    assert t.locator(".novidades li").all_inner_texts() == ["Editor mais rápido", "<img src=x onerror=alert(1)>"]
+    t.click("#vA"); t.wait_for_selector("#vA:has-text('Reiniciar agora')"); t.click("#vX"); assert t.locator("#bNovaV").inner_text() == "Reiniciar para atualizar"

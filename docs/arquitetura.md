@@ -8,6 +8,7 @@ páginas ─► tira (só webtoon) ─► detect ─► sfx (2ª passada) ─►
 | Módulo | Responsabilidade |
 |---|---|
 | `kuroko/detect.py` | detector RT-DETR em ONNX: `bubble` (balão), `text_bubble` (texto em balão), `text_free` (texto solto/SFX) |
+| `kuroko/modelos.py` | baixa e abre os modelos ONNX sem depender de atalhos; arquivo estragado é baixado de novo |
 | `kuroko/device.py` | escolhe onde cada modelo ONNX roda (CUDA, DirectML, CoreML, ROCm ou CPU) e cai para a CPU se a GPU falhar |
 | `kuroko/extract.py` | junta detecção e OCR por página, coloca em ordem de leitura e grava `work/NNN.json` |
 | `kuroko/sfx.py` | 2ª passada: detector em blocos ampliados 2x, linhas do OCR, leitura em 9 ângulos (normal e invertida) com votação |
@@ -32,6 +33,7 @@ páginas ─► tira (só webtoon) ─► detect ─► sfx (2ª passada) ─►
 | `kuroko/provedores.py` | provedores sem chave do Kuroko: Claude Code e Codex CLI oficiais (subprocesso sem ferramentas), Gemini ([IA sem chave](ia-sem-chave.md)) |
 | `kuroko/duvidas.py` | por que conferir um texto: regras da [fila de revisão](revisao.md#fila-de-revisão), usadas pelo editor, pela lista de capítulos e pela tela de exportar |
 | `kuroko/prova.py` | [prova para o cliente](prova.md): a tela que ele abre, o arquivo e a leitura da resposta |
+| `kuroko/atualizar.py` | versão nova no Windows: consulta o GitHub, baixa, confere e chama o instalador |
 | `kuroko/link.py` | link ao vivo da prova: servidor separado, que só conhece as provas, e o túnel até a internet |
 | `kuroko/revisao.py` | edições humanas (`work/revisao.json`): texto, forma, estado, comentários, QC, histórico e desfazer; aplicadas por cima da IA |
 | `kuroko/edicao.py` | caixas criadas, juntadas, divididas e apagadas, e o pincel; a página "efetiva" que as outras etapas usam |
