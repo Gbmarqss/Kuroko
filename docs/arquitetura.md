@@ -8,6 +8,7 @@ páginas ─► tira (só webtoon) ─► detect ─► sfx (2ª passada) ─►
 | Módulo | Responsabilidade |
 |---|---|
 | `kuroko/detect.py` | detector RT-DETR em ONNX: `bubble` (balão), `text_bubble` (texto em balão), `text_free` (texto solto/SFX) |
+| `kuroko/modelos.py` | baixa e abre os modelos ONNX sem depender de atalhos; arquivo estragado é baixado de novo |
 | `kuroko/device.py` | escolhe onde cada modelo ONNX roda (CUDA, DirectML, CoreML, ROCm ou CPU) e cai para a CPU se a GPU falhar |
 | `kuroko/extract.py` | junta detecção e OCR por página, coloca em ordem de leitura e grava `work/NNN.json` |
 | `kuroko/sfx.py` | 2ª passada: detector em blocos ampliados 2x, linhas do OCR, leitura em 9 ângulos (normal e invertida) com votação |

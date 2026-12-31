@@ -16,9 +16,8 @@ MIN_SIZE = 10
 # ---------------------------------------------------------------- limpeza
 @lru_cache(None)
 def _lama():
-    from huggingface_hub import hf_hub_download
-    from .device import Sessao
-    return Sessao(hf_hub_download("ogkalu/lama-manga-onnx-dynamic", "lama-manga-dynamic.onnx"), "limpeza")
+    from .modelos import abrir
+    return abrir("ogkalu/lama-manga-onnx-dynamic", "lama-manga-dynamic.onnx", "limpeza")
 
 
 def lama_inpaint(arr, mask, ctx=48):
