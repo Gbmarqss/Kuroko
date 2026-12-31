@@ -39,7 +39,10 @@ def arquivo(repo: str, nome: str) -> str:
     from huggingface_hub import hf_hub_download
     if _abre(_pasta(repo) / nome):                                   # esta máquina já precisou da cópia
         return str(_pasta(repo) / nome)
-    p = hf_hub_download(repo, nome)
+    try:
+        p = hf_hub_download(repo, nome)
+    except OSError as e:                                             # a própria biblioteca tropeça no atalho (WinError 1463); sem internet, a cópia falha com o motivo certo
+        print(f"[modelo] pasta de downloads não abre: {e}", flush=True); return _copia(repo, nome)
     return next((c for c in (os.path.realpath(p), p) if _abre(c)), None) or _copia(repo, nome)
 
 
