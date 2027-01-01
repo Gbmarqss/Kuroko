@@ -23,6 +23,17 @@
 - Com 90% ou mais usado, o Kuroko avisa antes de começar a traduzir.
 - **Escolha do modelo** de cada IA em Ajustes > Quem traduz. "Automático" continua sendo o padrão.
 
+### Quando o limite da IA acaba
+
+- **O Kuroko para na hora,** sem insistir nos pedidos seguintes, e guarda o que já foi lido e traduzido. O aviso aparece em qualquer tela, com a hora em que o limite volta.
+- **Você escolhe:** esperar (ele continua sozinho na hora certa), trocar para outra IA pronta no computador, ou parar. Ao continuar, só vai para a IA o que falta.
+- **Troca automática:** em Ajustes > Quem traduz > Quando o limite da IA acabar. Antes de trocar, ele confere se a outra IA responde. As que cobram por uso só entram se você marcar.
+
+### Auditoria e registro de erros
+
+- **Ctrl+Shift+S** em qualquer tela abre o painel: processador, memória e disco, quanto cada parte do Kuroko gasta, pedidos e tokens da IA hoje e na semana, limite do plano e últimos erros.
+- **Registro de erros** gravado no seu computador, sem chaves nem e-mails. Dá para abrir a pasta ou copiar um relatório pronto para pedir ajuda.
+
 ### Preferências
 
 - **Ajustes > Editor e tela:** tamanho da interface (90% a 150%), em que modo o capítulo abre e a vista de cada modo. Dá para deixar a Revisão sempre lado a lado.

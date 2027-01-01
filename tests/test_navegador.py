@@ -30,7 +30,7 @@ def tela(cap):
             except pw.Error as e:
                 pytest.skip(f"sem navegador: {str(e)[:80]}")
             t = nav.new_page(viewport={"width": 1300, "height": 800}); t.set_default_timeout(15000); erros = []
-            t.on("pageerror", lambda e: erros.append(str(e))); t.goto(f"http://127.0.0.1:{porta}/#/obra/Obra Teste/cap/cap001"); t.wait_for_selector("img.pg")
+            t.on("pageerror", lambda e: erros.append(f"{e} {e.stack}")); t.goto(f"http://127.0.0.1:{porta}/#/obra/Obra Teste/cap/cap001"); t.wait_for_selector("img.pg")
             yield t
             nav.close(); assert not erros
     finally:
@@ -143,7 +143,7 @@ def test_fila_de_revisao(tela, cap):
 
 
 def test_prova_do_cliente_vai_e_volta(tela, cap, tmp_path):
-    t = tela; url = t.url.split("#")[0]; cel = t.context.browser.new_page(); erros = []; cel.on("pageerror", lambda e: erros.append(str(e)))
+    t = tela; url = t.url.split("#")[0]; cel = t.context.browser.new_page(); erros = []; cel.on("pageerror", lambda e: erros.append(f"{e} {e.stack}"))
     from PIL import Image
     (cap / "output").mkdir(exist_ok=True)
     for f in (cap / "input").iterdir():
@@ -330,3 +330,33 @@ def test_exportar_varios_para_a_pasta(tela, cap, tmp_path):
     t.click("#bSel"); t.get_by_role("menuitem", name="Exportar selecionados").click(); t.fill("#oExp", str(destino)); t.select_option("#oOnde", "geral"); t.click("#oS")
     t.wait_for_selector("#xAbre", timeout=60000); texto = t.locator("#expC").inner_text()
     assert len(list((destino / "Obra Teste").glob("*.cbz"))) >= 1 and "Cap. 001" in texto and "Cap. 002 ainda não foi traduzido" in texto.replace("\n", " ") and t.locator("#expC .ponto.ok").count() >= 1, texto
+
+
+def test_limite_da_ia_e_auditoria(tela, monkeypatch):
+    """A cota acaba no meio: aviso no topo, cartão com as opções, troca de IA. Ctrl+Shift+S abre o painel em qualquer tela."""
+    from kuroko import app, fila, limites, registro
+    t = tela; pronto(t); base = t.url.split("#")[0]; pasta = os.environ.get("KUROKO_FOTOS"); quem = []
+    foto = lambda n: pasta and t.screenshot(path=f"{pasta}/{n}.png")
+
+    def rodar(jid, args, env, linha, cancelado, passo=None, **k):
+        quem.append(args[args.index("--provider") + 1]); time.sleep(.3)
+        if quem[-1] == "codex":
+            linha(limites.LimiteIA("codex", volta=time.time() + 7200).linha()); return 1
+        linha("=== pronto em 1s"); return 0
+    monkeypatch.setattr(fila.OPERARIO, "rodar", rodar); fila.JOBS.clear(); fila.ESGOTADAS.clear(); registro._VISTOS.clear()
+    monkeypatch.setattr(app, "estado_provedores", lambda conferir=False: [{"id": i, "nome": n, "tipo": "login", "pronto": True, "detalhe": "1.0"} for i, n in (("codex", "ChatGPT (Codex CLI)"), ("claude-code", "Claude (Claude Code)"), ("openrouter", "OpenRouter"))])
+    monkeypatch.setattr(limites, "uso", lambda p, agora=False: {"linhas": [limites._linha("Sessão (5 h)", 60, time.time() + 7200)], "quando": 0, "erro": "", "informa": True})
+    try:
+        t.keyboard.press("Control+Shift+S"); t.wait_for_selector(".aud .aud-t tbody tr"); assert t.evaluate("document.querySelector('#app').getBoundingClientRect().bottom <= document.querySelector('.aud').getBoundingClientRect().top + 1"); foto("aud-editor")
+        t.keyboard.press("Control+Shift+S"); assert t.locator(".aud").count() == 0
+        t.goto(base + "#/obra/Obra Teste"); t.wait_for_selector("#bTrad"); t.check("#todos"); t.click("#bTrad")
+        t.wait_for_selector(".limite button:has-text('Esperar e continuar')"); t.wait_for_selector("#bAnda:has-text('Limite da IA')"); foto("limite")
+        t.click(".limite [data-lim=esperar]"); t.wait_for_selector(".limite :text('Continua sozinho')"); t.wait_for_selector("#bAnda:has-text('Continua às')") if time.localtime().tm_hour < 21 else None
+        t.click(".limite [data-lim=trocar]"); t.wait_for_selector(".menu button:has-text('cobra por uso')"); foto("trocar"); t.click(".menu button:has-text('Claude')")
+        t.wait_for_selector("#fila .tag.ok:has-text('concluído')"); assert quem == ["codex", "claude-code"] and "ChatGPT → Claude" in t.inner_text("#fila")
+        t.keyboard.press("Control+Shift+S"); t.wait_for_selector(".aud-e:has-text('limite de uso acabou')"); t.wait_for_selector(".aud-g:has-text('ChatGPT')"); assert meio(t, ".aud-e")[0] > medida(t, "#aE")["x"] and meio(t, ".aud-e")[1] > medida(t, "#aE")["y"]; foto("aud-obra"); t.click("#bTema"); foto("aud-escuro"); t.click("#bTema")
+        t.goto(base + "#/ajustes"); t.click("#bAud"); assert t.locator(".aud").count() == 0; t.select_option("#limA", "trocar"); t.wait_for_selector("[data-lia]"); foto("ajustes")
+        assert t.is_checked("[data-lia=claude-code]") and not t.is_checked("[data-lia=openrouter]"); t.check("[data-lia=openrouter]"); t.wait_for_timeout(300)
+        assert t.request.get(base + "api/sistema").json()["limite"] == {"acao": "trocar", "ias": ["codex", "claude-code", "openrouter"]}
+    finally:
+        fila.JOBS.clear(); fila.ESGOTADAS.clear()

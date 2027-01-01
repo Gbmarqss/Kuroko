@@ -23,8 +23,9 @@ from .andamento import passo
 from .documento import gravar
 from .ocr import fix_glued, ocr_alt
 from .sfx_br import PROMPT_REGRA
-from . import custo, economia, memoria
+from . import consumo, custo, economia, memoria
 from .economia import SAIDA, SCHEMA
+from .limites import LimiteIA, estourou, volta_de
 from .lang import is_ja, is_ko, sem_latim, ja_chars, asiaticos, caixa_alta, src, dst, base, classic, NOMES, LAT
 
 # Sonnet traduz o capítulo (texto curto em JSON); o Opus entra só no escalonamento com imagem
@@ -305,10 +306,12 @@ def _call_openrouter(content, models=None, max_tokens=32000, tries=None, local=F
                                                          {"name": "traducao", "strict": True, "schema": SCHEMA}}})
                 dt = time.time() - t
                 if r.status_code == 429 or r.status_code >= 500:
-                    errors.append(f"{model}: HTTP {r.status_code}"); print(f"[llm] {model}: HTTP {r.status_code}, nova tentativa", flush=True); time.sleep(float(os.environ.get("MANGA_RETRY_WAIT", "8")) * (attempt + 1)); continue
+                    errors.append(f"{model}: HTTP {r.status_code} {r.text[:600] if r.status_code == 429 else ''}"); print(f"[llm] {model}: HTTP {r.status_code}, nova tentativa", flush=True)
+                    falta = (volta_de(r.text) or 0) - time.time() if r.status_code == 429 else 0          # limite por minuto: o servidor diz quanto esperar
+                    time.sleep(falta + 1 if 0 < falta <= 65 else float(os.environ.get("MANGA_RETRY_WAIT", "8")) * (attempt + 1)); continue
                 j = r.json()
                 if r.status_code != 200 or "choices" not in j:
-                    errors.append(f"{model}: {str(j)[:200]}"); break
+                    errors.append(f"{model}: HTTP {r.status_code} {str(j)[:200]}"); break
                 msg = j["choices"][0]["message"]
                 u = j.get("usage", {})
                 try:
@@ -323,7 +326,10 @@ def _call_openrouter(content, models=None, max_tokens=32000, tries=None, local=F
                 errors.append(f"{model}: JSON inválido ({e})"); time.sleep(3)
             except Exception as e:
                 errors.append(f"{model}: {type(e).__name__} {e}"); print(f"[llm] {model}: {type(e).__name__}", flush=True); time.sleep(5)
-    raise RuntimeError("todos os modelos falharam: " + " | ".join(errors[-6:]))
+    motivo = "todos os modelos falharam: " + " | ".join(errors[-6:])
+    if errors and all(re.search(r": HTTP (?:429|402) ", e) for e in errors):
+        raise LimiteIA("gemini" if endpoint else "local" if local else "openrouter", motivo, volta_de(motivo))
+    raise RuntimeError(motivo)
 
 
 def imagens_ligadas():
@@ -336,6 +342,24 @@ def pedir_ia(content, provider, ocrs, escalate=False):
 
 
 def call_llm(content, provider, escalate=False):
+    """Pede à IA e anota o consumo. Cota acabada vira LimiteIA: quem chama para, em vez de insistir."""
+    t = time.time(); dados = {"imagens": _n_imgs(content)}
+    try:
+        out = _chamar(content, provider, escalate)
+    except Exception as e:
+        if provider == "manual":
+            raise
+        lim = e if isinstance(e, LimiteIA) else LimiteIA(provider, str(e), volta_de(str(e))) if estourou(str(e)) else None
+        consumo.anotar(provider, seg=time.time() - t, ok=False, limite=bool(lim), **dados)
+        if lim:
+            print(f"[llm] {' '.join(lim.motivo.split())[:400]}", flush=True); raise lim from (None if lim is e else e)
+        raise
+    u = STATS.get("last") or {}
+    consumo.anotar(provider, u.get("model"), u.get("in", 0), u.get("out", 0), time.time() - t, u.get("usd"), **dados)
+    return out
+
+
+def _chamar(content, provider, escalate=False):
     if provider == "anthropic":
         return _call_anthropic(content, model=ANTHROPIC_MODEL_ESC if escalate else None)
     if provider == "local":
@@ -516,6 +540,8 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
                 else:
                     out = {"items": list(graca.values()), "glossary": [], "chapter_summary": ""}; gravar(ck, json.dumps(out, ensure_ascii=False, indent=1))
                 pend.unlink(missing_ok=True)
+            except LimiteIA:                 # sem cota, os próximos blocos também falhariam: para aqui, com o que já veio guardado
+                raise
             except Exception as e:
                 # API lenta/fora: não trava o lote. O bloco fica para revisão humana/Claude
                 # (quem revisar grava a resposta em llm_bloco_*.json e roda de novo).
@@ -548,6 +574,8 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
                 xc = montar(sub, ctx)
                 try:
                     STATS["recortes_imagem"] += _n_imgs(xc); xo = pedir_ia(xc, provider, ocrs); _save(xk, dict(xo, items=ja["items"] + xo.get("items", []), _estilo=b.get("estilo"))); xp.unlink(missing_ok=True)
+                except LimiteIA:
+                    raise
                 except Exception as e:
                     print(f"[llm] extra {xk.name} PENDENTE: {str(e)[:400]}", flush=True); FALHAS.append(str(e))
                     STATS["blocos_pendentes"] += 1
@@ -595,6 +623,8 @@ def traduzir_avulsos(pages, ed, bible, workdir: Path, provider, res, pedir=True)
         prev = [f'{r["ocr_fixed"]} => {r["translation"]}' for k, r in sorted(res.items()) if r["action"] == "translate" and k[0] <= ate]
         try:
             out = pedir_ia([{"type": "text", "text": chapter_payload(sub, bible, prev)}], provider, economia.textos(sub))
+        except LimiteIA:
+            raise
         except Exception as e:
             raise SystemExit(f"a IA não respondeu: {str(e)[:300]}")
         its = out.get("items", []); ordem = [(p["page"], it["id"]) for p in sub for it in p["items"]]

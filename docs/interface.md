@@ -119,6 +119,7 @@ Os atalhos ficam nas dicas dos botões e na janela **?**, não escritos nos bot�
 |---|---|
 | Confirmar e ir ao próximo texto | `Ctrl+Enter` |
 | Começar a editar a tradução | `Enter` |
+| Abrir a auditoria, em qualquer tela | `Ctrl+Shift+S` |
 | Próximo / anterior texto | `J` / `K` |
 | Próxima / anterior página | `]` / `[` |
 | Modos Tradução, Revisão, Letreiramento, QC | `1` `2` `3` `4` |
@@ -137,6 +138,24 @@ Os atalhos ficam nas dicas dos botões e na janela **?**, não escritos nos bot�
 | Atalhos | `?` |
 
 Tema claro e escuro no botão ☀/☾ do canto (segue o sistema na primeira vez).
+
+## Auditoria
+
+`Ctrl+Shift+S` abre e fecha o painel em qualquer tela (também em Ajustes > Esta máquina). Ele só mede enquanto está aberto.
+
+| Coluna | O que mostra |
+|---|---|
+| Computador | processador, memória, espaço livre no disco da biblioteca, tamanho da biblioteca e dos modelos |
+| Kuroko | processador e memória de cada parte: interface, tradução, editor, programa da IA e janela |
+| IA hoje | pedidos, falhas, tokens, imagens, tempo de espera, custo e limite do plano |
+| Erros e avisos | os últimos, com o detalhe ao clicar |
+
+Na pasta de configuração (`%APPDATA%\kuroko` no Windows, `~/.config/kuroko` nos outros) ficam:
+
+- `registros/erros.log`: falhas da interface, das tarefas e da IA. Cada arquivo tem até 500 KB e ficam três antigos. Chaves, e-mails e o caminho da sua pasta pessoal são retirados antes de gravar. O nome da obra aparece.
+- `uso-ia.jsonl`: uma linha por pedido à IA, com modelo, tokens, tempo e custo. O texto do mangá não é guardado ali.
+
+Nada disso sai do computador.
 
 ## O que o Kuroko aprende com você
 

@@ -33,7 +33,10 @@ def _falso(tmp_path, monkeypatch, nome, corpo):
     """Põe no PATH um programa com este nome."""
     d = tmp_path / "bin"; d.mkdir(exist_ok=True); py = d / f"{nome}_falso.py"; py.write_text(corpo, encoding="utf-8")
     if os.name == "nt":
-        (d / f"{nome}.cmd").write_text(f'@"{sys.executable}" "{py}" %*\n', encoding="utf-8")
+        js = d / "node_modules" / nome / "cli.js"; js.parent.mkdir(parents=True, exist_ok=True)
+        js.write_text(f"const r=require('child_process').spawnSync({json.dumps(sys.executable)},[{json.dumps(str(py))},...process.argv.slice(2)],"
+                      "{stdio:'inherit',env:{...process.env,PYTHONUTF8:'1'}});process.exit(r.status)", encoding="utf-8")
+        (d / f"{nome}.cmd").write_text(f'@"%dp0%\\node_modules\\{nome}\\cli.js" %*\r\n', encoding="utf-8")
     else:
         f = d / nome; f.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{py}" "$@"\n', encoding="utf-8"); f.chmod(0o755)
     monkeypatch.setenv("PATH", f"{d}{os.pathsep}{os.environ['PATH']}")

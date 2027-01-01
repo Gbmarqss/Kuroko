@@ -14,7 +14,8 @@ from .documento import PAGINA, TIRA, abrir_rgb, gravar
 from .run import translate_chapter
 from .tira import definir, do_capitulo, preparar
 from .proof import proof_pdf
-from . import metrics
+from . import consumo, metrics
+from .limites import LimiteIA
 from .andamento import passo
 
 
@@ -132,8 +133,14 @@ def main(argv=None, adiar=None):
         print(f"=== {series} — capítulo {num}" + (" (tira contínua)" if tira else ""))
         if tira:
             passo("ler", 0, 0, "Juntando as imagens da tira"); preparar(ch)
-        pages, review, m = translate_chapter(ch / "input", ch / "work", ch / "output", a.provider, bible, a.skip_extract,
-                                             set(a.paginas.split(",")) if a.paginas else None, chap_label(num), a.ia)
+        consumo.ONDE["texto"] = f"{series}, cap. {num}"
+        try:
+            pages, review, m = translate_chapter(ch / "input", ch / "work", ch / "output", a.provider, bible, a.skip_extract,
+                                                 set(a.paginas.split(",")) if a.paginas else None, chap_label(num), a.ia)
+        except LimiteIA as e:                   # o que já foi lido e traduzido está em disco: rodar de novo continua daqui
+            raise SystemExit(e.linha())
+        finally:
+            consumo.ONDE["texto"] = ""
         passo("arquivos")
         bible = juntar(bp, antes, bible); gravar(bp, json.dumps(bible, ensure_ascii=False, indent=1))
         cbz, pdf, prova = arquivos(ch, dict(bible, series=series), pages, review["chapter_summary"], info["url"])

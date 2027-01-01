@@ -67,6 +67,7 @@ export const TIPOS = [["cbz", "CBZ"], ["pdf", "PDF"], ["png", "PNG (.zip)"]];
 export const caixasTipos = (v) => `<div class="tipos">${TIPOS.map(([k, n]) => `<label><input type="checkbox" data-tipo="${k}" ${v.includes(k) ? "checked" : ""}>${n}</label>`).join("")}</div>`;
 export const tiposMarcados = (el = document) => $$("[data-tipo]", el).filter((c) => c.checked).map((c) => c.dataset.tipo);
 // quanto do limite do plano já foi
+export const aHora = (t) => { const d = new Date(t * 1e3), hoje = d.toDateString() === new Date().toDateString(); return `${hoje ? "" : d.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" }) + " "}às ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`; };
 const volta = (l) => {
   if (!l.volta) return l.texto ? `volta ${esc(l.texto)}` : "";
   const d = new Date(l.volta * 1e3), hoje = d.toDateString() === new Date().toDateString();
@@ -150,12 +151,18 @@ export function passos(j) {
 let andando = [];
 function pintarAndando() {
   const b = $("#bAnda"), j = andando.find((x) => x.estado === "rodando") || andando[0]; if (!b) return;
-  b.hidden = !j; if (!j) return;
+  b.hidden = !j; if (!j) return; b.classList.toggle("parado", j.estado === "pausado");
+  if (j.estado === "pausado") { b.href = `#/obra/${enc(j.obra)}`; b.title = `${j.obra}, ${capsDe(j)}: ${j.limite.texto}`; b.innerHTML = `${ICO.alerta}${j.limite.esperar ? `Continua ${aHora(j.limite.tentar)}` : "Limite da IA"}`; return; }
   b.href = `#/obra/${enc(j.obra)}`; b.title = `${j.obra}, ${capsDe(j)}`; b.innerHTML = `<span class="anel" style="--p:${j.pct}"></span>${j.tipo === "redesenhar" ? "Redesenhando" : "Traduzindo"} ${j.pct}%`;
 }
 export async function verAndando() {
   let js; try { js = await api("/api/jobs?ativos=true"); } catch { return; }
-  const acabou = andando.filter((a) => !js.some((j) => j.id === a.id)); andando = js; pintarAndando();
+  const acabou = andando.filter((a) => !js.some((j) => j.id === a.id)), antes = andando; andando = js; pintarAndando();
+  for (const j of js) {
+    const a = antes.find((x) => x.id === j.id); if (!a || location.hash.startsWith(`#/obra/${enc(j.obra)}`)) continue;
+    if (j.estado === "pausado" && a.estado !== "pausado") aviso(`${j.limite.texto}. ${j.limite.esperar ? `Continuo ${aHora(j.limite.tentar)}` : "Clique em “Limite da IA” para escolher o que fazer"}`, true);
+    else if (j.trocas.length > a.trocas.length) aviso(`O limite da IA acabou. Troquei: ${j.trocas.at(-1)}`);
+  }
   for (const a of acabou) {
     if (location.hash.startsWith(`#/obra/${enc(a.obra)}`)) continue;            // a própria tela da obra já mostra
     try { const j = await api(`/api/jobs/${a.id}`); if (j.estado === "erro") aviso(`${j.obra}, ${capsDe(j)}: ${j.etapa}`, true); else if (j.estado === "concluído") aviso(`${j.obra}, ${capsDe(j)}: ${j.aviso ? "pronto, com textos sem tradução" : "pronto"}`, !!j.aviso); } catch { /* apagada */ }

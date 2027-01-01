@@ -5,7 +5,7 @@
 Só escuta em 127.0.0.1 (nada fica exposto na rede). A biblioteca é a mesma do kuroko.batch:
 <biblioteca>/<Obra>/{biblia.json, capitulos/capNNN/{input,work,output}, *.cbz, *prova.pdf}
 """
-import asyncio, importlib, importlib.util, io, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, zipfile
+import asyncio, importlib, importlib.util, io, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, traceback, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import atualizar, config, custo, duvidas, edicao, entrega, fila, importar, licenca, limites, link, memoria, paginas, prova, revisao, roteiro, tira
+from . import atualizar, auditoria, config, custo, duvidas, edicao, entrega, fila, importar, licenca, limites, link, memoria, paginas, prova, registro, revisao, roteiro, tira
 from .documento import PAGINA, TIRA, Documento, abrir_rgb, gravar
 from .lang import ROTULO
 from .fila import ESTUDIO, JOBS, Job
@@ -52,7 +52,15 @@ async def so_local(request: Request, call_next):
     origem = request.headers.get("origin")
     if request.method not in ("GET", "HEAD") and origem and not re.match(r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$", origem):
         return JSONResponse({"erro": "origem não permitida"}, status_code=403)
-    return await call_next(request)
+    t = time.perf_counter(); rota = request.url.path
+    try:
+        r = await call_next(request)
+    except Exception as e:                      # falha nossa, não recusa: fica registrada e a tela recebe uma frase
+        registro.anotar("interface", f"{request.method} {rota}: {type(e).__name__}: {e}", traceback.format_exc())
+        return JSONResponse({"erro": "Algo deu errado. O detalhe ficou no registro de erros."}, status_code=500)
+    if rota.startswith("/api/") and rota not in ("/api/auditoria", "/api/vivo"):
+        auditoria.TEMPOS.append((rota, (time.perf_counter() - t) * 1000))
+    return r
 
 
 # ------------------------------------------------------------------ caminhos
@@ -143,6 +151,26 @@ def estado_provedores(conferir=False):
     ]
 
 
+def _proxima_ia(job):
+    """A IA que assume quando a cota acaba: pronta, permitida em Ajustes e que respondeu a uma fala de teste.
+    As que cobram por uso só entram se a pessoa marcou."""
+    ias = (config.ler_cfg().get("limite") or {}).get("ias")
+    for p in estado_provedores(conferir=True):
+        i = p["id"]
+        if not p["pronto"] or i in ("manual", job.provider) or fila.ESGOTADAS.get(i, 0) > time.time() or (i == "local" and not any(_LOCAL["modelos"] or [])):
+            continue
+        if i not in ias if ias is not None else custo.TIPO.get(i) == "api":
+            continue
+        job.log.append(f"Conferindo se {limites.NOME[i]} responde")
+        try:
+            ESTUDIO.pedir("testar_ia", provedor=i); return i
+        except RuntimeError as e:               # instalada, mas sem login ou também sem cota
+            fila.ESGOTADAS[i] = time.time() + 600; registro.anotar("IA", f"{limites.NOME[i]} não pôde assumir: {e}", nivel="aviso")
+
+
+fila.PROXIMA = _proxima_ia
+
+
 @app.get("/api/sistema")
 def sistema(conferir: bool = False):
     from . import device as dv
@@ -152,7 +180,7 @@ def sistema(conferir: bool = False):
             "aceleradores": [{"id": p, "nome": dv.NOME.get(p, p)} for p in cand],
             "gpu": any(p != "CPUExecutionProvider" for p in cand),
             "provedores": provs, "provedor_padrao": cfg.get("provedor") or next((p["id"] for p in provs if p["pronto"]), "codex"),
-            "imagens": cfg.get("imagens") or "auto", "modelos": cfg.get("modelos") or {}, "pasta_exportar": cfg.get("pasta_exportar") or "", "versao": config.versao(), "escolhido": cfg.get("dispositivo") or "auto", "fixo": "MANGA_DEVICE" in os.environ,
+            "imagens": cfg.get("imagens") or "auto", "modelos": cfg.get("modelos") or {}, "limite": {"acao": "perguntar", "ias": None, **(cfg.get("limite") or {})}, "pasta_exportar": cfg.get("pasta_exportar") or "", "versao": config.versao(), "escolhido": cfg.get("dispositivo") or "auto", "fixo": "MANGA_DEVICE" in os.environ,
             "mcp": f'claude mcp add kuroko -- "{config.python()}" -m kuroko.mcp'}
 
 
@@ -337,6 +365,11 @@ async def salvar_config(req: Request):
         if prov not in limites.VARIAVEIS or (mid and not limites.MODELO.fullmatch(mid)):
             raise HTTPException(400, "modelo inválido")
         ok["modelos"] = {**(config.ler_cfg().get("modelos") or {}), prov: mid}
+    if "limite" in d:                           # quando a cota acaba: {"acao", "ias": permitidas na troca automática}
+        m = d["limite"]; ias = m.get("ias")
+        if m.get("acao") not in ("perguntar", "esperar", "trocar") or not (ias is None or isinstance(ias, list) and set(ias) <= set(PROVEDORES) - {"manual"}):
+            raise HTTPException(400, "opção de limite inválida")
+        ok["limite"] = {"acao": m["acao"], "ias": ias}
     if "pasta_exportar" in d:
         ok["pasta_exportar"] = str(await run_in_threadpool(_pasta, d["pasta_exportar"])) if d["pasta_exportar"] else ""
     if "prefs" in d:
@@ -708,9 +741,9 @@ def _job(jid) -> Job:
 
 @app.get("/api/jobs")
 def jobs(ativos: bool = False):
-    """ativos: só o que está andando, sem o registro (a barra do topo pergunta a toda hora)."""
+    """ativos: só o que está andando ou parado pelo limite, sem o registro (a barra do topo pergunta a toda hora)."""
     js = list(JOBS.values())[-30:]
-    return [{k: v for k, v in j.info().items() if k != "log"} for j in js if j.estado in fila.ATIVOS] if ativos else [j.info() for j in js]
+    return [{k: v for k, v in j.info().items() if k != "log"} for j in js if j.estado in (*fila.ATIVOS, "pausado")] if ativos else [j.info() for j in js]
 
 
 @app.get("/api/jobs/{jid}")
@@ -721,6 +754,34 @@ def job(jid: str):
 @app.post("/api/jobs/{jid}/cancelar")
 def cancelar(jid: str):
     return fila.cancelar(_job(jid))
+
+
+@app.post("/api/jobs/{jid}/limite")
+def decidir_limite(jid: str, d: dict = Body(...)):
+    """A cota da IA acabou no meio: {"acao": "esperar" | "trocar" | "parar", "provedor"}."""
+    j = _job(jid); acao, prov = d.get("acao"), d.get("provedor")
+    if acao not in ("esperar", "trocar", "parar") or (acao == "trocar" and prov not in set(PROVEDORES) - {"manual", j.provider}):
+        raise HTTPException(400, "opção inválida")
+    if j.estado != "pausado":
+        raise HTTPException(409, "esta tarefa não está parada pelo limite")
+    return fila.decidir(j, acao, prov)
+
+
+@app.get("/api/auditoria")
+def ver_auditoria():
+    return auditoria.retrato()
+
+
+@app.post("/api/registro")
+def anotar_erro(d: dict = Body(...)):
+    """Erro que aconteceu na tela."""
+    registro.anotar("tela", str(d.get("texto") or "")[:600], str(d.get("detalhe") or "")[:4000])
+    return {"ok": True}
+
+
+@app.post("/api/registro/pasta")
+def pasta_registro():
+    return _abrir(str(registro.pasta()))
 
 
 @app.post("/api/jobs/{jid}/retomar")
@@ -1309,7 +1370,10 @@ def zip_png(obra: str, cap: str):
 @app.post("/api/obras/{obra}/abrir-pasta")
 def abrir_pasta(obra: str, entregues: bool = False):
     root = pasta_obra(obra); dest = entrega.destino(root, _json(root / "biblia.json", {})) if entregues else None
-    p = str(dest if dest and dest.is_dir() else root)
+    return _abrir(str(dest if dest and dest.is_dir() else root))
+
+
+def _abrir(p):
     try:
         if os.name == "nt":
             os.startfile(p)          # noqa

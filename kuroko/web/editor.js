@@ -2,6 +2,7 @@
 // Toda edição é gravada na hora e a página é redesenhada pelo servidor; o que aparece aqui é a página final.
 import { $, $$, esc, enc, ESTADOS, api, aviso, modal, fecharModal, perguntar, menu, escolherArquivos, trocarTermo, ligarTema, trocarTema, topo, ICO, pref, emCss } from "./comum.js";
 import { criarPalco } from "./palco.js";
+import { alternarAuditoria } from "./auditoria.js";
 
 const MODOS = [["trad", "Tradução"], ["rev", "Revisão"], ["let", "Letreiramento"], ["qc", "QC"]];
 const DESENHO = ["translation", "short", "action", "font", "quadro", "desl", "giro", "tamanho", "cor", "borda", "modo", "caixa"];
@@ -489,8 +490,8 @@ export async function telaEditor(obra, cap, vigente) {
     if (st.saiu) return;
     pintaStatus();
     if (["rodando", "na fila"].includes(st.job.estado)) { st.tJob = setTimeout(vigiar, 1000); return; }
-    const ok = st.job.estado === "concluído", etapa = st.job.etapa; st.job = null;
-    await recarregar(); aviso(ok ? "Página pronta" : `Não deu certo: ${etapa}`, !ok);
+    const ok = st.job.estado === "concluído", parou = st.job.estado === "pausado", etapa = st.job.etapa; st.job = null;
+    await recarregar(); aviso(ok ? "Página pronta" : parou ? `${etapa}. Na página da obra você espera ou troca de IA` : `Não deu certo: ${etapa}`, !ok);
   }
   async function recarregar(pagina) {
     const alvo = pagina ?? pq()?.id; const d = await api(base); if (st.saiu) return;
@@ -627,7 +628,7 @@ export async function telaEditor(obra, cap, vigente) {
 
   // barra pequena junto da caixa escolhida
   function flutuante() {
-    $("#flut")?.replaceWith();
+    $("#flut")?.replaceWith(); if (st.saiu) return;          // um aviso de rolagem pode chegar depois de sair do editor
     if (st.ferr !== "sel" || st.modo === "qc" || st.vista === "cel" || palco.arrastando()) return;
     const ids = alvos(), r = palco.retangulo(ids); if (!r) return;
     const f = document.createElement("div"); f.className = "flutuante"; f.id = "flut";
@@ -685,7 +686,7 @@ export async function telaEditor(obra, cap, vigente) {
     ["Só o que precisa de atenção", "A", () => filtrar(st.modo === "rev" ? (st.filaRev ? "pagina" : "fila") : st.filtro === "revisar" ? "todos" : "revisar")],
     ["Editar a tradução do texto escolhido", "Enter", () => { if (!["trad", "rev"].includes(st.modo)) trocarModo("trad"); ($("#fTrad") || $("#rTrad"))?.focus(); }],
     ["Redesenhar esta página", "R", () => desenhar(pq().id)], ["Acrescentar páginas", "", () => acrescentar(st.pag + 1)],
-    ["Aprovar o capítulo inteiro", "", aprovarTudo], ["Exportar capítulo", "", () => (location.hash = `#/obra/${enc(obra)}/cap/${cap}/exportar`)], ["Alternar tema claro/escuro", "", trocarTema], ["Atalhos", "?", ajuda],
+    ["Aprovar o capítulo inteiro", "", aprovarTudo], ["Exportar capítulo", "", () => (location.hash = `#/obra/${enc(obra)}/cap/${cap}/exportar`)], ["Alternar tema claro/escuro", "", trocarTema], ["Auditoria: consumo e erros", "Ctrl+Shift+S", () => alternarAuditoria()], ["Atalhos", "?", ajuda],
   ];
   function ajuda() {
     const extra = [["Confirmar e ir ao próximo", "Ctrl+Enter"], ["Marcar várias caixas", "Shift+Clique"], ["Empurrar o texto (letreiramento)", "Setas"], ["Tamanho do pincel", "[ ]"], ["Zoom", "Ctrl+Roda"], ["Arrastar a página", "Botão do meio"], ["Ver o original enquanto segura", "Espaço"], ["Paleta de comandos", "Ctrl+K"]];

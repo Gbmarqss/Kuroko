@@ -1,6 +1,7 @@
 // Kuroko — interface local (sem build). Rotas e telas Início, Obra e Exportar; o editor fica em editor.js.
-import { $, $$, esc, enc, LANGS, ETAPA, api, aviso, modal, fecharModal, perguntar, menu, escolherArquivos, trocarTermo, ligarTema, verVersao, janelaVersao, atualizando, topo, quando, ICO, passos, duracao, capsDe, verAndando, pref, mudarPref, medidores, campoPasta, ligarPasta, caixasTipos, tiposMarcados } from "./comum.js";
+import { $, $$, esc, enc, LANGS, ETAPA, api, aviso, modal, fecharModal, perguntar, menu, escolherArquivos, trocarTermo, ligarTema, verVersao, janelaVersao, atualizando, topo, quando, ICO, passos, duracao, capsDe, verAndando, pref, mudarPref, medidores, campoPasta, ligarPasta, caixasTipos, tiposMarcados, aHora } from "./comum.js";
 import { telaEditor, saindo } from "./editor.js";
+import { alternarAuditoria } from "./auditoria.js";
 import { importar, areaDeSoltar, ligarArea, soltarNaTela } from "./importar.js";
 
 // ---------------------------------------------------------------- roteamento
@@ -29,6 +30,21 @@ api("/api/app").then((a) => a.janela && navigator.locks.request("kuroko-vivo", (
   s.onerror = () => { clearTimeout(caiu); caiu = setTimeout(async () => { try { await api("/api/app"); } catch { if (!atualizando) modal(`<h2>O Kuroko foi encerrado</h2><p>O que você fez está salvo. Abra de novo pelo atalho.</p>`); } }, 4000); };
 }))).catch(() => {});
 verAndando(); setInterval(verAndando, 2500); setTimeout(verVersao, 9000); setInterval(verVersao, 1800e3);      // quem pergunta ao GitHub é o servidor, uma vez a cada seis horas
+
+// ---------------------------------------------------------------- o limite da IA acabou no meio
+const PAGAS = ["openrouter", "anthropic"], outrasIAs = (sis, atual) => sis.provedores.filter((p) => p.pronto && !["manual", atual].includes(p.id));
+const cartaoLimite = (j) => { const l = j.limite, volta = l.volta && l.volta * 1000 > Date.now(); return `<div class="limite">${ICO.alerta}<div><b>${esc(l.texto)}</b>
+  <div class="mu">${l.esperar ? `Continua sozinho ${aHora(l.tentar)}, com o Kuroko aberto.` : "O que já foi lido e traduzido está guardado."}</div>
+  <div class="linha">${l.esperar ? `<button class="btn peq" data-retomar="${j.id}">Tentar agora</button>` : `<button class="btn peq pri" data-lim="esperar" data-j="${j.id}">${volta ? `Esperar e continuar ${aHora(l.volta)}` : "Esperar e tentar a cada 30 min"}</button>`}
+    <button class="btn peq" data-lim="trocar" data-j="${j.id}">Trocar de IA</button>${l.esperar ? "" : `<button class="btn peq fant" data-retomar="${j.id}">Tentar agora</button>`}<button class="btn peq fant" data-lim="parar" data-j="${j.id}">Parar</button></div></div></div>`; };
+function ligarLimite(js, sis, depois) {
+  $$("[data-lim]").forEach((b) => (b.onclick = () => {
+    const j = js.find((x) => x.id === b.dataset.j), manda = async (body) => { try { await api(`/api/jobs/${j.id}/limite`, { method: "POST", body }); } catch (e) { aviso(e.message, true); } depois(); };
+    if (b.dataset.lim !== "trocar") return manda({ acao: b.dataset.lim });
+    const r = b.getBoundingClientRect(), ias = outrasIAs(sis, j.provedor);
+    menu(r.left, r.bottom + 6, ias.length ? ias.map((p) => [`${p.nome}${PAGAS.includes(p.id) ? " (cobra por uso)" : ""}`, () => manda({ acao: "trocar", provedor: p.id }), false, "ia"]) : [["Conectar outra IA em Ajustes", () => (location.hash = "#/ajustes"), false, "ajustes"]]);
+  }));
+}
 
 // ================================================================ INÍCIO
 const capa = (o) => `<span class="capa">${o.capa ? `<img src="${esc(o.capa)}" alt="" loading="lazy">` : `<i>${esc([...o.nome][0] || "")}</i>`}</span>`;
@@ -96,7 +112,8 @@ async function telaAjustes(n) {
   $("#app").innerHTML = topo('<a href="#/">Início</a> / <b>Ajustes</b>') + `<div class="pagina"><div class="miolo estreito">
       <div class="cartao"><h2>${ICO.ia}Quem traduz</h2>${vista.map(prov).join("")}
         ${resto.length ? `<details ${nenhuma ? "open" : ""}><summary class="mais-prov">Conectar outra</summary>${resto.map(prov).join("")}</details>` : ""}
-        <label class="campo" style="margin-top:12px" title="A IA recebe só texto. O recorte de um balão vai junto quando o programa não conseguiu ler"><span>Mostrar imagem à IA</span><select id="imgs">${ops([["auto", "Só o balão que não deu para ler"], ["nunca", "Nunca (gasta menos)"]], sis.imagens)}</select></label></div>
+        <label class="campo" style="margin-top:12px" title="A IA recebe só texto. O recorte de um balão vai junto quando o programa não conseguiu ler"><span>Mostrar imagem à IA</span><select id="imgs">${ops([["auto", "Só o balão que não deu para ler"], ["nunca", "Nunca (gasta menos)"]], sis.imagens)}</select></label>
+        <label class="campo"><span>Quando o limite da IA acabar</span><select id="limA">${ops([["perguntar", "Parar e me perguntar"], ["esperar", "Esperar voltar e continuar"], ["trocar", "Trocar de IA sozinho"]], sis.limite.acao)}</select></label><div id="limI"></div></div>
       <div class="cartao"><h2>${ICO.lapis}Editor e tela</h2>
         ${[["interface", "Tamanho da interface", [["90", "90%"], ["100", "100%"], ["110", "110%"], ["125", "125%"], ["150", "150%"]]],
           ["abrir", "Abrir o capítulo em", [["ultimo", "O último modo usado"], ["trad", "Tradução"], ["rev", "Revisão"], ["let", "Letreiramento"], ["qc", "QC"]]],
@@ -112,7 +129,7 @@ async function telaAjustes(n) {
           <div class="linha"><span class="mu peq" id="medida">${gpu.map((a) => esc(a.nome)).join(" · ")}</span><span class="espaco"></span>${sis.fixo ? "" : '<button class="btn peq" id="bMedir" title="Mede as duas opções nesta máquina e fica com a mais rápida">Testar velocidade</button>'}</div>`
         : '<div>Usa o processador (sem placa de vídeo compatível).</div>'}
         <div class="mu peq" style="margin-top:8px">Biblioteca: <span class="mono">${esc(sis.biblioteca)}</span></div>
-        <div class="linha" style="margin-top:4px"><span class="mu peq">Kuroko ${esc(sis.versao)}</span><span class="espaco"></span><button class="btn peq fant" id="bVer">${ICO.atualizar}Procurar atualização</button></div>
+        <div class="linha" style="margin-top:4px"><span class="mu peq">Kuroko ${esc(sis.versao)}</span><span class="espaco"></span><button class="btn peq fant" id="bAud" title="Consumo da máquina e da IA, e os últimos erros (Ctrl+Shift+S)">${ICO.maquina}Auditoria</button><button class="btn peq fant" id="bVer">${ICO.atualizar}Procurar atualização</button></div>
       </div>${lic.venda ? `<div class="cartao"><h2>${ICO.chave}Kuroko Pro</h2><div class="linha"><span>${lic.licenca ? `${esc(lic.licenca.nome)}<span class="mu peq"> · ${lic.licenca.ate ? `${lic.licenca.vencida ? "venceu" : "vale até"} ${dia(lic.licenca.ate)}` : "sem prazo"}</span>` : '<span class="mu">Sem licença neste computador.</span>'}</span>
         <span class="espaco"></span>${lic.liberado ? '<button class="btn peq perigo" id="bLicX">Remover deste computador</button>' : '<button class="btn peq" id="bLic">Ativar licença</button>'}</div></div>` : ""}</div></div>`;
   ligarTema();
@@ -131,6 +148,14 @@ async function telaAjustes(n) {
   const dispositivo = (v) => api("/api/config", { method: "POST", body: { dispositivo: v } });
   $("#disp") && ($("#disp").onchange = async (e) => { try { await dispositivo(e.target.value); aviso("Salvo"); } catch (x) { aviso(x.message, true); } });
   $("#imgs").onchange = async (e) => { try { await api("/api/config", { method: "POST", body: { imagens: e.target.value } }); aviso("Salvo"); } catch (x) { aviso(x.message, true); } };
+  const limite = async (m) => { Object.assign(sis.limite, m); pintaLim(); try { await api("/api/config", { method: "POST", body: { limite: sis.limite } }); aviso("Salvo"); } catch (x) { aviso(x.message, true); } };
+  const pintaLim = () => {
+    const ias = sis.provedores.filter((p) => p.pronto && p.id !== "manual"), usa = (i) => (sis.limite.ias ? sis.limite.ias.includes(i) : !PAGAS.includes(i));
+    $("#limI").innerHTML = sis.limite.acao !== "trocar" ? "" : `<div class="campo" title="Antes de trocar, o Kuroko manda uma fala curta para conferir se a outra IA responde"><span>Pode trocar para</span><div class="tipos">${ias.map((p) => `<label><input type="checkbox" data-lia="${p.id}" ${usa(p.id) ? "checked" : ""}>${esc(p.nome)}${PAGAS.includes(p.id) ? ' <span class="tag av">cobra por uso</span>' : ""}</label>`).join("")}</div>
+      ${ias.length < 2 ? '<div class="mu peq" style="margin-top:6px">Só há uma IA pronta. Conecte outra para a troca funcionar.</div>' : ""}</div>`;
+    $$("[data-lia]").forEach((c) => (c.onchange = () => limite({ ias: [...(sis.limite.ias || []).filter((i) => !ias.some((p) => p.id === i)), ...$$("[data-lia]").filter((x) => x.checked).map((x) => x.dataset.lia)] })));
+  };
+  pintaLim(); $("#limA").onchange = (e) => limite({ acao: e.target.value }); $("#bAud").onclick = () => alternarAuditoria();
   const salvo = (f) => async (e) => { try { await f(e.target); aviso("Salvo"); } catch (x) { aviso(x.message, true); } };
   $$("[data-pref]").forEach((s) => (s.onchange = salvo((t) => mudarPref(t.dataset.pref, t.value))));
   ligarPasta("pExp", async (v) => { try { const r = await api("/api/config", { method: "POST", body: { pasta_exportar: v } }); $("#pExp").value = sis.pasta_exportar = r.pasta_exportar; aviso("Salvo"); } catch (x) { aviso(x.message, true); } });
@@ -422,12 +447,13 @@ async function telaObra(id, n) {
     const abertos = new Set($$("#fila details[open]").map((d) => d.dataset.reg));
     $("#filaC").hidden = !js.length; $("#fila").innerHTML = js.length ? js.map((j) => {
       const ativo = ["rodando", "na fila"].includes(j.estado), falta = j.estado === "concluído" && j.aviso;
-      const cor = falta ? "av" : { "concluído": "ok", erro: "er", cancelado: "", rodando: "ac", "na fila": "", interrompido: "av" }[j.estado];
+      const cor = falta ? "av" : { "concluído": "ok", erro: "er", cancelado: "", rodando: "ac", "na fila": "", interrompido: "av", pausado: "av" }[j.estado];
       return `<div style="margin-bottom:14px"><div class="linha"><b>${j.tipo === "redesenhar" ? "Redesenhar" : "Traduzir"} ${capsDe(j)}</b>
-        <span class="tag ${cor}">${falta ? "faltou texto" : j.estado}</span><span class="mu peq">${esc((sis.provedores.find((p) => p.id === j.provedor) || {}).nome || j.provedor)} · ${duracao(j.segundos)}${j.usd ? ` · custou ${dolar(j.usd).replace("cerca de ", "")}` : ""}</span><span class="espaco"></span>
-        ${ativo ? `<b class="pct">${j.pct}%</b><button class="btn peq perigo" data-cancel="${j.id}">Cancelar</button>` : j.estado !== "concluído" || falta ? `<button class="btn peq" data-retomar="${j.id}">${falta ? "Pedir o que faltou" : j.estado === "erro" ? "Tentar de novo" : "Continuar"}</button>` : ""}
+        <span class="tag ${cor}">${falta ? "faltou texto" : j.estado === "pausado" ? "limite da IA" : j.estado}</span><span class="mu peq">${esc((sis.provedores.find((p) => p.id === j.provedor) || {}).nome || j.provedor)} · ${duracao(j.segundos)}${j.usd ? ` · custou ${dolar(j.usd).replace("cerca de ", "")}` : ""}</span><span class="espaco"></span>
+        ${ativo ? `<b class="pct">${j.pct}%</b><button class="btn peq perigo" data-cancel="${j.id}">Cancelar</button>` : j.estado === "pausado" ? "" : j.estado !== "concluído" || falta ? `<button class="btn peq" data-retomar="${j.id}">${falta ? "Pedir o que faltou" : j.estado === "erro" ? "Tentar de novo" : "Continuar"}</button>` : ""}
         ${j.estado === "concluído" ? `<a class="btn peq" href="#/obra/${enc(o.id)}/cap/${j.capitulos[0]}?modo=rev">${j.capitulos.length > 1 ? "Revisar o primeiro" : "Revisar"}</a>` : ""}</div>
-        ${ativo ? `<div class="barra" style="margin-top:6px"><i style="width:${j.pct}%"></i></div>${passos(j)}` : j.estado === "erro" ? `<div class="erro-txt">${esc(j.etapa)}</div>` : falta ? `<div class="alerta-txt">${esc(j.aviso)}</div>` : ""}
+        ${ativo ? `<div class="barra" style="margin-top:6px"><i style="width:${j.pct}%"></i></div>${passos(j)}` : j.estado === "pausado" ? cartaoLimite(j) : j.estado === "erro" ? `<div class="erro-txt">${esc(j.etapa)}</div>` : falta ? `<div class="alerta-txt">${esc(j.aviso)}</div>` : ""}
+        ${j.trocas.length ? `<div class="mu peq">O limite acabou e a IA foi trocada: ${esc(j.trocas.join(", "))}</div>` : ""}
         <details data-reg="${j.id}" ${abertos.has(j.id) ? "open" : ""}><summary class="mu peq" style="cursor:pointer">Registro</summary><div class="log mono">${esc(j.log.join("\n"))}</div></details></div>`;
     }).join("") : "";
     $$("[data-cancel]").forEach((b) => (b.onclick = async () => { await api(`/api/jobs/${b.dataset.cancel}/cancelar`, { method: "POST" }); acompanhar(); }));
@@ -435,6 +461,7 @@ async function telaObra(id, n) {
       try { await api(`/api/jobs/${b.dataset.retomar}/retomar`, { method: "POST" }); } catch (e) { aviso(e.message, true); }
       clearTimeout(acompanhar.t); acompanhar();
     }));
+    ligarLimite(js, sis, () => { clearTimeout(acompanhar.t); acompanhar(); verAndando(); });
     const assin = js.map((j) => j.id + j.estado + j.feitos).join();
     if (assin !== ultimo) {                                  // um capítulo ficou pronto ou começou: só a lista muda
       andam = js.filter((j) => ["rodando", "na fila"].includes(j.estado));
@@ -444,6 +471,7 @@ async function telaObra(id, n) {
     if (ultimo && assin !== ultimo && !ativos) { ultimo = assin; return rota(); }
     ultimo = assin;
     if (ativos) { if (Date.now() - visto > 46000) verUso(js.find((j) => j.estado === "rodando")?.provedor); acompanhar.t = setTimeout(acompanhar, 1500); }
+    else if (js.some((j) => j.estado === "pausado") && !$(".menu")) acompanhar.t = setTimeout(acompanhar, 5000);
   };
   acompanhar();
   limpar = () => { semSoltar(); clearTimeout(acompanhar.t); };
@@ -577,7 +605,7 @@ async function telaExportar(obra, cap, n) {
       j = await api(`/api/jobs/${j.id}`);
       $(onde).innerHTML = `<div class="barra" style="margin-top:12px"><i style="width:${j.pct}%"></i></div>${["rodando", "na fila"].includes(j.estado) ? passos(j) : ""}`;
       if (["rodando", "na fila"].includes(j.estado)) { vig.t = setTimeout(vig, 1200); return; }
-      j.estado === "concluído" ? (aviso(fim), rota()) : aviso(`Falhou: ${j.etapa}`, true);
+      j.estado === "concluído" ? (aviso(fim), rota()) : aviso(j.estado === "pausado" ? `${j.etapa}. Na página da obra você espera ou troca de IA` : `Falhou: ${j.etapa}`, true);
     };
     vig(); limpar = () => clearTimeout(vig.t);
   };

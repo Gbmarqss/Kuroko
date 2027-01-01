@@ -8,7 +8,7 @@ Só pergunta pelo caminho oficial de cada um, e nenhuma destas perguntas gasta a
 O Kuroko nunca lê o login guardado por esses programas.
 """
 import json, os, re, subprocess, tempfile, threading, time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from . import provedores as pv
 from .config import SEM_TERMINAL
@@ -20,6 +20,67 @@ VARIAVEIS = {"claude-code": ("MANGA_CLAUDE_CODE_MODEL", "MANGA_CLAUDE_CODE_MODEL
              "antigravity": ("MANGA_AGY_MODEL", "MANGA_AGY_MODEL_ESC"), "gemini": ("MANGA_GEMINI_MODEL", "MANGA_GEMINI_MODEL_ESC"),
              "openrouter": ("MANGA_LLM_MODELS",), "local": ("MANGA_LOCAL_MODEL",), "anthropic": ("MANGA_LLM_MODEL", "MANGA_LLM_MODEL_ESC")}
 MODELO = re.compile(r"[A-Za-z0-9][\w.:/@+\-\[\]]{0,119}")          # vai para a linha de comando: nunca começa com "-"
+
+
+NOME = {"claude-code": "Claude", "codex": "ChatGPT", "antigravity": "Gemini (Antigravity)", "gemini": "Gemini (AI Studio)", "openrouter": "OpenRouter",
+        "anthropic": "Claude API", "local": "LLM local"}
+
+
+# ------------------------------------------------------------------ o limite acabou?
+ACABOU = re.compile(r"hit your [^.\n]{0,30}limit|usage[ _-]?limit|limit (?:was |has been |is )?(?:reached|exceeded)|reached [^.\n]{0,30}limit|"
+                    r"exceed(?:ed)? [^.\n]{0,60}(?:quota|limit)|out of (?:extra |included )?(?:usage|credits|quota)|quota[^.\n]{0,30}(?:exceeded|exhausted|reached)|"
+                    r"resource[_ ]?exhausted|insufficient[_ ](?:credits?|quota|balance|funds)|credit balance is too low|requires more credits", re.I)
+OUTRO = re.compile(r"not your usage limit|context (?:length|window)|(?:max(?:imum)?|output|input)[_ ](?:output[_ ])?tokens?|token limit|turn limit", re.I)
+MESES = {m: i for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}
+
+
+class LimiteIA(RuntimeError):
+    """A cota acabou: pedir de novo não adianta. volta = quando ela se renova (segundos), se souber."""
+    def __init__(self, prov, motivo="", volta=None):
+        self.prov, self.motivo, self.volta = prov, motivo, volta
+        super().__init__(f"O limite de uso acabou ({NOME.get(prov, prov)})" + (f" e volta em {datetime.fromtimestamp(volta):%d/%m às %H:%M}" if volta else ""))
+
+    def linha(self):
+        """A linha do registro que a fila reconhece (fila.py)."""
+        return f"[limite] {self} (volta={int(self.volta or 0)})"
+
+
+def estourou(texto):
+    """A mensagem de erro diz que a cota acabou? Pedido grande demais e servidor ocupado são outra coisa."""
+    return bool(ACABOU.search(texto)) and not OUTRO.search(texto)
+
+
+def volta_de(texto, agora=None):
+    """Quando o limite volta, pelo que a mensagem diz: "resets 4pm", "try again in 3h 12m", "|1736500000". None se não diz."""
+    agora = agora or time.time(); v = None
+    if m := re.search(r"\|\s*(\d{10})\b", texto) or re.search(r"resets?_?at\W{1,4}(\d{10})\b", texto, re.I):
+        v = int(m[1])
+    elif m := re.search(r"(?:resets?|try again|available again|retry(?:delay)?)\b\W*(?:(?:in|at|on)\b)?(.{1,60})", texto, re.I | re.S):
+        t = m[1]; partes = re.findall(r"(\d+(?:\.\d+)?)\s*(d|h|m|s)(?:ays?|ours?|rs?|in(?:ute)?s?|ec(?:ond)?s?)?(?![a-z])", t, re.I)
+        h = re.search(r"(\d{1,2})(?::(\d\d))?\s*([ap])\.?m\b", t, re.I) or re.search(r"\b(\d{1,2}):(\d\d)()", t)
+        d = re.search(r"\b(" + "|".join(MESES) + r")[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(\d{4}))?\b", t, re.I)
+        try:
+            if h or d:                          # os programas mostram a hora no fuso deste computador
+                q = datetime.fromtimestamp(agora).replace(second=0, microsecond=0, hour=0, minute=0)
+                if h:
+                    q = q.replace(hour=int(h[1]) % 12 + (12 if h[3].lower() == "p" else 0) if h[3] else int(h[1]), minute=int(h[2] or 0))
+                if d:
+                    q = q.replace(month=MESES[d[1].lower()], day=int(d[2]), year=int(d[3] or q.year))
+                    if not d[3] and q.timestamp() < agora - 86400:
+                        q = q.replace(year=q.year + 1)
+                elif q.timestamp() <= agora:
+                    q += timedelta(days=1)
+                v = q.timestamp()
+            elif partes:
+                v = agora + sum(float(n) * {"d": 86400, "h": 3600, "m": 60, "s": 1}[u.lower()] for n, u in partes)
+        except ValueError:
+            pass
+    return v if v and agora - 60 < v < agora + 40 * 86400 else None
+
+
+def volta_do_plano(prov):
+    """A mensagem não disse a hora: pergunta ao programa oficial (não gasta cota)."""
+    return max((l["volta"] for l in uso(prov, agora=True)["linhas"] if (l["usado"] or 0) >= 99 and l["volta"] and l["volta"] > time.time()), default=None)
 
 
 def _rodar(nome, args, entrada=None):
