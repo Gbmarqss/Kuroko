@@ -198,11 +198,23 @@ def assinatura(p, res, fonts, sfx_keys, origem: Path, ed):
 
 def vale(work: Path, png: Path, sinal):
     d = _ler(work / "desenho.json", {}).get(png.stem)
-    return bool(d) and png.exists() and d == [sinal, png.stat().st_mtime_ns]
+    return bool(d) and png.exists() and d[:2] == [sinal, png.stat().st_mtime_ns]
 
 
-def assinar(work: Path, png: Path, sinal):
-    d = _ler(work / "desenho.json", {}); d[png.stem] = [sinal, png.stat().st_mtime_ns]; gravar(work / "desenho.json", json.dumps(d))
+def assinar(work: Path, png: Path, sinal, ed):
+    """ed: a revisão que foi desenhada. O nº de mudanças dela diz depois se a página ficou para trás."""
+    d = _ler(work / "desenho.json", {}); d[png.stem] = [sinal, png.stat().st_mtime_ns, ed["paginas"].get(png.stem, {}).get("mudou", 0)]; gravar(work / "desenho.json", json.dumps(d))
+
+
+def atrasadas(cap: Path):
+    """Páginas com edição que ainda não foi desenhada (ex.: o programa fechou antes). Só lê o que está anotado, sem abrir imagem."""
+    work, out = cap / "work", cap / "output"; d = _ler(work / "desenho.json", {}); r = []
+    for pg, p in revisao.ler(work)["paginas"].items():
+        png = out / f"{pg}.png"
+        if p.get("mudou") and png.exists():
+            s = d.get(pg); em_dia = s and len(s) > 2 and s[1] == png.stat().st_mtime_ns and s[2] >= p["mudou"]
+            r += [] if em_dia else [pg]
+    return sorted(r)
 
 
 def linhas_de(out: Path):
@@ -223,14 +235,14 @@ def _refazer(cap: Path, pg: str, bible: dict, camadas=None):
     ids = {it["id"] for it in p["items"]}; res = {k: r for k, r in base.items() if k[0] == pg and k[1] in ids}
     revisao.aplicar(res, [p], work, partial(lint, estilo=bible.get("estilo")), ed); _, sfx = separar_sfx([p], res)
     fonts, _ = resolve_fonts([p], {pg: original}, res, bible); revisao.fontes(fonts, work, ed)
-    return (original, *desenhar(p, res, fonts, sfx, original, origem, work, ed, camadas), res, fonts, assinatura(p, res, fonts, sfx, origem, ed))
+    return (original, *desenhar(p, res, fonts, sfx, original, origem, work, ed, camadas), res, fonts, assinatura(p, res, fonts, sfx, origem, ed), ed)
 
 
 def em_camadas(cap: Path, pg: str, bible: dict):
     """(original, limpa, pronta, [(item, onde e como o texto foi escrito)]) para exportar em camadas."""
     c = {}; r = _refazer(cap, pg, bible, c)
     if r is None:
-        raise ValueError("este capítulo foi feito numa versão antiga: use “Gerar de novo” uma vez e repita")
+        raise ValueError("este capítulo é de uma versão antiga: espere os arquivos ficarem “Em dia” nesta tela e repita")
     return r[0], c["limpa"], r[1], c["textos"]
 
 
@@ -239,7 +251,7 @@ def atualizar(cap: Path, pg: str, bible: dict):
     r = _refazer(cap, pg, bible); work, out = cap / "work", cap / "output"
     if r is None:
         return False
-    _, img, linhas, res, fonts, sinal = r
+    _, img, linhas, res, fonts, sinal, ed = r
     out.mkdir(parents=True, exist_ok=True); tmp = out / f"{pg}.tmp"
     img.save(tmp, "PNG", compress_level=1); os.replace(tmp, out / f"{pg}.png")
     rel = _ler(out / "relatorio.json", {"summary": "", "fonts": {}, "items": []})
@@ -247,5 +259,5 @@ def atualizar(cap: Path, pg: str, bible: dict):
     trad = [t for t in _ler(work / "traducao.json", []) if t["page"] != pg]
     trad += [dict(r, page=k[0], id=k[1], font=fonts[k]["font"] if k in fonts else None) for k, r in res.items()]
     gravar(work / "traducao.json", json.dumps(sorted(trad, key=lambda t: (t["page"], t["id"])), ensure_ascii=False, indent=1))
-    gravar(out / "relatorio.json", json.dumps(rel, ensure_ascii=False, indent=1)); assinar(work, out / f"{pg}.png", sinal)
+    gravar(out / "relatorio.json", json.dumps(rel, ensure_ascii=False, indent=1)); assinar(work, out / f"{pg}.png", sinal, ed)
     return True

@@ -48,7 +48,7 @@ def _rodar(fila, tipo, **k):      # noqa: F811
 
 def test_gerar_com_as_edicoes_nao_chama_a_ia(fila, monkeypatch):      # noqa: F811
     """A IA está fora do ar: o que a pessoa escreveu basta."""
-    monkeypatch.setenv("MANGA_CLAUDE_BIN", "/nao/existe/claude"); c = _cap(); w = c / "work"; ids = [i["id"] for i in json.loads((w / "001.json").read_text())["items"]]
+    monkeypatch.setenv("MANGA_CLAUDE_BIN", "/nao/existe/claude"); c = _cap(); w = c / "work"; ids = [i["id"] for i in json.loads((w / "001.json").read_text(encoding="utf-8"))["items"]]
     for f in w.glob("llm_*"):
         f.unlink()
     for i in ids:
@@ -56,7 +56,7 @@ def test_gerar_com_as_edicoes_nao_chama_a_ia(fila, monkeypatch):      # noqa: F8
     assert custo.sem_resposta(c) == 0
     for tipo in ("redesenhar", "traduzir"):
         j = _rodar(fila, tipo); assert j.estado == "concluído" and not j.aviso and not any("PENDENTE" in l for l in j.log), j.log
-    assert {t["translation"] for t in json.loads((w / "traducao.json").read_text())} == {f"FEITO À MÃO {i}" for i in ids} and list(c.parents[1].glob("*.cbz"))
+    assert {t["translation"] for t in json.loads((w / "traducao.json").read_text(encoding="utf-8"))} == {f"FEITO À MÃO {i}" for i in ids} and list(c.parents[1].glob("*.cbz"))
     assert any("1 página(s) sem mudança" in l for l in j.log)                # a 2ª vez aproveita o desenho
     antes = (c / "output" / "001.png").read_bytes(); revisao.editar(w, "001", ids[0], {"translation": "OUTRA COISA"}); j = _rodar(fila, "redesenhar")
     assert not any("sem mudança" in l for l in j.log) and (c / "output" / "001.png").read_bytes() != antes
@@ -67,10 +67,10 @@ def test_redesenhar_no_editor_ja_deixa_a_pagina_pronta(cli, monkeypatch):      #
     from kuroko import fila as f
     try:
         c = _cap(); base = "/api/obras/Obra Teste/cap/cap001"; iniciar = lambda: cli.post(f"{base}/renderizar", json={}).json()["id"]
-        _esperar(f.JOBS[iniciar()], ["concluído"]); rel = json.loads((c / "output" / "relatorio.json").read_text())["items"]
+        _esperar(f.JOBS[iniciar()], ["concluído"]); rel = json.loads((c / "output" / "relatorio.json").read_text(encoding="utf-8"))["items"]
         cli.put(f"{base}/itens/001/1", json={"translation": "MUDEI\nAQUI"}); r = cli.post(f"{base}/paginas/001/desenhar"); assert r.status_code == 200 and not r.json().get("job")
         j = f.JOBS[iniciar()]; _esperar(j, ["concluído"]); assert any("1 página(s) sem mudança" in l for l in j.log), j.log
-        novo = json.loads((c / "output" / "relatorio.json").read_text())["items"]; assert len(novo) == len(rel)
+        novo = json.loads((c / "output" / "relatorio.json").read_text(encoding="utf-8"))["items"]; assert len(novo) == len(rel)
         ex = cli.get(f"{base}/exportar").json(); assert ex["arquivos"] and not any(a["desatualizado"] for a in ex["arquivos"])
     finally:
         f.OPERARIO.desligar(); f.ESTUDIO.desligar()

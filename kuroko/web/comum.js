@@ -27,7 +27,7 @@ export function modal(html, aoAbrir) {
   const m = $("#modal"); m.innerHTML = `<div class="janela" role="dialog" aria-modal="true">${html}</div>`; m.hidden = false;
   m.onclick = (e) => { if (e.target === m) fecharModal(); };
   aoAbrir && aoAbrir($(".janela", m));
-  $("input,textarea,select", m)?.focus();          // na hora: o que for digitado logo já cai no campo
+  if (!m.contains(document.activeElement)) $("input,textarea,select", m)?.focus();          // na hora: o que for digitado logo já cai no campo
 }
 export function fecharModal() {
   $("#modal").hidden = true; $("#modal").innerHTML = "";

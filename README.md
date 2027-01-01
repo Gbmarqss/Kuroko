@@ -82,7 +82,8 @@ Detalhes, GPU e problemas comuns: [docs/instalacao.md](docs/instalacao.md).
 python -m kuroko serve      # abre o editor no navegador: http://localhost:8765
 ```
 
-Crie a obra, arraste as páginas (imagens, `.cbz` ou `.zip`), escolha a IA e acompanhe a fila. O editor tem
+Arraste os capítulos (vários `.cbz`, `.zip` ou pastas de imagens de uma vez): o Kuroko acha a obra e o número pelo nome e traduz.
+Depois é revisar o que ele marcou, **Aprovar tudo** e exportar. O editor tem
 um modo para cada função da equipe (**Tradução**, **Revisão**, **Letreiramento**, **QC**), tema claro e
 escuro, e atalhos de teclado. Mova, gire e redimensione o texto direto na página, crie ou junte caixas, limpe sobras com o
 pincel e desfaça o que quiser: a página se redesenha em menos de um segundo, sem gastar IA de novo. Detalhes: [docs/interface.md](docs/interface.md).
@@ -92,11 +93,11 @@ pincel e desfaça o que quiser: a página se redesenha em menos de um segundo, s
 | | |
 |---|---|
 | ![Início: a estante com as obras](docs/img/interface/inicio.png) | ![Obra: capítulos, estilo e glossário](docs/img/interface/obra.png) |
-| **Início**: a estante; quem traduz (assinatura, chave ou LLM local) fica em Ajustes | **Obra**: capítulos, glossário e fila de tradução |
+| **Início**: a estante e o Importar; quem traduz (assinatura, chave ou LLM local) fica em Ajustes | **Obra**: o próximo passo de cada capítulo, glossário e fila |
 | ![Modo Revisão no tema claro](docs/img/interface/revisao.png) | ![Modo QC com original e tradução lado a lado](docs/img/interface/qc-lado-a-lado.png) |
 | **Revisão**: original, tradução da IA, comentários e histórico | **QC**: lado a lado, apontamentos na página e aprovação |
 | ![Letreiramento com as alças em volta do texto](docs/img/interface/letreiramento.png) | ![Exportar: o que falta conferir e os arquivos](docs/img/interface/exportar.png) |
-| **Letreiramento**: mover, girar e redimensionar na própria página | **Exportar**: o que falta conferir, CBZ, PDF de prova, PNGs, PSD e roteiro |
+| **Letreiramento**: mover, girar e redimensionar na própria página | **Exportar**: arquivos sempre em dia com as edições, CBZ, PDF de prova, PNGs, PSD e roteiro |
 
 <sub>Capturas feitas com a página de demonstração (`docs/demo/`) por [`scripts/capturas_interface.js`](scripts/capturas_interface.js).</sub>
 

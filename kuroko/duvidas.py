@@ -157,8 +157,11 @@ def do_item(it, ctx):
                     "tamanho_original": it["tamanho_original"]}, **ctx)
 
 
-def na_fila(motivos_, estado, visto=None):
-    """O texto ainda pede conferência? visto = códigos que a pessoa já tinha diante dela ao conferir (None: capítulos antigos)."""
+def na_fila(motivos_, estado, visto=None, na_pagina=None):
+    """O texto ainda pede conferência? visto = códigos que a pessoa já tinha diante dela ao conferir (None: capítulos antigos);
+    na_pagina = os que ela aceitou ao aprovar a página inteira."""
+    if na_pagina is not None and all(m["cod"] in na_pagina and m["cod"] != "sem_traducao" for m in motivos_):
+        return False
     if estado not in PRONTOS or any(m["cod"] == "sem_traducao" for m in motivos_):      # balão vazio nunca está pronto
         return bool(motivos_)
     return visto is not None and any(m["cod"] not in visto for m in motivos_)

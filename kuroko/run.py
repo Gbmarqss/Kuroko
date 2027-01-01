@@ -100,7 +100,7 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
             report += antigas.get(p["page"], []); iguais += 1
         else:
             img, linhas = desenho.desenhar(p, res, fonts, sfx_keys, imgs[p["page"]], orig, work, ed)
-            report += linhas; img.save(png, compress_level=3); desenho.assinar(work, png, sinal)
+            report += linhas; img.save(png, compress_level=3); desenho.assinar(work, png, sinal, ed)
         passo("letrear", desenhar.index(p["page"]) + 1, len(desenhar))
 
     _rd.__exit__(None, None, None)

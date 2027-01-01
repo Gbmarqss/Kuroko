@@ -36,6 +36,22 @@ def ler_caixa(cap, pg, id_):
     return d["ocr"]
 
 
+def arquivos(cap):
+    """Deixa o CBZ e o PDF de prova iguais ao que está no editor, sem IA. Devolve True se refez, False se já estavam em dia,
+    None se o capítulo é de uma versão antiga (ver desenho.atualizar)."""
+    cap, bib = _preparar(cap); root, out = cap.parents[1], cap / "output"
+    for pg in desenho.atrasadas(cap):
+        if not desenho.atualizar(cap, pg, bib):
+            return None
+    pags = sorted(out.glob("*.png")); novo = max(f.stat().st_mtime for f in [*pags, *(cap / "work").glob("paginas.mudou")])
+    nome = batch.nome_arquivo(root, cap, bib); feitos = [root / f"{nome}{f}" for f in (".cbz", " - prova.pdf")]
+    if all(f.exists() and f.stat().st_mtime >= novo for f in feitos):
+        return False
+    resumo = desenho._ler(out / "relatorio.json", {}).get("summary", "")
+    batch.arquivos(cap, bib, pags, resumo)[2]()
+    return True
+
+
 def psd(cap, pags, destino):
     """Um arquivo em camadas com uma ou mais páginas. Devolve as fontes usadas."""
     from . import psd as formato
@@ -67,4 +83,4 @@ def testar_ia(provedor):
     return {"texto": texto, "segundos": round(time.time() - ini, 1)}
 
 
-FUNCOES = {"testar_ia": testar_ia, "desenhar": desenhar, "ler_caixa": ler_caixa, "psd": psd, "medir": medir}
+FUNCOES = {"testar_ia": testar_ia, "desenhar": desenhar, "ler_caixa": ler_caixa, "arquivos": arquivos, "psd": psd, "medir": medir}

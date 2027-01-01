@@ -20,6 +20,8 @@ Os motivos vêm de regras em `kuroko/duvidas.py`, sem gastar IA:
 
 Aprovar guarda os motivos que você viu. Se depois surgir um **novo** (o texto mudou e não coube, por exemplo), ele volta para a fila. Texto sem tradução não sai da fila só por ser aprovado.
 
+**Aprovar tudo**, no pé da fila, aceita o capítulo inteiro de uma vez, com as mesmas regras.
+
 **O que a fila não pega:** uma frase fluente, do tamanho certo e com o sentido errado. Fila vazia não substitui ler o capítulo uma vez antes de entregar.
 
 ## 1. O PDF de prova

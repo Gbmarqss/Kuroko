@@ -7,6 +7,7 @@ const MODOS = [["trad", "Tradução"], ["rev", "Revisão"], ["let", "Letreiramen
 const DESENHO = ["translation", "short", "action", "font", "quadro", "desl", "giro", "tamanho", "cor", "borda", "modo", "caixa"];
 const PRONTOS = ["revisado", "aprovado"];
 
+export let saindo = Promise.resolve();      // gravação que ainda corre depois de sair do editor
 export async function telaEditor(obra, cap, vigente) {
   const base = `/api/obras/${enc(obra)}/cap/${cap}`;
   const [dados, fontes] = await Promise.all([api(base), api("/api/fontes")]);
@@ -32,6 +33,7 @@ export async function telaEditor(obra, cap, vigente) {
       <aside class="lateral">
         <div class="filtros"><div class="seg" id="filtro" style="width:100%"></div></div>
         <div class="roteiro" id="roteiro"></div>
+        <div class="pe-fila" id="peFila"><button class="btn" id="bTudo" title="Aprova todas as páginas de uma vez">${ICO.certo}Aprovar tudo</button></div>
         <div class="paginas-min" id="miniaturas"></div>
       </aside>
       <section class="centro" id="centro">
@@ -69,6 +71,7 @@ export async function telaEditor(obra, cap, vigente) {
 
   const pintaModos = () => { $$("#modos button").forEach((b) => b.classList.toggle("on", b.dataset.m === st.modo)); $("#ed").dataset.modo = st.modo; };
   const pintaSegs = () => {
+    $("#peFila").hidden = st.modo !== "rev" || !st.d.paginas.some((p) => p.traduzida && !p.aprovada);
     $$("#vista button").forEach((b) => b.classList.toggle("on", b.dataset.v === st.vista));
     const nFila = st.d.paginas.reduce((n, p) => n + p.itens.filter(precisa).length, 0);
     const fs = st.modo === "rev" ? [["fila", `Fila${nFila ? ` (${nFila})` : ""}`, "O que conferir no capítulo inteiro"], ["pagina", "Página", "Todos os textos da página"]]
@@ -289,17 +292,20 @@ export async function telaEditor(obra, cap, vigente) {
     for (const p of d.paginas) for (const i of p.itens) { const a = itemDe(p.id, i.id); if (a) { a.motivos = i.motivos; a.conferir = i.conferir; } }
     st.d.paginas.forEach((_, k) => palco.pintar(k)); pintaRoteiro(); pintaMiniaturas(); pintaSegs(); pintaStatus(); if (!emCampo() && !st.sujo) pintaPainel();
   }
+  // aprovar é opcional e de uma vez: as dúvidas que restam saem da fila como estão
+  async function aprovarTudo() {
+    if (st.salvarAgora && st.sujo) await st.salvarAgora();
+    const n = st.d.paginas.reduce((t, p) => t + p.itens.filter(precisa).length, 0);
+    if (n && await perguntar("Aprovar o capítulo inteiro?", `${n === 1 ? "Há 1 texto" : `Há ${n} textos`} na fila. Ao aprovar, ${n === 1 ? "ele sai" : "eles saem"} dela como ${n === 1 ? "está" : "estão"}. Você ainda pode editar depois.`, [["ok", "Aprovar tudo", "pri"]]) !== "ok") return;
+    try { const r = await api(`${base}/aprovar`, { method: "POST", body: {} }); await selecionar(null); await recarregar(); aviso(r.revisar ? `Aprovado. ${r.revisar === 1 ? "1 balão continua" : `${r.revisar} balões continuam`} sem tradução` : "Capítulo aprovado", !!r.revisar); } catch (e) { aviso(e.message, true); }
+  }
   function painelFilaVazia(el) {
     const falta = st.d.paginas.filter((p) => p.traduzida && !p.aprovada);
     el.innerHTML = `<div class="vazio-painel"><b style="color:var(--tx)">Nada para conferir</b><div style="margin:8px 0 18px">A fila acha o que dá para conferir por regra. Ela não entende o sentido: leia o capítulo uma vez antes de entregar.</div>
-      <div class="linha" style="justify-content:center;flex-wrap:wrap"><button class="btn pri" id="rLer">Ler o capítulo</button>
-        ${falta.length ? `<button class="btn" id="rTodas">Aprovar ${falta.length === 1 ? "a página" : `as ${falta.length} páginas`}</button>` : `<a class="btn" href="#/obra/${enc(obra)}/cap/${cap}/exportar">Exportar</a>`}</div></div>`;
+      <div class="linha" style="justify-content:center;flex-wrap:wrap"><button class="btn" id="rLer">Ler o capítulo</button>
+        ${falta.length ? `<button class="btn" id="rTodas">Aprovar tudo</button>` : ""}<a class="btn pri" href="#/obra/${enc(obra)}/cap/${cap}/exportar">${ICO.exportar}Exportar</a></div></div>`;
     $("#rLer").onclick = () => { trocarModo("qc"); irPagina(0); };
-    $("#rTodas") && ($("#rTodas").onclick = async (e) => {
-      e.target.disabled = true;
-      try { for (const p of falta) { await api(`${base}/paginas/${p.id}/aprovar`, { method: "POST", body: { aprovada: true } }); p.aprovada = true; } } catch (x) { aviso(x.message, true); }
-      pintaMiniaturas(); pintaPainel(); pintaStatus();
-    });
+    $("#rTodas") && ($("#rTodas").onclick = aprovarTudo);
   }
 
   const nomeFonte = (f) => f.replace(/\.ttf$/, "").replace(/-Regular$/, "").replace(/-W(\d+)/, " $1").replace("-", " ").replace(/([a-z])([A-Z])/g, "$1 $2");
@@ -369,7 +375,9 @@ export async function telaEditor(obra, cap, vigente) {
       ${qs.map((q) => `<div class="fala ${q.id === st.qcSel ? "sel" : ""}" data-q="${q.id}" style="grid-template-columns:28px 1fr;border-radius:6px"><span class="n">#${q.id}</span>
         <div><div>${esc(q.texto) || '<span class="mu">sem descrição</span>'}</div><div class="tags"><span class="tag ${COR[q.estado]}">${q.estado}</span>${q.origem === "cliente" ? '<span class="tag ac">cliente</span>' : ""}<span class="tag">${esc(q.categoria)}</span><span class="tag">${q.gravidade === "media" ? "média" : esc(q.gravidade)}</span></div></div></div>`).join("") || '<div class="mu peq">Nenhum nesta página.</div>'}
       <div style="margin-top:16px;border-top:1px solid var(--bd);padding-top:12px">
-        <button class="btn ${p.aprovada ? "" : "pri"}" id="qApr">${p.aprovada ? "Desfazer aprovação" : "Aprovar página"}</button></div>`;
+        <button class="btn ${p.aprovada ? "" : "pri"}" id="qApr">${p.aprovada ? "Desfazer aprovação" : "Aprovar página"}</button>
+        ${st.d.paginas.some((x) => x.traduzida && !x.aprovada) ? '<button class="btn" id="qTodas">Aprovar tudo</button>' : ""}</div>`;
+    $("#qTodas") && ($("#qTodas").onclick = aprovarTudo);
     $$("#painel [data-q]").forEach((f) => (f.onclick = () => { st.qcSel = +f.dataset.q; pintaPainel(); }));
     $$("#painel [data-qe]").forEach((b) => (b.onclick = () => atualizarQC(sel.id, { estado: b.dataset.qe })));
     if (sel) {
@@ -378,7 +386,7 @@ export async function telaEditor(obra, cap, vigente) {
       $("#qG").onchange = () => atualizarQC(sel.id, { gravidade: $("#qG").value });
       $("#qDel").onclick = async () => { await api(`${base}/qc/${sel.id}`, { method: "DELETE" }); st.d.qc = st.d.qc.filter((q) => q.id !== sel.id); st.qcSel = null; palco.pintar(st.pag); pintaPainel(); };
     }
-    $("#qApr").onclick = async () => { await api(`${base}/paginas/${p.id}/aprovar`, { method: "POST", body: { aprovada: !p.aprovada } }); p.aprovada = !p.aprovada; pintaPainel(); pintaMiniaturas(); pintaStatus(); };
+    $("#qApr").onclick = async () => { await api(`${base}/paginas/${p.id}/aprovar`, { method: "POST", body: { aprovada: !p.aprovada } }); p.aprovada = !p.aprovada; pintaPainel(); pintaMiniaturas(); conferirFila(); };
   }
   // com o link da prova no ar, a resposta do cliente aparece sem precisar sair do editor
   async function vigiarCliente(antes) {
@@ -422,9 +430,9 @@ export async function telaEditor(obra, cap, vigente) {
     pintaSegs(); pintaStatus(); flutuante();
   }
   async function salvar(pg, id, mud) {
-    st.salvando++; pintaStatus();
+    st.salvando++; pintaStatus(); if (DESENHO.some((c) => c in mud)) st.mexeu = true;
     try {
-      const r = await api(`${base}/itens/${pg}/${id}`, { method: "PUT", body: mud });
+      const r = await api(`${base}/itens/${pg}/${id}`, { method: "PUT", body: mud }); if (st.saiu) return;
       for (const [c, v] of Object.entries(mud)) if (!["comentario", "quadro", "desl", "nota"].includes(c)) st.d.historico.push({ quando: new Date().toLocaleString("sv"), chave: `${pg}#${id}`, campo: c, depois: v });
       aplicar(r);
       if (DESENHO.some((c) => c in mud)) desenhar(pg);
@@ -434,7 +442,7 @@ export async function telaEditor(obra, cap, vigente) {
   // uma página por vez; pedidos repetidos enquanto ela é desenhada viram um só
   const aDesenhar = new Set();
   async function desenhar(pg) {
-    aDesenhar.add(pg);
+    aDesenhar.add(pg); st.mexeu = true;
     if (st.desenhando) return;
     st.desenhando = true; pintaStatus();
     while (aDesenhar.size && !st.saiu) {
@@ -626,6 +634,7 @@ export async function telaEditor(obra, cap, vigente) {
   }
 
   function pintaStatus() {
+    if (st.saiu) return;
     const conferir = st.d.paginas.reduce((n, pg) => n + pg.itens.filter(precisa).length, 0);
     const abertos = st.d.qc.filter((q) => q.estado !== "verificado").length;
     $("#status").innerHTML = `<span>Página ${st.pag + 1} de ${st.d.paginas.length}</span>
@@ -647,7 +656,7 @@ export async function telaEditor(obra, cap, vigente) {
   $("#zMenos").onclick = () => palco.zoom(1 / 1.2); $("#zMais").onclick = () => palco.zoom(1.2);
   $("#zNum").onclick = () => { const r = $("#zNum").getBoundingClientRect(); menu(r.left, r.bottom + 6, [["Página inteira", () => mudarZoom("ajustar"), false, "inteira"], ["Largura da tela", () => mudarZoom("largura"), false, "largura"], ["50%", () => mudarZoom(0.5)], ["100%", () => mudarZoom(1)], ["200%", () => mudarZoom(2)]]); };
   const verCaixas = () => { st.caixas = !st.caixas; $("#palco").classList.toggle("limpo", !st.caixas); pintaSegs(); };
-  $("#bCaixas").onclick = verCaixas;
+  $("#bCaixas").onclick = verCaixas; $("#bTudo").onclick = aprovarTudo;
   $("#bAjuda").onclick = ajuda;
 
   const comandos = () => [
@@ -663,7 +672,7 @@ export async function telaEditor(obra, cap, vigente) {
     ["Só o que precisa de atenção", "A", () => filtrar(st.modo === "rev" ? (st.filaRev ? "pagina" : "fila") : st.filtro === "revisar" ? "todos" : "revisar")],
     ["Editar a tradução do texto escolhido", "Enter", () => { if (!["trad", "rev"].includes(st.modo)) trocarModo("trad"); ($("#fTrad") || $("#rTrad"))?.focus(); }],
     ["Redesenhar esta página", "R", () => desenhar(pq().id)], ["Acrescentar páginas", "", () => acrescentar(st.pag + 1)],
-    ["Exportar capítulo", "", () => (location.hash = `#/obra/${enc(obra)}/cap/${cap}/exportar`)], ["Alternar tema claro/escuro", "", trocarTema], ["Atalhos", "?", ajuda],
+    ["Aprovar o capítulo inteiro", "", aprovarTudo], ["Exportar capítulo", "", () => (location.hash = `#/obra/${enc(obra)}/cap/${cap}/exportar`)], ["Alternar tema claro/escuro", "", trocarTema], ["Atalhos", "?", ajuda],
   ];
   function ajuda() {
     const extra = [["Confirmar e ir ao próximo", "Ctrl+Enter"], ["Marcar várias caixas", "Shift+Clique"], ["Empurrar o texto (letreiramento)", "Setas"], ["Tamanho do pincel", "[ ]"], ["Zoom", "Ctrl+Roda"], ["Arrastar a página", "Botão do meio"], ["Ver o original enquanto segura", "Espaço"], ["Paleta de comandos", "Ctrl+K"]];
@@ -726,7 +735,9 @@ export async function telaEditor(obra, cap, vigente) {
   const its = visiveis(); if (naFila() && !h.get("p")) abrirFila(); else if (its.length) selecionar(its[0].id);
 
   return () => {
-    if (st.sujo && st.salvarAgora) st.salvarAgora();
+    // o que foi editado vai para o CBZ e o PDF sozinho; a tela Exportar espera só a gravação
+    saindo = (async () => { if (st.sujo && st.salvarAgora) await st.salvarAgora(); })().catch(() => {});
+    saindo.then(() => { if (st.mexeu && st.d.paginas.some((p) => p.traduzida)) api(`${base}/arquivos`, { method: "POST" }).catch(() => {}); });
     st.saiu = true; clearTimeout(st.tCli); removeEventListener("keydown", teclas); removeEventListener("keyup", soltarTecla); removeEventListener("beforeunload", sair);
     palco.fechar(); clearTimeout(st.tJob); clearTimeout(st.tEsp);
   };

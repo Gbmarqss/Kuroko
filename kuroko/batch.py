@@ -54,6 +54,17 @@ def package(series, number, pages, summary, url, dest: Path):
     return dest
 
 
+def nome_arquivo(root, ch, bible):
+    return f"{safe(bible.get('series', root.name))} - Cap. {chap_label(ch.name[3:])} [{dst_label()}]"
+
+
+def arquivos(ch: Path, bible, paginas, resumo="", url=""):
+    """Gera o CBZ do capítulo. Devolve (CBZ, PDF de prova, função que gera o PDF, que é a parte demorada)."""
+    root = ch.parents[1]; series = bible.get("series", root.name); num = ch.name[3:]; nome = nome_arquivo(root, ch, bible)
+    cbz = package(series, num, paginas, resumo, url, root / f"{nome}.cbz"); pdf = root / f"{nome} - prova.pdf"
+    return cbz, pdf, partial(proof_pdf, ch / "input", ch / "work", ch / "output", ch / "output" / "relatorio.json", pdf, f"{series} — Cap. {num}", dst_label())
+
+
 def ambiente(bible, work, leitura=""):
     """Idiomas e ordem de leitura da obra, onde o resto do programa os procura. Devolve True se o capítulo é uma tira."""
     tira = do_capitulo(work, bible) == TIRA
@@ -125,11 +136,7 @@ def main(argv=None, adiar=None):
                                              set(a.paginas.split(",")) if a.paginas else None, chap_label(num), a.ia)
         passo("arquivos")
         bible = juntar(bp, antes, bible); gravar(bp, json.dumps(bible, ensure_ascii=False, indent=1))
-        cbz = package(series, num, pages, review["chapter_summary"], info["url"],
-                      root / f"{safe(series)} - Cap. {chap_label(num)} [{dst_label()}].cbz")
-        pdf = root / f"{safe(series)} - Cap. {chap_label(num)} [{dst_label()}] - prova.pdf"
-        prova = partial(proof_pdf, ch / "input", ch / "work", ch / "output", ch / "output" / "relatorio.json", pdf,
-                        f"{series} — Cap. {num}", dst_label())
+        cbz, pdf, prova = arquivos(ch, dict(bible, series=series), pages, review["chapter_summary"], info["url"])
         if a.paginas and adiar is not None:
             adiar[pdf] = prova
         else:
