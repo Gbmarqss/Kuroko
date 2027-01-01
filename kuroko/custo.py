@@ -48,8 +48,8 @@ def _historico(lib: Path, modelo):
 
 def sem_resposta(cdir: Path) -> int:
     """Quantas páginas do capítulo ainda precisam da IA. As outras saem do que já foi respondido, sem gastar."""
-    from . import paginas
-    work = cdir / "work"; feitas = set()                 # (página, id): resposta pela metade ainda custa
+    from . import paginas, revisao
+    work = cdir / "work"; feitas = set(revisao.prontos(revisao.ler(work)))                 # (página, id): resposta pela metade ainda custa
     for f in (*work.glob("llm_bloco_*.json"), *work.glob("llm_extra_*.json"), *work.glob("respostas.json")):
         try:
             d = json.loads(f.read_text(encoding="utf-8")); feitas |= {(str(r["page"]), r["id"]) for r in (d if isinstance(d, list) else d.get("items", []))}

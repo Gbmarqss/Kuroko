@@ -1,6 +1,6 @@
 """Desenho de uma página: apaga os textos originais e escreve a tradução. É o mesmo código para o capítulo
 inteiro (run.py) e para a página que está aberta no editor (atualizar), então a prévia é sempre o resultado final."""
-import json, os, re
+import hashlib, json, os, re
 from functools import partial
 from pathlib import Path
 
@@ -182,6 +182,37 @@ def _ler(arq, padrao):
         return padrao
 
 
+# ------------------------------------------------------------------ página que não mudou não é desenhada de novo
+VERSAO = 1      # aumente quando o letreiramento mudar: todas as páginas são redesenhadas na próxima vez
+
+
+def assinatura(p, res, fonts, sfx_keys, origem: Path, ed):
+    """Resumo de tudo que decide como a página fica."""
+    pg = p["page"]; s = origem.stat(); ids = [it["id"] for it in p["items"]]
+    forma = {i: {c: v for c, v in ed["itens"].get(edicao.chave(pg, i), {}).items() if c not in revisao.SEM_DESENHO + ("comentarios",)} for i in ids}
+    d = [VERSAO, s.st_size, s.st_mtime_ns, p["items"], [res.get((pg, i)) for i in ids], [{c: v for c, v in (fonts.get((pg, i)) or {}).items() if c != "font_src"} for i in ids],
+         [(pg, i) in sfx_keys for i in ids], forma, list(edicao.tracos(ed, pg)),
+         sorted((k, v) for k, v in os.environ.items() if k in ("MANGA_SRC_LANG", "MANGA_DST_LANG", "MANGA_TEXTO_ARTE", "MANGA_FONTE_LEGENDA"))]
+    return hashlib.sha1(json.dumps(d, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
+
+
+def vale(work: Path, png: Path, sinal):
+    d = _ler(work / "desenho.json", {}).get(png.stem)
+    return bool(d) and png.exists() and d == [sinal, png.stat().st_mtime_ns]
+
+
+def assinar(work: Path, png: Path, sinal):
+    d = _ler(work / "desenho.json", {}); d[png.stem] = [sinal, png.stat().st_mtime_ns]; gravar(work / "desenho.json", json.dumps(d))
+
+
+def linhas_de(out: Path):
+    """{página: linhas do relatório} do último desenho."""
+    d = {}
+    for r in _ler(out / "relatorio.json", {}).get("items", []):
+        d.setdefault(r.get("page"), []).append(r)
+    return d
+
+
 def _refazer(cap: Path, pg: str, bible: dict, camadas=None):
     """(original, imagem, relatório, respostas, fontes) de uma página com as edições gravadas. Não chama a IA.
     None se o capítulo é de uma versão antiga e precisa passar uma vez pelo redesenho completo."""
@@ -192,7 +223,7 @@ def _refazer(cap: Path, pg: str, bible: dict, camadas=None):
     ids = {it["id"] for it in p["items"]}; res = {k: r for k, r in base.items() if k[0] == pg and k[1] in ids}
     revisao.aplicar(res, [p], work, partial(lint, estilo=bible.get("estilo")), ed); _, sfx = separar_sfx([p], res)
     fonts, _ = resolve_fonts([p], {pg: original}, res, bible); revisao.fontes(fonts, work, ed)
-    return (original, *desenhar(p, res, fonts, sfx, original, origem, work, ed, camadas), res, fonts)
+    return (original, *desenhar(p, res, fonts, sfx, original, origem, work, ed, camadas), res, fonts, assinatura(p, res, fonts, sfx, origem, ed))
 
 
 def em_camadas(cap: Path, pg: str, bible: dict):
@@ -208,7 +239,7 @@ def atualizar(cap: Path, pg: str, bible: dict):
     r = _refazer(cap, pg, bible); work, out = cap / "work", cap / "output"
     if r is None:
         return False
-    _, img, linhas, res, fonts = r
+    _, img, linhas, res, fonts, sinal = r
     out.mkdir(parents=True, exist_ok=True); tmp = out / f"{pg}.tmp"
     img.save(tmp, "PNG", compress_level=1); os.replace(tmp, out / f"{pg}.png")
     rel = _ler(out / "relatorio.json", {"summary": "", "fonts": {}, "items": []})
@@ -216,5 +247,5 @@ def atualizar(cap: Path, pg: str, bible: dict):
     trad = [t for t in _ler(work / "traducao.json", []) if t["page"] != pg]
     trad += [dict(r, page=k[0], id=k[1], font=fonts[k]["font"] if k in fonts else None) for k, r in res.items()]
     gravar(work / "traducao.json", json.dumps(sorted(trad, key=lambda t: (t["page"], t["id"])), ensure_ascii=False, indent=1))
-    gravar(out / "relatorio.json", json.dumps(rel, ensure_ascii=False, indent=1))
+    gravar(out / "relatorio.json", json.dumps(rel, ensure_ascii=False, indent=1)); assinar(work, out / f"{pg}.png", sinal)
     return True

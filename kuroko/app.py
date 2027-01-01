@@ -628,7 +628,7 @@ async def traduzir(obra: str, req: Request):
     if prov not in PROVEDORES:
         raise HTTPException(400, "provedor inválido")
     config.salvar_cfg(provedor=prov)
-    return fila.enfileirar(Job(root.name, _serie(root), caps, prov, bool(d.get("pular_extracao"))))
+    return fila.enfileirar(Job(root.name, _serie(root), caps, prov, not d.get("reler")))
 
 
 def _serie(root):
@@ -896,7 +896,7 @@ async def mudar_caixas(obra: str, cap: str, pg: str, acao: str, req: Request):
             raise HTTPException(400, "escolha nos Ajustes uma IA que responda direto; pelo MCP não dá para traduzir uma caixa só")
         for i, t in textos.items():
             revisao.editar(work, pg, i, {"ia": t, "translation": None, "short": None, "action": None}, autor=_autor())
-        root = pasta_obra(obra); job = fila.enfileirar(Job(root.name, _serie(root), [cap], prov, True, [pg], tipo="redesenhar"))
+        root = pasta_obra(obra); job = fila.enfileirar(Job(root.name, _serie(root), [cap], prov, True, [pg], tipo="caixas"))
         return _depois(cdir, bib, pg, job=job)
     raise HTTPException(404, "ação desconhecida")
 
@@ -1024,7 +1024,7 @@ async def renderizar(obra: str, cap: str, req: Request):
     pasta_cap(obra, cap); root = pasta_obra(obra); d = await req.json()
     pags = [p for p in d.get("paginas", []) if re.fullmatch(r"\d{3}", p)]
     prov = sistema()["provedor_padrao"]
-    return fila.enfileirar(Job(root.name, _serie(root), [cap], prov, True, pags or None, tipo="redesenhar"))
+    return fila.enfileirar(Job(root.name, _serie(root), [cap], prov, True, pags or None, tipo="traduzir" if pags else "redesenhar"))
 
 
 # ------------------------------------------------------------------ exportar

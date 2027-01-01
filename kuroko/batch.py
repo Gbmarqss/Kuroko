@@ -73,6 +73,8 @@ def main(argv=None, adiar=None):
                     help="anthropic (padrão) | claude-code | codex | antigravity | gemini | openrouter | local | manual | file")
     ap.add_argument("--lib", default="biblioteca"); ap.add_argument("--skip-extract", action="store_true")
     ap.add_argument("--paginas", default=None, help="só redesenha estas páginas (ex.: 001,004); usado pelo editor")
+    ap.add_argument("--ia", default="tudo", choices=["tudo", "caixas", "nada"],
+                    help="tudo: pede o que ainda não tem resposta; caixas: só as pedidas no editor; nada: aplica as edições sem chamar a IA")
     ap.add_argument("--series", required=True, help="nome da obra (vai no nome dos arquivos e no CBZ)")
     ap.add_argument("--lang", default=None, choices=SRC_LANGS,
                     help="idioma de origem; fica gravado na bíblia da obra (padrão: o da bíblia, ou en)")
@@ -120,7 +122,7 @@ def main(argv=None, adiar=None):
         if tira:
             passo("ler", 0, 0, "Juntando as imagens da tira"); preparar(ch)
         pages, review, m = translate_chapter(ch / "input", ch / "work", ch / "output", a.provider, bible, a.skip_extract,
-                                             set(a.paginas.split(",")) if a.paginas else None, chap_label(num))
+                                             set(a.paginas.split(",")) if a.paginas else None, chap_label(num), a.ia)
         passo("arquivos")
         bible = juntar(bp, antes, bible); gravar(bp, json.dumps(bible, ensure_ascii=False, indent=1))
         cbz = package(series, num, pages, review["chapter_summary"], info["url"],

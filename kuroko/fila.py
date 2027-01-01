@@ -129,7 +129,7 @@ class Job:
 
     def args(self):
         a = [*[str(Path(self.lib) / self.obra / "capitulos" / c) for c in self.caps[self.feitos:]],
-             "--series", self.serie, "--lib", self.lib, "--provider", self.provider]
+             "--series", self.serie, "--lib", self.lib, "--provider", self.provider, "--ia", {"redesenhar": "nada", "caixas": "caixas"}.get(self.tipo, "tudo")]
         return a + (["--skip-extract"] if self.skip else []) + (["--paginas", ",".join(self.paginas)] if self.paginas else [])
 
     def info(self):
@@ -239,7 +239,7 @@ def retomar(job: Job):
     with _ESTADO:
         if job.estado in ATIVOS or (job.estado == "concluído" and not job.aviso):
             return job.info()
-        if job.estado == "concluído":
+        if job.estado == "concluído" or job.feitos >= len(job.caps):      # ou fechou no instante em que terminava
             job.feitos = 0
         job.estado, job.fim, job.skip = "na fila", None, True
     return enfileirar(job)

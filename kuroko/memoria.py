@@ -71,7 +71,7 @@ def correcoes(work: Path, n=MAX_CORRECOES) -> list:
             continue
         for k, e in its.items():
             r = ia.get(k)
-            if r and r.get("action") == "translate" and r.get("translation") and comparavel(r["translation"]).upper() != comparavel(e["translation"]).upper():
+            if r and r.get("action") == "translate" and r.get("translation") and comparavel(" ".join(r["translation"].split())).upper() != comparavel(" ".join(e["translation"].split())).upper():
                 achadas.append((quando.get(k, ""), *(" ".join(str(t).split())[:MAX_LETRAS] for t in (e.get("ocr_fixed") or r.get("ocr_fixed", ""), r["translation"], e["translation"]))))
     unicas = {(o, h): (o, i, h) for _, o, i, h in sorted(achadas)}
     return list(unicas.values())[-n:] if n else list(unicas.values())

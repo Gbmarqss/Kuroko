@@ -251,7 +251,7 @@ async function telaObra(id, n) {
         ${o.capitulos.length ? `<table class="lista"><thead><tr><th style="width:26px"><input type="checkbox" id="todos" aria-label="Selecionar todos"></th><th>Capítulo</th><th>Páginas</th><th>Revisar</th><th>QC</th><th>Etapa</th><th></th></tr></thead><tbody>${linhas}</tbody></table>`
           : `<div class="soltar" id="soltar0">${ICO.imagens}<br>Arraste as páginas aqui (imagens, .cbz ou .zip) ou clique para escolher</div>`}
         ${o.capitulos.length ? `<div class="linha acoes-cap">
-          <label class="linha mu peq" title="Usa a detecção e o OCR já feitos; só pede à IA o que falta"><input type="checkbox" id="pular"> Reaproveitar OCR</label>
+          <label class="linha mu peq" title="Acha e lê os textos das páginas outra vez. Sem isto, só as páginas ainda não lidas são lidas"><input type="checkbox" id="reler"> Ler tudo de novo</label>
           <select id="provSel" style="width:auto">${sis.provedores.map((p) => `<option value="${p.id}" ${p.id === sis.provedor_padrao ? "selected" : ""} ${p.pronto ? "" : "disabled"}>${esc(p.nome)}${p.pronto ? "" : " (não configurado)"}</option>`).join("")}</select>
           <button class="btn pri" id="bTrad" ${prontos.length ? "" : "disabled"}>${ICO.traduzir}Traduzir selecionados</button></div>
           <div class="mu peq" id="est">${prontos.length ? "" : '<a href="#/ajustes">Conecte uma IA</a> para traduzir.'}</div>` : ""}
@@ -348,7 +348,7 @@ async function telaObra(id, n) {
   $$("[data-mais]").forEach((b) => (b.onclick = () => { const r = b.getBoundingClientRect(); menu(r.right - 180, r.bottom + 6, [["Apagar o capítulo…", () => apagarCap(b.dataset.mais), true, "apagar"]]); }));
   $("#bTrad") && ($("#bTrad").onclick = async () => {
     const caps = $$(".selc").filter((c) => c.checked).map((c) => c.value);
-    try { await api(`/api/obras/${enc(id)}/traduzir`, { method: "POST", body: { capitulos: caps, provedor: $("#provSel").value, pular_extracao: $("#pular").checked } }); aviso("Na fila"); acompanhar(); verAndando(); $("#filaC").scrollIntoView({ block: "nearest" }); }
+    try { await api(`/api/obras/${enc(id)}/traduzir`, { method: "POST", body: { capitulos: caps, provedor: $("#provSel").value, reler: $("#reler").checked } }); aviso("Na fila"); acompanhar(); verAndando(); $("#filaC").scrollIntoView({ block: "nearest" }); }
     catch (e) { aviso(e.message, true); }
   });
   // fila
@@ -419,7 +419,7 @@ async function telaExportar(obra, cap, n) {
       ${okTodos ? "" : `<div class="cartao"><div class="cab"><h2>Falta conferir</h2><span class="espaco"></span><a class="btn peq" href="#/obra/${enc(obra)}/cap/${cap}">Voltar ao editor</a></div>
         ${ex.checks.filter((k) => !k.ok).map((k) => `<div class="check"><span class="ponto av"></span><span style="flex:1">${esc(k.texto)}</span>${k.modo ? `<a class="peq" href="#/obra/${enc(obra)}/cap/${cap}?modo=${k.modo}">${esc(k.detalhe)}</a>` : `<span class="mu peq">${esc(k.detalhe)}</span>`}</div>`).join("")}</div>`}
       <div class="cartao"><div class="cab"><h2>Arquivos</h2>${okTodos ? '<span class="tag ok">Tudo conferido</span>' : ""}<span class="espaco"></span>
-          <button class="btn" id="eAbrir">${ICO.pasta}Abrir pasta</button><button class="btn pri" id="eGerar" title="Redesenha o capítulo com todas as edições e gera CBZ e PDF de prova">${ICO.atualizar}Gerar de novo com as edições</button></div>
+          <button class="btn" id="eAbrir">${ICO.pasta}Abrir pasta</button><button class="btn pri" id="eGerar" title="Aplica as suas edições e gera CBZ e PDF de prova. Não usa a IA">${ICO.atualizar}Gerar de novo com as edições</button></div>
         ${ex.arquivos.length ? `<table class="lista"><tbody>${ex.arquivos.map((f) => `<tr><td><b>${esc(f.nome)}</b><div class="mu peq">${f.tipo} · ${tam(f.tamanho)} · ${quando(f.quando)}${f.desatualizado ? ' · <span class="tag av">desatualizado, use “Gerar”</span>' : ""}</div></td>
           <td style="text-align:right"><a class="btn peq" href="/api/obras/${enc(obra)}/arquivo/${enc(f.nome)}">${ICO.baixar}Baixar</a></td></tr>`).join("")}
           <tr><td><b>Páginas em PNG</b><div class="mu peq">${ex.paginas} ${ex.paginas === 1 ? "imagem solta" : "imagens soltas"}</div></td>

@@ -23,6 +23,7 @@ páginas ─► tira (só webtoon) ─► detect ─► sfx (2ª passada) ─►
 | `kuroko/texto.py` | mede e desenha letras com HarfBuzz + FreeType: mesma largura, ligatura e kerning em Windows, Mac e Linux |
 | `kuroko/render.py` | máscara do texto, limpeza (cor lisa ou LaMa), área útil do balão, diagramação automática ou na moldura escolhida |
 | `kuroko/desenho.py` | desenha uma página inteira a partir do que foi lido, traduzido e editado; usado pelo capítulo e pelo editor |
+| `kuroko/quebra.py` | quebra de linha: respeita o Enter da pessoa, equilibra as linhas e separa sílabas em último caso |
 | `kuroko/limpa.py` | camada limpa (página sem os textos) guardada em `work/limpa/`; redesenhar não limpa de novo |
 | `kuroko/biblia.py` | resumos da obra, um por capítulo; a IA recebe só os dos capítulos anteriores |
 | `kuroko/memoria.py` | estilo da obra, correções da pessoa como exemplo no pedido e troca de termo nos capítulos ([memória](#memória)) |
@@ -153,6 +154,7 @@ A interface não traduz: ela põe a tarefa na fila e um segundo processo (`kurok
 O editor tem um segundo processo igual, só dele. Assim uma página é redesenhada em menos de um segundo mesmo com uma tradução
 longa rodando. Os dois nunca mexem no mesmo capítulo ao mesmo tempo.
 
+Gerar os arquivos com as edições (`--ia nada`) não chama a IA, e página cuja assinatura em `work/desenho.json` não mudou é aproveitada.
 Ao redesenhar uma página, o PDF de prova é refeito 3 segundos depois da última edição, para não atrasar o editor.
 
 Se o programa fechar no meio, a tarefa volta como **interrompida**. O botão **Continuar** segue do capítulo em que parou e aproveita o que já foi lido e traduzido. Nada recomeça sozinho, porque pode gastar a cota da sua IA.

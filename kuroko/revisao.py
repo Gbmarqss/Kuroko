@@ -224,6 +224,18 @@ def aplicar(res: dict, pages, work: Path, lint=None, d=None):
     return n
 
 
+def prontos(d):
+    """{(página, id): tradução} dos textos que a pessoa já resolveu no editor: a IA não precisa deles ("" = não se traduz)."""
+    out = {}
+    for k, e in d["itens"].items():
+        page, _, id_ = k.partition("#"); ac = e.get("action", "translate")
+        if e.get("apagada") or ac != "translate":
+            out[page, int(id_)] = ""
+        elif (e.get("translation") or "").strip():
+            out[page, int(id_)] = " ".join(e["translation"].split())
+    return out
+
+
 def fontes(fonts: dict, work: Path, d=None):
     """Fonte escolhida à mão no modo Letreiramento."""
     for k, ed in (d or ler(work))["itens"].items():

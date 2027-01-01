@@ -453,8 +453,11 @@ def _chunks(pages, size):
         yield cur
 
 
-def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_img=None):
-    """Capítulo em texto, em blocos de páginas. Itens com OCR ruim levam o recorte do texto."""
+def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_img=None, pedir=True, prontos=None):
+    """Capítulo em texto, em blocos de páginas. Itens com OCR ruim levam o recorte do texto.
+    pedir=False: só o que já foi respondido, sem chamar a IA. prontos = {(página, id): texto} já resolvidos pela pessoa no
+    editor ("" = não se traduz): não são pedidos, mas entram como contexto."""
+    prontos = prontos or {}
     cache = workdir / f"llm_review.json"
     if provider == "file":
         return json.loads(cache.read_text(encoding="utf-8"))
@@ -479,8 +482,10 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
         b = dict(bible or {}); b["glossary"] = glossary
 
         def montar():                        # caro (recortes e 2ª leitura do OCR): só quando a IA vai ser chamada
-            content = [{"type": "text", "text": chapter_payload(chunk, b, prev)}]
+            content = [{"type": "text", "text": chapter_payload(pedido, b, ctx)}]
             for p, it in bad:
+                if (p["page"], it["id"]) in prontos:
+                    continue
                 crop = text_crop(pages_img[p["page"]], it)
                 blk = _img_block(crop, max_side=384)
                 blk["_alt"] = (f'(sem imagem) OCR: {it["ocr"]}' if sem_latim() else
@@ -489,12 +494,16 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
             return content
         pend = workdir / f'pendente_{chunk[0]["page"]}-{chunk[-1]["page"]}.json'
         want_ids = [(p["page"], it["id"]) for p in chunk for it in p["items"]]
+        feitos = [k for k in want_ids if k in prontos]; ctx = prev + [f'{it["ocr"]} => {prontos[p["page"], it["id"]]}' for p in chunk for it in p["items"] if prontos.get((p["page"], it["id"]))]
         if ck.exists():                      # bloco já traduzido numa execução anterior: não gasta API
             out = json.loads(ck.read_text(encoding="utf-8")); _from_cache(out)
         elif any(k in old for k in want_ids):   # blocos de outro tamanho, ou páginas trocadas de lugar no editor
             out = {"items": [dict(old[k], page=k[0]) for k in want_ids if k in old], "glossary": [], "chapter_summary": ""}
             STATS["blocos_cache"] += 1
+        elif not pedir or len(feitos) == len(want_ids):
+            out = {"items": [], "glossary": [], "chapter_summary": ""}
         else:
+            pedido = [q for p in chunk if (q := dict(p, items=[it for it in p["items"] if (p["page"], it["id"]) not in prontos]))["items"]]
             content = montar()
             try:
                 STATS["recortes_imagem"] += _n_imgs(content)
@@ -505,7 +514,7 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
                 # (quem revisar grava a resposta em llm_bloco_*.json e roda de novo).
                 print(f"[llm] bloco {chunk[0]['page']}-{chunk[-1]['page']} ficou PENDENTE: {str(e)[:400]}", flush=True); FALHAS.append(str(e))
                 STATS["blocos_pendentes"] += 1
-                pend.write_text(json.dumps({"prompt": chapter_payload(chunk, b, prev), "arquivo_resposta": ck.name,
+                pend.write_text(json.dumps({"prompt": chapter_payload(pedido, b, ctx), "arquivo_resposta": ck.name,
                                             "schema": SCHEMA}, ensure_ascii=False, indent=1), encoding="utf-8")
                 out = {"items": [], "glossary": [], "chapter_summary": ""}
         # o estilo conferido é o do dia do pedido: mudar o estilo depois não faz o que já foi respondido voltar para a IA
@@ -513,7 +522,7 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
         got = [r for r in out.get("items", []) if (str(r.get("page")), r.get("id")) in want]
         for r in got:
             r["page"] = str(r["page"])
-        missing = want - {(r["page"], r["id"]) for r in got}
+        missing = want - {(r["page"], r["id"]) for r in got} - set(feitos)
         if missing and got:
             # itens novos (ex.: SFX da 2ª passada) num bloco já traduzido: pede só eles
             xk = workdir / f'llm_extra_{chunk[0]["page"]}-{chunk[-1]["page"]}.json'
@@ -525,8 +534,8 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
             pedir = missing - {(str(r["page"]), r["id"]) for r in extra}; xo = {"items": []}
             sub = [dict(p, items=[it for it in p["items"] if (p["page"], it["id"]) in pedir]) for p in chunk]
             sub = [p for p in sub if p["items"]]
-            if sub:                          # os que ainda não têm resposta (nem num pedido anterior)
-                xc = [{"type": "text", "text": chapter_payload(sub, b, prev)}]
+            if sub and pedir:                # os que ainda não têm resposta (nem num pedido anterior)
+                xc = [{"type": "text", "text": chapter_payload(sub, b, ctx)}]
                 try:
                     xo = call_llm(xc, provider); _save(xk, dict(xo, items=ja["items"] + xo.get("items", []), _estilo=b.get("estilo"))); xp.unlink(missing_ok=True)
                 except Exception as e:
@@ -563,14 +572,14 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
     return result
 
 
-def traduzir_avulsos(pages, ed, bible, workdir: Path, provider, res):
+def traduzir_avulsos(pages, ed, bible, workdir: Path, provider, res, pedir=True):
     """Caixas que o usuário mandou a IA traduzir no editor (campo "ia" = texto original a traduzir).
     Cada texto é pedido uma vez só (llm_caixas.json). Erro interrompe com o motivo: foi um pedido direto."""
     f = workdir / "llm_caixas.json"; feitas = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
     quer = {(p["page"], it["id"]): t for p in pages for it in p["items"]
             if (t := ed["itens"].get(f'{p["page"]}#{it["id"]}', {}).get("ia"))}
     falta = {k for k, t in quer.items() if feitas.get(f"{k[0]}#{k[1]}", {}).get("texto") != t}
-    if falta:
+    if falta and pedir:
         sub = [dict(p, items=[dict(it, ocr=quer[p["page"], it["id"]], ocr_conf=1.0) for it in p["items"] if (p["page"], it["id"]) in falta]) for p in pages]
         sub = [p for p in sub if p["items"]]; ate = max(p["page"] for p in sub)
         prev = [f'{r["ocr_fixed"]} => {r["translation"]}' for k, r in sorted(res.items()) if r["action"] == "translate" and k[0] <= ate]
@@ -591,7 +600,7 @@ def traduzir_avulsos(pages, ed, bible, workdir: Path, provider, res):
     return [dict(feitas[f"{k[0]}#{k[1]}"]["resposta"]) for k in quer if f"{k[0]}#{k[1]}" in feitas]
 
 
-def escalate_with_crops(flagged, pages_img, pages, bible, workdir: Path, provider="anthropic"):
+def escalate_with_crops(flagged, pages_img, pages, bible, workdir: Path, provider="anthropic", pedir=True):
     """Só os itens com needs_image ou confiança baixa vão com recorte de cena (até 512 px)."""
     empty = {"items": [], "glossary": [], "chapter_summary": ""}
     if not flagged:
@@ -603,11 +612,13 @@ def escalate_with_crops(flagged, pages_img, pages, bible, workdir: Path, provide
     f = workdir / "llm_escalate.json"
     if f.exists():                                   # mesmo conjunto já revisado: não gasta API
         old = json.loads(f.read_text(encoding="utf-8"))
-        if old.get("ids") == ids:
+        if old.get("ids") == ids or not pedir:
             _from_cache(old)
             for r in old.get("items", []):
                 r["page"] = str(r["page"])
             return old
+    if not pedir:
+        return empty
     content = [{"type": "text", "text": "Revise estes itens olhando o recorte da cena de cada um. "
                 "Corrija OCR, sentido, gênero e qualquer palavra que tenha ficado no idioma original. "
                 "Devolva só os itens listados abaixo, corrigidos.\n\n" + memoria.estilo_para_ia((bible or {}).get("estilo"))}]

@@ -7,7 +7,7 @@ import numpy as np
 from .lang import asiaticos
 from PIL import Image, ImageDraw
 from .texto import Fonte, _cor
-from . import fundo
+from . import fundo, quebra
 
 FONTS = Path(__file__).resolve().parent / "fonts"
 MIN_SIZE = 10
@@ -243,32 +243,25 @@ def cap_ratio(font_path):
     return Fonte(font_path, 1).altura("H")
 
 
-def try_layout(words, font, mask, cx, lh, max_lines=99, min_lines=1, one_per_line=False):
+def try_layout(ped, font, mask, cx, lh, max_lines=99, min_lines=1, one_per_line=False):
+    """ped: ver quebra.pedacos. Devolve [(linha, x esquerdo, x direito, y)] centradas na área, ou None."""
     ys, _ = np.nonzero(mask)
     if len(ys) == 0:
         return None
     top_m, bot_m = ys.min(), ys.max(); cy = (top_m + bot_m) / 2
-    for n in range(min_lines, min(len(words), max_lines) + 1):
+    if one_per_line:
+        ped = [(t, "\n") for t, _ in ped]
+    for n in range(max(min_lines, sum(s == "\n" for _, s in ped)), min(len(ped), max_lines) + 1):
         top = int(cy - n * lh / 2)
         if top < top_m or top + n * lh > bot_m + 1:
             return None
-        lines, i = [], 0
-        for k in range(n):
-            sp = _span(mask, top + k * lh, top + (k + 1) * lh, cx)
-            if sp is None:
-                break
-            l, r = sp; cur = ""
-            while i < len(words):
-                t = (cur + " " + words[i]).strip()
-                if font.largura(t) <= (r - l) and not (one_per_line and cur):
-                    cur = t; i += 1
-                else:
-                    break
-            if not cur:
-                break
-            lines.append((cur, l, r, top + k * lh))
-        if i == len(words) and len(lines) <= n:
-            return lines
+        sps = [_span(mask, top + k * lh, top + (k + 1) * lh, cx) for k in range(n)]
+        if None in sps:
+            sps = sps[:sps.index(None)]
+        larg = [r - l for l, r in sps]; lines = quebra.encher(ped, font, larg)
+        if lines:
+            lines = quebra.equilibrar(ped, font, larg[:len(lines)]) or lines
+            return [(t, *sps[k], top + k * lh) for k, t in enumerate(lines)]
     return None
 
 
@@ -299,10 +292,10 @@ def girada(b, giro):
     return [math.floor(cx - W), math.floor(cy - H), math.ceil(cx + W), math.ceil(cy + H)]
 
 
-def _no_quadro(texto, font_path, quadro, tam, sobra=False):
+def _no_quadro(texto, font_path, quadro, tam, sobra=False, hifen=False):
     """Texto quebrado e centralizado num retângulo. None se não couber (sobra=True devolve assim mesmo)."""
     f = Fonte(font_path, tam); lh = max(1, int(tam * 1.12)); w, h = quadro[2] - quadro[0], quadro[3] - quadro[1]
-    linhas = _wrap(texto, f, w); larg = [f.largura(l) for l in linhas]
+    linhas = quebra.quebrar(texto, f, w, hifen); larg = [f.largura(l) for l in linhas]
     tinta = [f.caixa(l, 0, k * lh) for k, l in enumerate(linhas)] or [[0, 0, 0, 0]]      # a altura da letra desenhada, não a da linha
     alto, baixo = min(t[1] for t in tinta), max(t[3] for t in tinta)
     cabe = max(larg, default=0) <= w and baixo - alto <= h + 1
@@ -313,16 +306,21 @@ def _no_quadro(texto, font_path, quadro, tam, sobra=False):
 
 
 def _maior_no_quadro(textos, font_path, quadro):
-    """O maior tamanho em que o texto cabe no retângulo; a versão curta só entra se a completa não couber."""
-    for t in textos:
+    """(texto, tamanho, separar sílabas): o maior tamanho em que o texto cabe no retângulo. A versão curta só entra se a
+    completa não couber, e separar sílabas, só se a letra ficar bem maior com isso."""
+    def maior(t, hifen):
         lo, hi = MIN_SIZE, max(MIN_SIZE, min(400, quadro[3] - quadro[1]))
-        if not _no_quadro(t, font_path, quadro, lo):
-            continue
+        if not _no_quadro(t, font_path, quadro, lo, hifen=hifen):
+            return 0
         while lo < hi:
             m = (lo + hi + 1) // 2
-            lo, hi = (m, hi) if _no_quadro(t, font_path, quadro, m) else (lo, m - 1)
-        return t, lo
-    return textos[0], MIN_SIZE
+            lo, hi = (m, hi) if _no_quadro(t, font_path, quadro, m, hifen=hifen) else (lo, m - 1)
+        return lo
+    for t in textos:
+        a, b = maior(t, False), maior(t, True)
+        if a or b:
+            return (t, b, True) if b > 1.4 * a else (t, a, False)
+    return textos[0], MIN_SIZE, True
 
 
 def _contorno(style, item, size):
@@ -355,8 +353,8 @@ def typeset(img: Image.Image, item, text_full, text_short, font_name, style, cap
     font_path = str(FONTS / font_name); forma = forma or {}; tam, quadro = forma.get("tamanho"), forma.get("quadro")
     if quadro:
         ts = [t.upper() if caps else t for t in ([text_full] + ([text_short] if text_short and text_short != text_full else []))]
-        t, size = (ts[0], tam) if tam else _maior_no_quadro(ts, font_path, quadro)
-        linhas, cabe = _no_quadro(t, font_path, quadro, size, sobra=True)
+        t, size, hifen = (ts[0], tam, not _no_quadro(ts[0], font_path, quadro, tam)) if tam else _maior_no_quadro(ts, font_path, quadro)
+        linhas, cabe = _no_quadro(t, font_path, quadro, size, sobra=True, hifen=hifen)
         return _pronto(img, item, linhas, Fonte(font_path, size), style, font_name, size, t, forma, quadro, cabe)
     mask, cx = area_mask(img, item, vizinhos)
     bw, bh = item["box"][2] - item["box"][0], item["box"][3] - item["box"][1]
@@ -383,13 +381,18 @@ def typeset(img: Image.Image, item, text_full, text_short, font_name, style, cap
     # 1º: completa até 70% do tamanho original; 2º: curta até 70%; depois as duas até o mínimo
     # japonês: o OCR lê o bloco inteiro (sem linhas), então não há nº de linhas original a respeitar
     orig_lines = 99 if vertical or item["kind"] == "text_bubble" or asiaticos(item.get("ocr")) else _orig_lines(item)
-    plan = [(t, max_size, floor, orig_lines) for t in texts] + [(t, floor - 1, MIN_SIZE, orig_lines) for t in texts] \
-         + [(t, max_size, MIN_SIZE, 99) for t in texts]
+    # separar sílabas só entra quando, sem isso, a letra ficaria pequena demais (o mesmo limite que qa.py aponta)
+    pouco = max(MIN_SIZE, math.ceil(max_size * 0.55))
+    plan = [(t, max_size, floor, orig_lines, "") for t in texts] + [(t, floor - 1, pouco, orig_lines, "") for t in texts] \
+        + [(t, max_size, pouco, orig_lines, "hifen") for t in texts] \
+        + [(t, floor - 1, MIN_SIZE, orig_lines, "hifen") for t in texts] + [(t, max_size, MIN_SIZE, 99, "hifen") for t in texts]
     if tam:
-        plan = [(text_full, tam, tam, 99)]
-    for text, hi, lo, ml in plan:
+        plan = [(text_full, tam, tam, 99, ""), (text_full, tam, tam, 99, "hifen")]
+    if "\n" in text_full.strip():          # a pessoa escolheu as quebras: só muda se a letra ficasse pequena demais
+        plan.insert(0, (text_full, tam or max_size, tam or max(MIN_SIZE, int(max_size * 0.5)), 99, "exato"))
+    for text, hi, lo, ml, modo in plan:
         t = text.upper() if caps else text
-        words = t.split()
+        words = t.split(); ped = quebra.pedacos(t, modo == "hifen", modo == "exato")
         if vertical and len(words) == 1:
             # pontuação final fica junto da última letra ("H!")
             m = re.match(r"^(.*?)([!?.…]*)$", t); core, tail = m.group(1), m.group(2)
@@ -399,20 +402,20 @@ def typeset(img: Image.Image, item, text_full, text_short, font_name, style, cap
             f = Fonte(font_path, size)
             if vertical and len(words) > 1:
                 lh = max(1, int(size * 0.95))
-                lines = try_layout(words, f, mask, cx, lh, len(words), len(words), one_per_line=True)
+                lines = try_layout([(w, "") for w in words], f, mask, cx, lh, one_per_line=True)
             else:
                 lh = max(1, int(size * 1.12))
-                lines = try_layout(words, f, mask, cx, lh, ml)
+                lines = try_layout(ped, f, mask, cx, lh, ml)
             if lines:
                 pos = [(line, l + ((r - l) - f.largura(line)) / 2, y) for line, l, r, y in lines]
                 return _pronto(img, item, pos, f, style, font_name, max_size, t, forma)
     if vertical:   # empilhado não coube: tenta na horizontal
         return typeset(img, item, text_full, text_short, font_name, style, caps, allow_vertical=False, vizinhos=vizinhos, forma=forma)
-    if tam:            # tamanho escolhido à mão: escreve mesmo passando do balão
-        t = text_full.upper() if caps else text_full; q = item.get("bubble") or item["box"]
-        linhas, _ = _no_quadro(t, font_path, q, tam, sobra=True)
-        return _pronto(img, item, linhas, Fonte(font_path, tam), style, font_name, max_size, t, forma, cabe=False)
-    return {"fit": False, "used": text_full, "font": font_name}
+    # não coube de jeito nenhum (ou o tamanho foi escolhido à mão): escreve passando do balão, marcado como "não coube".
+    # Balão vazio esconderia a fala de quem revisa.
+    t = text_full.upper() if caps else text_full; q = item.get("bubble") or item["box"]; size = tam or max(MIN_SIZE, min(floor, 14))
+    linhas, _ = _no_quadro(t, font_path, q, size, sobra=True, hifen=True)
+    return _pronto(img, item, linhas, Fonte(font_path, size), style, font_name, max_size, t, forma, cabe=False)
 
 
 def _overlap(a, b):
@@ -425,7 +428,7 @@ def typeset_note(img: Image.Image, item, text, font_name="Anton-Regular.ttf", av
     W, H = img.size
     x0, y0, x1, y1 = item["box"]; bw = x1 - x0
     size = int(min(max(18, 0.32 * min(bw, y1 - y0)), 40))
-    t = text.upper()
+    t = " ".join(text.upper().split())
     while size >= 14:
         f = Fonte(FONTS / font_name, size)
         tw = f.largura(t); bb = f.caixa(t); th = bb[3] - bb[1]
@@ -461,17 +464,6 @@ def over_art(img: Image.Image, item, pad=12):
     return not (f is not None and f.liso and fundo.apagavel(f, item["box"]))
 
 
-def _wrap(text, font, maxw):
-    lines, cur = [], ""
-    for w in text.split():
-        t = (cur + " " + w).strip()
-        if cur and font.largura(t) > maxw:
-            lines.append(cur); cur = w
-        else:
-            cur = t
-    return lines + ([cur] if cur else [])
-
-
 def caixinha(draw, r, size):
     """Fundo branco da legenda discreta."""
     draw.rounded_rectangle(r, radius=max(4, size // 3), fill=(255, 255, 255, 235), outline=(0, 0, 0, 255), width=2)
@@ -494,7 +486,7 @@ def typeset_caption(img: Image.Image, item, text, font_name, avoid=(), caps=True
                 "linhas": [[l, round(x, 2), y] for l, x, y in pos], "contorno": 0, "cor": "black", "cor_contorno": "white", "caixa": True}
 
     def cabe_em(q, size):
-        f = Fonte(FONTS / font_name, size); pad = max(5, size // 3); lines = _wrap(t, f, q[2] - q[0] - 2 * pad)
+        f = Fonte(FONTS / font_name, size); pad = max(5, size // 3); lines = quebra.quebrar(t, f, q[2] - q[0] - 2 * pad, size < 14)
         ok = max(map(f.largura, lines), default=0) <= q[2] - q[0] - 2 * pad and int(size * 1.18) * len(lines) + 2 * pad <= q[3] - q[1]
         return f, lines, ok
     q = forma.get("quadro")
@@ -506,7 +498,7 @@ def typeset_caption(img: Image.Image, item, text, font_name, avoid=(), caps=True
     size = forma.get("tamanho") or int(min(max(18, 0.02 * W), 34)); menor = min(size, 12)
     while size >= menor:
         f = Fonte(FONTS / font_name, size); pad = max(5, size // 3); lh = int(size * 1.18)
-        lines = _wrap(t, f, maxw - 2 * pad)
+        lines = quebra.quebrar(t, f, maxw - 2 * pad)
         bwid = int(max(f.largura(l) for l in lines)) + 2 * pad; bhei = lh * len(lines) + 2 * pad
         cx = (x0 + x1) / 2
         cands = [(cx - bwid / 2, y1 + 6), (cx - bwid / 2, y0 - bhei - 6), (x0 - bwid - 6, y0), (x1 + 6, y0),

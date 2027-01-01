@@ -139,7 +139,7 @@ export async function telaEditor(obra, cap, vigente) {
     const o = (i.ocr || "").toLowerCase();
     return st.d.glossario.filter((g) => g.term && o.includes(g.term.toLowerCase()));
   }
-  const usa = (g, t) => t.toLowerCase().includes((g.pt || g.translation || "").toLowerCase());
+  const usa = (g, t) => t.toLowerCase().replace(/\s+/g, " ").includes((g.pt || g.translation || "").toLowerCase());
   // depois de editar: a pessoa trocou a tradução de um termo do glossário? Oferece levar para a obra toda
   const termosVistos = new Set();
   async function verTermo(pg, id) {
@@ -197,7 +197,7 @@ export async function telaEditor(obra, cap, vigente) {
     const gl = glosDe(i), ac = acaoDe(i), id = i.id, pg = p.id, texto = ac === "translate" || ac === "pendente";
     el.innerHTML = `<div id="sugestao"></div>` + cabeca(i) + `
       <label class="campo"><span>Original</span><textarea id="fOcr" rows="2" title="Corrija se a leitura automática errou" placeholder="${st.lendo ? "Lendo o texto…" : ""}">${esc(i.editado.ocr_fixed ?? i.ocr)}</textarea></label>
-      <label class="campo"><span>Tradução</span><textarea id="fTrad" rows="4" ${texto ? "" : "disabled"}>${esc(textoAtual(i))}</textarea></label>
+      <label class="campo"><span>Tradução</span><textarea id="fTrad" rows="4" title="Enter quebra a linha no balão" ${texto ? "" : "disabled"}>${esc(textoAtual(i))}</textarea></label>
       <label class="campo"><span>Versão curta (só se a completa não couber)</span><input type="text" id="fCurta" value="${esc(curtaAtual(i))}" ${texto ? "" : "disabled"}></label>
       <label class="campo"><span>O que fazer</span><select id="fAcao"><option value="translate">Traduzir</option><option value="keep" ${ac === "keep" ? "selected" : ""}>Manter o original</option><option value="limpar" ${ac === "limpar" ? "selected" : ""}>Só apagar o original</option></select></label>
       <div class="linha" style="margin-bottom:14px"><button class="btn pri" id="fOk" title="Confirmar e ir para o próximo (Ctrl+Enter)">${ICO.visto}Confirmar</button>
@@ -238,7 +238,7 @@ export async function telaEditor(obra, cap, vigente) {
     el.innerHTML = cabeca(i) + `
       ${i.motivos.length ? `<div class="motivos ${i.conferir ? "" : "visto"}">${i.motivos.map((m) => `<div class="${m.grave ? "grave" : ""}">${esc(m.texto)}${faz(m)}</div>`).join("")}</div>` : ""}
       <div class="bloco"><div class="mu peq">Original</div><div class="orig">${esc(i.editado.ocr_fixed ?? i.ocr) || "—"}</div></div>
-      ${texto ? `<label class="campo"><span>Tradução</span><textarea id="rTrad" rows="4">${esc(atual)}</textarea></label>`
+      ${texto ? `<label class="campo"><span>Tradução</span><textarea id="rTrad" rows="4" title="Enter quebra a linha no balão">${esc(atual)}</textarea></label>`
         : `<div class="mu peq" style="margin-bottom:10px">${ac === "keep" ? "Mantém o original na página." : "Só apaga o original."} <button class="btn peq fant" id="rEd">Mudar</button></div>`}
       ${i.editado.translation != null && ia && ia !== atual ? `<div class="diff peq" style="margin:-4px 0 12px"><span class="mu">A IA tinha escrito:</span> <del>${esc(ia)}</del></div>` : ""}
       <div class="linha" style="margin-bottom:14px"><button class="btn pri" id="rApr" title="Aprovar como está e ir para o próximo (Ctrl+Enter)">${ICO.certo}Aprovar</button>
