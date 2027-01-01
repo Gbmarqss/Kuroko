@@ -56,3 +56,29 @@ def test_aprovar_tira_da_fila_e_motivo_novo_traz_de_volta(cli, isolado):
     cli.put(f"{base}/itens/001/1", json={"translation": "VOCÊ TEM 12?", "estado": "aprovado"}); assert not it()["conferir"]
     cli.put(f"{base}/itens/001/1", json={"translation": ""}); assert it()["conferir"] and it()["motivos"][0]["cod"] == "sem_traducao"      # apagou a tradução: volta, mesmo aprovado
     assert "visto" not in json.dumps([h["campo"] for h in revisao.ler(c / "work")["historico"]])
+
+
+def test_fala_curta_que_ficou_em_ingles_aparece():
+    fica = lambda o, **m: cods(o, "", acao="keep", **m)
+    for o in ("YES.", "BYE!", "PLEASE, COME ON IN!", "HOLD ON!"):
+        assert fica(o) == {"no_original"}, o
+    for o in ("AH...", "SATO-SAN...", "KUROKO.", "HNGH...", "NGH!", "?!"):
+        assert not fica(o), o
+    assert not fica("YES.", humano=True) and not fica("YES.", sfx=True)
+    assert fica("WHAT IS HIS PURPOSE IN COMING HERE?", balao=False) == {"fora_no_original"}
+    assert not fica("KUROKO DEMO", balao=False) and not fica("TRANSLATION: ANA LETTERING: BIA EDITING: CAIO", balao=False)
+
+
+def test_feminino_chutado_e_aspas_soltas():
+    vira = lambda t: cods("THANK YOU FOR IT", t)
+    for t in ("OBRIGADA POR VIR.", "ESTOU PERDIDA...", "...ENTÃO FIQUEI PREOCUPADA,", "VOCÊ TAMBÉM PARECE BEM CANSADA."):
+        assert "genero" in vira(t), t
+    for t in ("OBRIGADO POR TUDO.", "VALEU MESMO.", "ESTOU DE SAÍDA.", "A PORTA ESTÁ FECHADA.", "VOCÊ ESTÁ NA ENTRADA.", "ESTOU NA PARADA."):
+        assert "genero" not in vira(t), t
+    assert "aspas" in vira('"ERA SÓ ISSO!') and "aspas" not in vira('"ERA SÓ" ISSO!')
+
+
+def test_efeito_ambiguo_nao_vira_bicho():
+    from kuroko import sfx_br
+    r = {"action": "translate", "ocr_fixed": "TINGLE", "translation": "FORMIGA"}
+    sfx_br.apply({"kind": "text_bubble", "ocr": "TINGLE"}, r); assert r["translation"] == "ARREPIO"

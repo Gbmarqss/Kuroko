@@ -10,9 +10,9 @@ import math, re
 import cv2
 import numpy as np
 
-from .duvidas import parece_letra
+from .duvidas import palavras_de_fora, parece_letra
 from .lang import LAT, asiaticos, sem_latim
-from .ocr import _zipf, fix_glued, unknown_words
+from .ocr import fix_glued, unknown_words
 
 LETRA = re.compile(rf"[{LAT}0-9]")
 REF = {"type": "object", "properties": {"ref": {"type": "string"}, "t": {"type": "string"}}, "required": ["ref", "t"], "additionalProperties": False}
@@ -188,7 +188,7 @@ def esquecidos(pages, itens, termos=(), prontos=()):
             if k in prontos or it["kind"] != "text_bubble" or r and (r["action"] != "keep" or r.get("is_sfx") or r.get("local")):
                 continue
             o = fix_glued((r or {}).get("ocr_fixed") or it["ocr"])
-            if any(w.upper() not in nomes and _zipf(w.lower()) >= 3.5 for w in re.findall(rf"(?<![{LAT}-])[{LAT}]{{2,}}", o)):
+            if palavras_de_fora(o, nomes):
                 out.append({"page": p["page"], "id": it["id"], "ocr_fixed": o, "action": "keep", "translation": "", "short": "",
                             "confidence": .5, "needs_image": False, "note": ESQUECIDO, "is_sfx": False, "esquecido": True})
     return out

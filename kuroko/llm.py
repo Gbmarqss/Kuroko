@@ -51,7 +51,11 @@ Regras de qualidade (erros comuns, evite):
 - NADA de inglês na tradução: gagueira também se traduz ("B-BUT" -> "M-MAS", "W-WHAT" -> "O-O QUÊ").
 - Onomatopeia/interjeição: use a forma usada em mangá BR ("ARGH", "UGH" -> "ARGH", "UGH" podem ficar;
   "OUCH" -> "AI", "HUH?" -> "HÃ?", "WHOA" -> "UOU", "TSK" fica).
-- Concordância de gênero e número ("TODAS AS TESTEMUNHAS") e acentuação correta ("DEPÕE", "VOCÊ", "É").
+- O inglês não diz o gênero de quem fala: sem pista clara no texto, na bíblia ou no glossário, use forma que sirva aos dois
+  ("THANK YOU" -> "VALEU" ou "AGRADEÇO", "I'M LOST" -> "ME PERDI", "I GOT WORRIED" -> "FIQUEI COM MEDO POR ELE"). Não chute o feminino.
+- Resposta a "WOULD YOU MIND...?"/"SORRY TO...": "NOT AT ALL" aceita ("CLARO", "IMAGINA"), não recusa ("DE JEITO NENHUM").
+- O "I" do começo às vezes some na leitura: "THINK..." seguido de "...ONE OF MY MEN" é "I THINK..." ("ACHO QUE..."), não uma ordem.
+- Concordância de gênero e número, também entre balões da mesma frase ("TODAS AS TESTEMUNHAS") e acentuação correta ("DEPÕE", "VOCÊ", "É").
 - Mantenha a caixa do original: se o OCR está em maiúsculas, a tradução inteira em maiúsculas.
 Siga a bíblia e o glossário da obra quando houver. Em SFX que mistura japonês e uma legenda em
 inglês, traduza só a parte em inglês.

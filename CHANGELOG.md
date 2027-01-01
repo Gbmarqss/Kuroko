@@ -8,6 +8,10 @@
 
 - **Fala que ficava em inglês sem motivo:** se a IA deixar de fora ou esquecer uma fala dentro de um balão, o Kuroko pede de novo só ela, uma vez.
 - O leitor repetia uma letra quando partia a palavra em duas ("YES." virava "YES S.") e a IA podia descartar a fala. Corrigido.
+- Fala curta que ficou em inglês ("YES.", "BYE!") agora aparece na Revisão; antes só as de 3 palavras ou mais apareciam. Texto
+  solto fora do balão que ficou em inglês também.
+- "OBRIGADA", "ESTOU PERDIDA" e parecidos viram aviso para conferir quem fala, e a IA recebe a regra de não chutar o feminino.
+- Aviso para aspas que abrem e não fecham. "TINGLE" vira "ARREPIO", e não "FORMIGA".
 - Letra inclinada lida como símbolo ("HOLD ON!" virava "△TOH ON!") agora é percebida, e o Kuroko lê de novo de outro jeito.
 - **Aprovar tudo** diz quantos balões ainda estão no idioma original.
 
