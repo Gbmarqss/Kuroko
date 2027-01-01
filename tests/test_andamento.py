@@ -38,6 +38,11 @@ def test_ia_que_falha_vira_erro_e_nao_capitulo_pronto(fila, monkeypatch):      #
     assert not any(andamento.MARCA in l for l in j.log)
 
 
+def test_so_textos_mantidos_nao_conta_como_traduzido(fila, monkeypatch):      # noqa: F811
+    monkeypatch.setenv("MANGA_CLAUDE_BIN", "/nao/existe/claude"); f = _cap() / "work" / "llm_bloco_001-001.json"; d = json.loads(f.read_text()); d["items"][0]["action"] = "keep"; f.write_text(json.dumps(d))
+    j = fila.Job("Obra Teste", "Obra Teste", ["cap001"], "claude-code", True); fila.enfileirar(j); _esperar(j, ["erro", "concluído"]); assert j.estado == "erro" and "nenhum texto" in j.info()["etapa"]
+
+
 def test_falha_em_parte_avisa_e_deixa_pedir_o_resto(fila, monkeypatch, cli_falsa):      # noqa: F811
     import os
     bom = os.environ["MANGA_CLAUDE_BIN"]; monkeypatch.setenv("MANGA_CLAUDE_BIN", "/nao/existe/claude"); _cap()
