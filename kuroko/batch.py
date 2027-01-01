@@ -15,6 +15,7 @@ from .run import translate_chapter
 from .tira import definir, do_capitulo, preparar
 from .proof import proof_pdf
 from . import metrics
+from .andamento import passo
 
 
 def safe(s):
@@ -117,9 +118,10 @@ def main(argv=None, adiar=None):
         definir(bible, ch); tira = ambiente(bible, ch / "work", leitura)
         print(f"=== {series} — capítulo {num}" + (" (tira contínua)" if tira else ""))
         if tira:
-            preparar(ch)
+            passo("ler", 0, 0, "Juntando as imagens da tira"); preparar(ch)
         pages, review, m = translate_chapter(ch / "input", ch / "work", ch / "output", a.provider, bible, a.skip_extract,
                                              set(a.paginas.split(",")) if a.paginas else None, chap_label(num))
+        passo("arquivos")
         bible = juntar(bp, antes, bible); gravar(bp, json.dumps(bible, ensure_ascii=False, indent=1))
         cbz = package(series, num, pages, review["chapter_summary"], info["url"],
                       root / f"{safe(series)} - Cap. {chap_label(num)} [{dst_label()}].cbz")

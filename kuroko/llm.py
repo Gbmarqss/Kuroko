@@ -19,6 +19,7 @@ Provedores (MANGA_LLM_PROVIDER ou --provider):
 import base64, io, json, os, re, time
 from pathlib import Path
 from PIL import Image
+from .andamento import passo
 from .documento import gravar
 from .ocr import unknown_words, fix_glued, ocr_alt
 from .sfx_br import PROMPT_REGRA
@@ -205,9 +206,12 @@ def image_tokens(img: Image.Image, max_side):
 STATS = {}
 
 
+FALHAS = []          # por que a IA não respondeu (uma por bloco pendente)
+
+
 def reset_stats():
     """Zera as métricas (uma vez por capítulo). in/out = gasto agora; *_total = agora + o que veio do cache."""
-    STATS.clear()
+    STATS.clear(); FALHAS.clear()
     STATS.update({"calls": 0, "in": 0, "out": 0, "seconds": 0.0, "models": {}, "in_total": 0, "out_total": 0,
                   "blocos_cache": 0, "blocos_pendentes": 0, "recortes_imagem": 0, "last": {}, "usd": 0.0, "usd_total": 0.0, "modelos_total": [],
                   "falhas": 0, "in_falhas": 0, "out_falhas": 0})
@@ -463,7 +467,9 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
                 old[(str(r.get("page")), r.get("id"))] = r
         except Exception:
             pass
-    for chunk in _chunks(pages, CHUNK_ITEMS):
+    blocos = list(_chunks(pages, CHUNK_ITEMS))
+    for n, chunk in enumerate(blocos):
+        passo("ia", n, len(blocos))
         if not any(p["items"] for p in chunk):
             continue
         ck = workdir / f'llm_bloco_{chunk[0]["page"]}-{chunk[-1]["page"]}.json'
@@ -497,7 +503,7 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
             except Exception as e:
                 # API lenta/fora: não trava o lote. O bloco fica para revisão humana/Claude
                 # (quem revisar grava a resposta em llm_bloco_*.json e roda de novo).
-                print(f"[llm] bloco {chunk[0]['page']}-{chunk[-1]['page']} ficou PENDENTE: {str(e)[:120]}", flush=True)
+                print(f"[llm] bloco {chunk[0]['page']}-{chunk[-1]['page']} ficou PENDENTE: {str(e)[:400]}", flush=True); FALHAS.append(str(e))
                 STATS["blocos_pendentes"] += 1
                 pend.write_text(json.dumps({"prompt": chapter_payload(chunk, b, prev), "arquivo_resposta": ck.name,
                                             "schema": SCHEMA}, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -524,7 +530,7 @@ def review_translate(pages, bible, workdir: Path, provider="anthropic", pages_im
                 try:
                     xo = call_llm(xc, provider); _save(xk, dict(xo, items=ja["items"] + xo.get("items", []), _estilo=b.get("estilo"))); xp.unlink(missing_ok=True)
                 except Exception as e:
-                    print(f"[llm] extra {xk.name} PENDENTE: {str(e)[:120]}", flush=True)
+                    print(f"[llm] extra {xk.name} PENDENTE: {str(e)[:400]}", flush=True); FALHAS.append(str(e))
                     STATS["blocos_pendentes"] += 1
                     xp.write_text(json.dumps({"prompt": xc[0]["text"], "arquivo_resposta": xk.name,
                                               "schema": SCHEMA}, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -614,6 +620,7 @@ def escalate_with_crops(flagged, pages_img, pages, bible, workdir: Path, provide
         blk["_alt"] = f'(sem imagem) 2ª leitura do OCR: {alt}' \
                       + (f' | problema detectado: {r["note"]}' if "lint:" in r.get("note", "") else "")
         content += [{"type": "text", "text": f'[{r["page"]}#{r["id"]}] OCR: {r["ocr_fixed"]} | tradução atual: {r["translation"]}'}, blk]
+    passo("ia", 1, 1, "Conferindo os trechos difíceis")
     print(f"[llm] escalonamento: {min(20, len(flagged))} itens com recorte de cena (~{est} tokens de imagem)")
     try:
         STATS["recortes_imagem"] += _n_imgs(content)

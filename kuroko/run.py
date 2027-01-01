@@ -7,7 +7,8 @@ from functools import partial
 from .biblia import guardar_resumo, para_ia
 from .extract import process_page, refine_page
 from .llm import review_translate, escalate_with_crops, traduzir_avulsos, lint as _lint, STATS, reset_stats
-from . import metrics, desenho, edicao, memoria
+from . import metrics, desenho, edicao, llm, memoria
+from .andamento import passo
 from .desenho import guardar_respostas
 from .fontmatch import resolve_fonts
 from .lang import rtl, SRC_LANGS, DST_LANGS
@@ -30,18 +31,25 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
     Documento.montar(src, do_capitulo(work, bible)).salvar(work / "documento.json")
     pages = []
     with metrics.medir("deteccao_ocr"):
-        for p in paths:
+        for n, p in enumerate(paths):
+            passo("ler", n, len(paths))
             j = work / f"{p.stem}.json"
             if skip_extract and j.exists():
                 d = json.loads(j.read_text(encoding="utf-8"))
                 pages.append(d if only and p.stem not in only else refine_page(d, imgs[p.stem], work))
             else:
                 pages.append(process_page(p, work))
+                print(f"[ler] página {p.stem} ({n + 1} de {len(paths)}): {len(pages[-1]['items'])} textos", flush=True)
 
     # 6-7: IA (texto, em blocos) + escalonamento com recorte só para os duvidosos
     _ia = metrics.medir("ia"); _ia.__enter__()
     ctx = dict(para_ia(bible, cap), correcoes=memoria.correcoes(work)); lint = partial(_lint, estilo=bible.get("estilo"))
     review = review_translate(pages, ctx, work, provider, imgs)
+    if llm.FALHAS and provider != "manual":      # o capítulo não pode parecer pronto com as páginas no original
+        motivo = " ".join(llm.FALHAS[-1].split())[:400]
+        if not review["items"] and not only:
+            raise SystemExit(f"A IA não respondeu e nenhum texto foi traduzido. Motivo: {motivo}")
+        print(f"[falta] A IA não respondeu {len(llm.FALHAS)} parte(s) do capítulo; esses textos ficaram no original. Motivo: {motivo}", flush=True)
     res = {(r["page"], r["id"]): r for r in review["items"]}
     flagged = [r for r in review["items"] if r["action"] == "translate" and (r["needs_image"] or r["confidence"] < 0.6)]
     for r in escalate_with_crops(flagged, imgs, pages, ctx, work, provider)["items"]:
@@ -76,12 +84,14 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
     old_rep = []
     if only and (out / "relatorio.json").exists():
         old_rep = [r for r in json.loads((out / "relatorio.json").read_text(encoding="utf-8")).get("items", []) if r.get("page") not in only]
+    desenhar = [p["page"] for p in pages if not only or p["page"] in only]; passo("letrear", 0, len(desenhar))
     for p in pages:
         if only and p["page"] not in only:
             outputs.append(out / f'{p["page"]}.png'); continue
         img, linhas = desenho.desenhar(p, res, fonts, sfx_keys, imgs[p["page"]], src / origem[p["page"]], work, ed)
         report += linhas
         img.save(out / f'{p["page"]}.png', compress_level=3); outputs.append(out / f'{p["page"]}.png')
+        passo("letrear", desenhar.index(p["page"]) + 1, len(desenhar))
 
     _rd.__exit__(None, None, None)
     report = sorted(old_rep + report, key=lambda r: (r["page"], r.get("id", 9999)))

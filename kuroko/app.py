@@ -27,7 +27,16 @@ IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
 PROVEDORES = ["anthropic", "claude-code", "codex", "gemini", "openrouter", "local", "manual", "antigravity"]
 
 app = FastAPI(title="Kuroko", docs_url=None, redoc_url=None)
-app.mount("/static", StaticFiles(directory=WEB), name="static")
+
+
+class _Tela(StaticFiles):
+    """Os arquivos da interface. Sem dizer nada sobre cache, o navegador guarda a tela velha depois de uma atualização."""
+    def file_response(self, *a, **k):
+        r = super().file_response(*a, **k); r.headers["Cache-Control"] = "no-cache"; return r
+
+
+app.mount(f"/static/{config.versao()}", _Tela(directory=WEB), name="versao")      # o endereço muda com a versão: o que ficou guardado não serve mais
+app.mount("/static", _Tela(directory=WEB), name="static")
 PORTA = {"n": 8765}
 VIVOS = {"n": 0, "janela": False, "sair": None, "tema": None}          # janelas abertas; janela = rodando como programa instalado (janela.py)
 JAPONES = {"estado": "", "linha": ""}
@@ -174,6 +183,13 @@ def abrir_janela():
 @app.post("/api/medir")
 def medir():
     return _estudio("medir")
+
+
+@app.post("/api/ia/{provedor}/testar")
+def testar_ia(provedor: str):
+    if provedor not in PROVEDORES or provedor == "manual":
+        raise HTTPException(400, "provedor inválido")
+    return _estudio("testar_ia", provedor=provedor)
 
 
 @app.get("/api/japones")
@@ -626,8 +642,10 @@ def _job(jid) -> Job:
 
 
 @app.get("/api/jobs")
-def jobs():
-    return [j.info() for j in JOBS.values()][-30:]
+def jobs(ativos: bool = False):
+    """ativos: só o que está andando, sem o registro (a barra do topo pergunta a toda hora)."""
+    js = list(JOBS.values())[-30:]
+    return [{k: v for k, v in j.info().items() if k != "log"} for j in js if j.estado in fila.ATIVOS] if ativos else [j.info() for j in js]
 
 
 @app.get("/api/jobs/{jid}")
@@ -643,7 +661,7 @@ def cancelar(jid: str):
 @app.post("/api/jobs/{jid}/retomar")
 def retomar(jid: str):
     j = _job(jid); raiz = pasta_obra(j.obra)
-    if not all((raiz / "capitulos" / c / "input").exists() for c in j.caps[j.feitos:]):
+    if not all((raiz / "capitulos" / c / "input").exists() for c in j.caps[0 if j.aviso else j.feitos:]):
         raise HTTPException(409, "um capítulo desta tarefa foi apagado")
     return fila.retomar(j)
 
@@ -1172,7 +1190,8 @@ def abrir_pasta(obra: str):
 
 @app.get("/")
 def index():
-    return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
+    h = (WEB / "index.html").read_text(encoding="utf-8").replace("/static/", f"/static/{config.versao()}/")
+    return HTMLResponse(h, headers={"Cache-Control": "no-cache"})
 
 
 def main(argv=None):

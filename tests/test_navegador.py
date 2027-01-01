@@ -196,3 +196,32 @@ def test_kuroko_pro(tela, monkeypatch):
     if pasta:
         t.screenshot(path=f"{pasta}/pro2.png")
     t.click("#bLicX"); t.click('#modal [data-r="ok"]'); t.wait_for_selector("#bLic")
+
+
+def test_andamento_a_vista(tela, monkeypatch):
+    """Etapa, contagem e porcentagem em qualquer tela; falha em vermelho com o motivo; falta de texto com o botão de pedir o resto."""
+    from kuroko import andamento, app, fila
+    t = tela; pronto(t); base = t.url.split("#")[0]; vai = threading.Semaphore(0); fim = {"cod": 1, "linhas": []}; pasta = os.environ.get("KUROKO_FOTOS")
+    foto = lambda n: pasta and t.screenshot(path=f"{pasta}/{n}.png")
+
+    def rodar(jid, args, env, linha, cancelado, passo=None, **k):
+        for f, a, b in (("ler", 7, 20), ("ia", 1, 3), ("letrear", 5, 20)):
+            passo(andamento.MARCA + json.dumps({"fase": f, "feito": a, "total": b, "texto": ""})); linha(f"[{f}] linha do registro"); vai.acquire(timeout=30)
+        for l in fim["linhas"]:
+            linha(l)
+        return fim["cod"]
+    monkeypatch.setattr(fila.OPERARIO, "rodar", rodar); fila.JOBS.clear()
+    monkeypatch.setattr(app, "estado_provedores", lambda conferir=False: [{"id": "codex", "nome": "ChatGPT (Codex CLI)", "tipo": "login", "pronto": True, "detalhe": "0.1"}])
+    try:
+        t.goto(base + "#/obra/Obra Teste"); t.wait_for_selector("#bTrad"); t.check("#todos"); fim["linhas"] = ["A IA não respondeu e nenhum texto foi traduzido. Motivo: codex saiu da conta"]
+        t.click("#bTrad"); t.wait_for_selector(".passos .atual:has-text('Ler as páginas')"); assert "Página 8 de 20" in t.inner_text("#fila") and t.inner_text("#fila .pct") == "16%"; foto("ler")
+        t.click("#fila summary"); t.wait_for_timeout(1800); assert t.locator("#fila details[open]").count() == 1           # o registro aberto não se fecha sozinho
+        t.click(".logo"); t.wait_for_selector("#bAnda:has-text('Traduzindo 16%')"); foto("inicio"); vai.release(); t.wait_for_selector("#bAnda:has-text('Traduzindo 55%')"); t.click("#bAnda")
+        t.wait_for_selector(".passos .atual:has-text('Traduzir')"); assert t.locator(".passos .feito").count() == 1; vai.release(); t.wait_for_selector("#fila :text('5 de 20 páginas prontas')"); foto("letrear"); vai.release()
+        t.wait_for_selector("#fila .erro-txt:has-text('codex saiu da conta')"); foto("erro"); assert t.locator("#bAnda").is_hidden()
+        fim.update(cod=0, linhas=["[falta] A IA não respondeu 1 parte(s) do capítulo; esses textos ficaram no original. Motivo: limite do plano", "=== pronto em 1s"]); [vai.release() for _ in range(3)]
+        t.click("#fila button:has-text('Tentar de novo')"); t.wait_for_selector("#fila .alerta-txt:has-text('limite do plano')"); foto("falta")
+        fim["linhas"] = ["=== pronto em 1s"]; [vai.release() for _ in range(3)]; t.click("#fila button:has-text('Pedir o que faltou')"); t.wait_for_selector("#fila .tag.ok:has-text('concluído')"); assert t.locator("#fila .alerta-txt").count() == 0
+        t.route("**/testar", lambda r: r.fulfill(json={"texto": "BOM DIA! DORMIU BEM?", "segundos": 6.2})); t.goto(base + "#/ajustes"); t.click("[data-testar=codex]"); t.wait_for_selector(".ok-txt:has-text('BOM DIA! DORMIU BEM?')"); foto("testar")
+    finally:
+        [vai.release() for _ in range(9)]; fila.JOBS.clear()

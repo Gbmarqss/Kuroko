@@ -1,5 +1,5 @@
 """O que o editor pede e precisa dos modelos ou do desenho. Roda no processo próprio dele (operario.py)."""
-import json, os
+import json, os, time
 from pathlib import Path
 
 from . import batch, desenho, edicao, revisao
@@ -49,4 +49,22 @@ def medir():
     return [{"id": device.CURTO[p], "nome": device.NOME[p], "ms": ms and round(ms)} for p, ms in device.medir()]
 
 
-FUNCOES = {"desenhar": desenhar, "ler_caixa": ler_caixa, "psd": psd, "medir": medir}
+def testar_ia(provedor):
+    """Manda uma fala curta pelo mesmo caminho da tradução. Devolve o que voltou e quanto demorou."""
+    from . import config, llm, provedores as pv
+    config.aplicar_env(); os.environ.update(MANGA_TRIES="1", MANGA_TIMEOUT="180", MANGA_SRC_LANG="en", MANGA_DST_LANG="pt-br")
+    pag = [{"page": "001", "items": [{"id": 1, "kind": "text_bubble", "ocr": "GOOD MORNING! DID YOU SLEEP WELL?", "ocr_conf": 0.99}]}]
+    ini, antes, pv.TIMEOUT = time.time(), pv.TIMEOUT, 180; llm.reset_stats()
+    try:
+        r = llm.call_llm([{"type": "text", "text": llm.chapter_payload(pag, {})}], provedor)
+        texto = next((i["translation"] for i in r.get("items", []) if i.get("translation")), "")
+    except Exception as e:
+        raise ValueError(" ".join(str(e).split())[:400] or type(e).__name__)
+    finally:
+        pv.TIMEOUT = antes
+    if not texto:
+        raise ValueError("a IA respondeu, mas não devolveu a tradução")
+    return {"texto": texto, "segundos": round(time.time() - ini, 1)}
+
+
+FUNCOES = {"testar_ia": testar_ia, "desenhar": desenhar, "ler_caixa": ler_caixa, "psd": psd, "medir": medir}

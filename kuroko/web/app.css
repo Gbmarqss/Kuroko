@@ -83,6 +83,12 @@ table.lista { width: 100%; border-collapse: collapse; }
 .prov .nome { font-weight: 600; } .prov .acoes { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
 .prov input[type=radio] { margin-top: 3px; accent-color: var(--ac); }
 .barra { height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; } .barra > i { display: block; height: 100%; background: var(--ac); transition: width .3s; }
+.passos { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 4px; padding: 0; font-size: 12px; color: var(--mu); }
+.passos li { display: flex; align-items: center; gap: 4px; } .passos li.feito { color: var(--ok); } .passos li.atual { color: var(--tx); font-weight: 600; }
+.passos li.atual::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ac); animation: pulsa 1.4s ease-in-out infinite; } .passos svg { width: 14px; height: 14px; }
+@keyframes pulsa { 50% { opacity: .3; } } @media (prefers-reduced-motion: reduce) { .passos li.atual::before { animation: none; } }
+.pct { font-variant-numeric: tabular-nums; } .ok-txt { color: var(--ok); } .alerta-txt { color: var(--warn); margin-top: 6px; } .erro-txt { overflow-wrap: anywhere; }
+.andando { font-variant-numeric: tabular-nums; } .anel { width: 14px; height: 14px; border-radius: 50%; background: conic-gradient(var(--ac) calc(var(--p) * 1%), var(--bd) 0); mask: radial-gradient(circle, transparent 4px, #000 4.5px); }
 .log { max-height: 180px; overflow: auto; background: var(--bg); border: 1px solid var(--bd); border-radius: 6px; padding: 8px; white-space: pre-wrap; margin-top: 8px; }
 .soltar { border: 1.5px dashed var(--bd); border-radius: 8px; padding: 22px; text-align: center; color: var(--mu); cursor: pointer; }
 .soltar.sobre { border-color: var(--ac); background: var(--acSoft); color: var(--tx); }

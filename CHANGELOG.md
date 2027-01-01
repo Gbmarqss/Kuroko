@@ -1,11 +1,15 @@
 # Mudanças
 
-## 1.1.0
+## 1.1.1
+
+A 1.1.0 não chegou a ser publicada; tudo dela está aqui.
 
 **Quem tem a 1.0.0 precisa baixar e instalar esta à mão uma vez.** As próximas chegam pelo botão, dentro do programa. Suas obras e configurações continuam no lugar.
 
 ### Corrigido
 
+- **A tela antiga continuava aparecendo depois de atualizar.** A janela guardava a interface da versão anterior.
+- **Tradução que falhou parecia pronta.** Se a IA não responde, a tarefa agora termina em erro, com o motivo. Se faltou só uma parte, aparece um aviso e um botão para pedir o que faltou.
 - **O Kuroko não traduzia em alguns Windows** e mostrava `INVALID_ARGUMENT` ao abrir o `detector.onnx`. Ele não depende mais dos atalhos que o Windows recusava, e um modelo estragado é baixado de novo sozinho.
 - A janela podia voltar em branco depois de minimizada.
 - O programa podia falhar ao abrir se lesse as configurações enquanto elas eram gravadas.
@@ -13,6 +17,8 @@
 
 ### Novo
 
+- **Andamento de verdade:** etapa atual, página em que está, porcentagem e tempo que falta. Uma indicação no topo acompanha a tradução em qualquer tela.
+- **Testar a IA** em Ajustes: manda uma fala curta e mostra a resposta ou o erro.
 - **Atualização automática:** um aviso no topo quando sai versão nova. Um clique baixa, outro reinicia já atualizado. O arquivo é conferido antes de instalar, e nada acontece no meio de uma tradução. Dá para desligar.
 - **Interface refeita:** ícones do Windows (Fluent) e controles próprios no lugar dos do navegador.
 - **Início** virou uma estante com capas, e as opções de IA e da máquina foram para **Ajustes**.
