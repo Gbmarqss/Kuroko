@@ -7,8 +7,9 @@ const prende = (v, a, b) => Math.max(a, Math.min(v, b));
 // põe el junto de r, do lado que couber
 export function encostar(el, r, folga = 6) {
   const b = el.getBoundingClientRect(), baixo = r.bottom + folga + b.height <= innerHeight - 6;
-  el.style.left = `${prende(r.left + r.width / 2 - b.width / 2, 6, innerWidth - b.width - 6)}px`;
-  el.style.top = `${baixo ? r.bottom + folga : Math.max(6, r.top - folga - b.height)}px`;
+  const z = +document.documentElement.style.zoom || 1;
+  el.style.left = `${prende(r.left + r.width / 2 - b.width / 2, 6, innerWidth - b.width - 6) / z}px`;
+  el.style.top = `${(baixo ? r.bottom + folga : Math.max(6, r.top - folga - b.height)) / z}px`;
 }
 
 // ---------------------------------------------------------------- dicas: o title vira uma dica nossa, com o atalho separado

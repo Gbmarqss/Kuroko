@@ -183,7 +183,7 @@ def _ler(arq, padrao):
 
 
 # ------------------------------------------------------------------ página que não mudou não é desenhada de novo
-VERSAO = 1      # aumente quando o letreiramento mudar: todas as páginas são redesenhadas na próxima vez
+VERSAO = 2      # aumente quando o letreiramento mudar: todas as páginas são redesenhadas na próxima vez
 
 
 def assinatura(p, res, fonts, sfx_keys, origem: Path, ed):

@@ -48,6 +48,23 @@ Ao escolher uma pasta, o Windows pode pedir confirmação; ao arrastar, não ped
 Aprovar é opcional e nunca impede de exportar. Serve para você ou a equipe saber o que já foi visto: editar uma página tira a
 aprovação só dela, e só o texto que mudou volta para a fila. Quem trabalha em equipe ainda pode aprovar página por página, no modo QC.
 
+### Pasta de exportação
+
+Em **Ajustes > Exportar**, escolha a pasta que recebe os capítulos prontos: outro disco, pasta sincronizada ou pasta da rede (`\\servidor\obras`).
+Cada obra ganha a sua subpasta. O que vai também se escolhe ali: CBZ, PDF ou PNG. Para uma obra ir a outro lugar, use o menu "..." dela > **Pasta de exportação**.
+
+Na tela da obra, marque os capítulos e use **Exportar selecionados**, ou **Exportar aprovados**. O arquivo só aparece na pasta quando está inteiro. Se a rede cair, o capítulo fica
+marcado com o motivo e os outros continuam. Os arquivos também ficam na biblioteca.
+
+### Preferências
+
+**Ajustes > Editor e tela** guarda o tamanho da interface, o modo em que o capítulo abre, a vista da Revisão (por exemplo, sempre lado a lado), a vista dos outros modos e se o
+contorno das caixas aparece. "A última vista usada" lembra a de cada modo.
+
+### Balão sem tradução
+
+Na Revisão, apague a tradução e escolha o que fica no balão: **Sem texto** (o original é apagado) ou **Com o original**. Depois é só aprovar.
+
 ## Modos do editor
 
 Um modo por função da equipe. O painel da direita mostra só o que aquela pessoa precisa.
@@ -102,6 +119,7 @@ Os atalhos ficam nas dicas dos botões e na janela **?**, não escritos nos bot�
 |---|---|
 | Confirmar e ir ao próximo texto | `Ctrl+Enter` |
 | Começar a editar a tradução | `Enter` |
+| Abrir a auditoria, em qualquer tela | `Ctrl+Shift+S` |
 | Próximo / anterior texto | `J` / `K` |
 | Próxima / anterior página | `]` / `[` |
 | Modos Tradução, Revisão, Letreiramento, QC | `1` `2` `3` `4` |
@@ -120,6 +138,24 @@ Os atalhos ficam nas dicas dos botões e na janela **?**, não escritos nos bot�
 | Atalhos | `?` |
 
 Tema claro e escuro no botão ☀/☾ do canto (segue o sistema na primeira vez).
+
+## Auditoria
+
+`Ctrl+Shift+S` abre e fecha o painel em qualquer tela (também em Ajustes > Esta máquina). Ele só mede enquanto está aberto.
+
+| Coluna | O que mostra |
+|---|---|
+| Computador | processador, memória, espaço livre no disco da biblioteca, tamanho da biblioteca e dos modelos |
+| Kuroko | processador e memória de cada parte: interface, tradução, editor, programa da IA e janela |
+| IA hoje | pedidos, falhas, tokens, imagens, tempo de espera, custo e limite do plano |
+| Erros e avisos | os últimos, com o detalhe ao clicar |
+
+Na pasta de configuração (`%APPDATA%\kuroko` no Windows, `~/.config/kuroko` nos outros) ficam:
+
+- `registros/erros.log`: falhas da interface, das tarefas e da IA. Cada arquivo tem até 500 KB e ficam três antigos. Chaves, e-mails e o caminho da sua pasta pessoal são retirados antes de gravar. O nome da obra aparece.
+- `uso-ia.jsonl`: uma linha por pedido à IA, com modelo, tokens, tempo e custo. O texto do mangá não é guardado ali.
+
+Nada disso sai do computador.
 
 ## O que o Kuroko aprende com você
 

@@ -31,6 +31,12 @@ def _limpo(t):
     return " ".join(re.findall(r"\w+", t.upper()))
 
 
+def parece_letra(texto):
+    """"100 111" no meio de uma fala: I, L, O e G lidos como número ("I'LL GO!"). Um "100" sozinho é número mesmo. Devolve o trecho, ou ""."""
+    t = texto or ""; m = re.search(r"(?<![\w.,$%])(?:[01]{2,}(?:[ '!]+[01]{2,})+|1{3,})(?![\w%]|[.,]\d)", t)
+    return m[0].strip(" ,.'!") if m and len(re.findall(r"[A-Za-z]", t)) >= 3 else ""
+
+
 def _numeros(t):
     """Números que têm de aparecer iguais na tradução. Fica fora o que muda de forma: 10万 (100 mil), 11月 (novembro), 120O (leitura)."""
     t = re.sub(r"(?<=\d)[.,\s](?=\d{3}(?!\d))", "", unicodedata.normalize("NFKC", t or ""))
@@ -117,7 +123,11 @@ def motivos(i, glossario=(), repetidos=None, letra=0, de="en", para="pt-br"):
         return out
     faltam = [n for n in _numeros(o) if not _tem_numero(n, t, para)]
     if faltam:
-        por("numero:" + faltam[0], f"o número {faltam[0]} não está na tradução")
+        letras = parece_letra(o)
+        if letras and letras.replace(" ", "") == faltam[0]:
+            por("leitura", f"“{letras}” pode ser letra lida como número: veja no balão se falta uma fala")
+        else:
+            por("numero:" + faltam[0], f"o número {faltam[0]} não está na tradução")
     if ("?" in unicodedata.normalize("NFKC", o)) and "?" not in t:
         por("pergunta", "o original é uma pergunta")
     if de in _NEGA and para in _NEGA and _NEGA[de].search(o) and not _NEGA_SOLTA.search(o) and not _NEGA[para].search(t):
@@ -132,7 +142,7 @@ def motivos(i, glossario=(), repetidos=None, letra=0, de="en", para="pt-br"):
     if repetidos and (usual := repetidos.get(_limpo(o))) and _limpo(usual) != _limpo(t):
         por("diferente", f"a mesma fala está de outro jeito no capítulo: “{usual}”", usar=usual)
     bruto = i.get("bruto") or ""
-    if len(_limpo(o)) >= 8 and bruto and difflib.SequenceMatcher(None, _limpo(bruto).replace(" ", ""), _limpo(o).replace(" ", ""), autojunk=False).ratio() < .6:
+    if len(_limpo(o)) >= 8 and bruto and not any(m["cod"] == "leitura" for m in out) and difflib.SequenceMatcher(None, _limpo(bruto).replace(" ", ""), _limpo(o).replace(" ", ""), autojunk=False).ratio() < .6:
         por("leitura", "leitura do original incerta")
     return out
 

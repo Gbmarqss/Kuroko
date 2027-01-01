@@ -91,6 +91,7 @@ def _sem_alt(b):
 
 # ------------------------------------------------------------------ Claude Code
 def call_claude_code(content, system, schema, escalate=False):
+    from .limites import LimiteIA
     from .llm import _uso, _parse_json
     b = binario("claude")
     if not b:
@@ -106,7 +107,7 @@ def call_claude_code(content, system, schema, escalate=False):
     with tempfile.TemporaryDirectory(prefix="kuroko-cc-") as cwd:
         r = subprocess.run(cmd, input=json.dumps(msg) + "\n", capture_output=True, text=True, encoding="utf-8", errors="replace", **SEM_TERMINAL,
                            timeout=TIMEOUT, cwd=cwd, env=_env_limpo())
-    res = None
+    res = barrado = None
     for linha in r.stdout.splitlines():
         try:
             ev = json.loads(linha)
@@ -114,6 +115,10 @@ def call_claude_code(content, system, schema, escalate=False):
             continue
         if ev.get("type") == "result":
             res = ev
+        elif ev.get("type") == "rate_limit_event":
+            lim = ev.get("rate_limit_info") or {}; barrado = lim if lim.get("status") == "rejected" else None
+    if barrado and (not res or res.get("is_error")):          # com uso extra ligado, ele avisa e responde assim mesmo
+        raise LimiteIA("claude-code", str((res or {}).get("result") or "")[:300], barrado.get("resetsAt"))
     if not res:
         raise RuntimeError(f"Claude Code não respondeu (código {r.returncode}): {(r.stderr or r.stdout)[-300:]}")
     if res.get("is_error"):
@@ -151,7 +156,7 @@ def call_codex(content, system, schema, escalate=False):
         r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", **SEM_TERMINAL, timeout=TIMEOUT, cwd=cwd, env=_env_limpo())
         saida = (d / "resposta.json").read_text(encoding="utf-8") if (d / "resposta.json").exists() else ""
     if r.returncode != 0 and not saida:
-        raise RuntimeError(f"Codex falhou (código {r.returncode}): {(r.stderr or r.stdout)[-300:]}")
+        raise RuntimeError(f"Codex falhou (código {r.returncode}): {(r.stderr or r.stdout)[-600:]}")
     data = _parse_json(saida or r.stdout)
     _uso(0, 0, f"codex:{CODEX_MODEL or 'padrão'}", time.time() - t)   # o Codex não informa tokens aqui
     return data

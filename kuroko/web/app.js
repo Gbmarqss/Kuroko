@@ -1,6 +1,7 @@
 // Kuroko — interface local (sem build). Rotas e telas Início, Obra e Exportar; o editor fica em editor.js.
-import { $, $$, esc, enc, LANGS, ETAPA, api, aviso, modal, fecharModal, perguntar, menu, escolherArquivos, trocarTermo, ligarTema, verVersao, janelaVersao, atualizando, topo, quando, ICO, passos, duracao, capsDe, verAndando } from "./comum.js";
+import { $, $$, esc, enc, LANGS, ETAPA, api, aviso, modal, fecharModal, perguntar, menu, escolherArquivos, trocarTermo, ligarTema, verVersao, janelaVersao, atualizando, topo, quando, ICO, passos, duracao, capsDe, verAndando, pref, mudarPref, medidores, campoPasta, ligarPasta, caixasTipos, tiposMarcados, aHora } from "./comum.js";
 import { telaEditor, saindo } from "./editor.js";
+import { alternarAuditoria } from "./auditoria.js";
 import { importar, areaDeSoltar, ligarArea, soltarNaTela } from "./importar.js";
 
 // ---------------------------------------------------------------- roteamento
@@ -29,6 +30,21 @@ api("/api/app").then((a) => a.janela && navigator.locks.request("kuroko-vivo", (
   s.onerror = () => { clearTimeout(caiu); caiu = setTimeout(async () => { try { await api("/api/app"); } catch { if (!atualizando) modal(`<h2>O Kuroko foi encerrado</h2><p>O que você fez está salvo. Abra de novo pelo atalho.</p>`); } }, 4000); };
 }))).catch(() => {});
 verAndando(); setInterval(verAndando, 2500); setTimeout(verVersao, 9000); setInterval(verVersao, 1800e3);      // quem pergunta ao GitHub é o servidor, uma vez a cada seis horas
+
+// ---------------------------------------------------------------- o limite da IA acabou no meio
+const PAGAS = ["openrouter", "anthropic"], outrasIAs = (sis, atual) => sis.provedores.filter((p) => p.pronto && !["manual", atual].includes(p.id));
+const cartaoLimite = (j) => { const l = j.limite, volta = l.volta && l.volta * 1000 > Date.now(); return `<div class="limite">${ICO.alerta}<div><b>${esc(l.texto)}</b>
+  <div class="mu">${l.esperar ? `Continua sozinho ${aHora(l.tentar)}, com o Kuroko aberto.` : "O que já foi lido e traduzido está guardado."}</div>
+  <div class="linha">${l.esperar ? `<button class="btn peq" data-retomar="${j.id}">Tentar agora</button>` : `<button class="btn peq pri" data-lim="esperar" data-j="${j.id}">${volta ? `Esperar e continuar ${aHora(l.volta)}` : "Esperar e tentar a cada 30 min"}</button>`}
+    <button class="btn peq" data-lim="trocar" data-j="${j.id}">Trocar de IA</button>${l.esperar ? "" : `<button class="btn peq fant" data-retomar="${j.id}">Tentar agora</button>`}<button class="btn peq fant" data-lim="parar" data-j="${j.id}">Parar</button></div></div></div>`; };
+function ligarLimite(js, sis, depois) {
+  $$("[data-lim]").forEach((b) => (b.onclick = () => {
+    const j = js.find((x) => x.id === b.dataset.j), manda = async (body) => { try { await api(`/api/jobs/${j.id}/limite`, { method: "POST", body }); } catch (e) { aviso(e.message, true); } depois(); };
+    if (b.dataset.lim !== "trocar") return manda({ acao: b.dataset.lim });
+    const r = b.getBoundingClientRect(), ias = outrasIAs(sis, j.provedor);
+    menu(r.left, r.bottom + 6, ias.length ? ias.map((p) => [`${p.nome}${PAGAS.includes(p.id) ? " (cobra por uso)" : ""}`, () => manda({ acao: "trocar", provedor: p.id }), false, "ia"]) : [["Conectar outra IA em Ajustes", () => (location.hash = "#/ajustes"), false, "ajustes"]]);
+  }));
+}
 
 // ================================================================ INÍCIO
 const capa = (o) => `<span class="capa">${o.capa ? `<img src="${esc(o.capa)}" alt="" loading="lazy">` : `<i>${esc([...o.nome][0] || "")}</i>`}</span>`;
@@ -70,6 +86,9 @@ function janelaPro(lic, qual) {
 }
 
 // ================================================================ AJUSTES
+const VISTAS = [["ultima", "A última vista usada"], ["lado", "Lado a lado"], ["trad", "Só a tradução"], ["orig", "Só o original"]];
+const MODELOS = {};         // o que cada IA oferece, guardado enquanto o programa está aberto
+const listaModelos = (p, sis) => { const ms = (MODELOS[p] || []).map((m) => [m.id, esc(m.nome)]), eu = sis.modelos[p]; return [["", "Automático"], ...ms, ...(eu && !ms.some(([id]) => id === eu) ? [[eu, eu]] : [])]; };
 let testando = false;      // a tela não se refaz no meio de um teste da IA
 async function telaAjustes(n) {
   const [sis, lic] = await Promise.all([api("/api/sistema"), api("/api/licenca")]);
@@ -84,6 +103,7 @@ async function telaAjustes(n) {
         <div class="mu peq">${esc(p.detalhe)}</div>
         ${p.nota ? `<div class="mu peq" style="margin-top:2px">${esc(p.nota)}</div>` : ""}
         <div class="acoes">${p.pronto && p.id !== "manual" ? `<button class="btn peq" data-testar="${p.id}" title="Manda uma fala curta e mostra a resposta. Gasta muito pouco da sua cota.">Testar</button>` : ""}${acoesProv(p)}</div><div class="mu peq" data-teste="${p.id}" aria-live="polite"></div>
+        ${p.pronto && p.id !== "manual" ? `<div class="ajuste" style="padding-bottom:0"><span class="peq">Modelo</span><select data-modelo="${p.id}" aria-label="Modelo de ${esc(p.nome)}">${ops(listaModelos(p.id, sis), sis.modelos[p.id] || "")}</select></div><div data-uso="${p.id}"></div>` : ""}
       </div>
     </div>`;
   // à vista: a escolhida e as prontas. O MCP está sempre "pronto", mas só interessa a quem já usa
@@ -91,13 +111,25 @@ async function telaAjustes(n) {
   const nenhuma = !vista.some((p) => p.pronto), gpu = sis.aceleradores.filter((a) => a.id !== "CPUExecutionProvider");
   $("#app").innerHTML = topo('<a href="#/">Início</a> / <b>Ajustes</b>') + `<div class="pagina"><div class="miolo estreito">
       <div class="cartao"><h2>${ICO.ia}Quem traduz</h2>${vista.map(prov).join("")}
-        ${resto.length ? `<details ${nenhuma ? "open" : ""}><summary class="mais-prov">Conectar outra</summary>${resto.map(prov).join("")}</details>` : ""}</div>
+        ${resto.length ? `<details ${nenhuma ? "open" : ""}><summary class="mais-prov">Conectar outra</summary>${resto.map(prov).join("")}</details>` : ""}
+        <label class="campo" style="margin-top:12px" title="A IA recebe só texto. O recorte de um balão vai junto quando o programa não conseguiu ler"><span>Mostrar imagem à IA</span><select id="imgs">${ops([["auto", "Só o balão que não deu para ler"], ["nunca", "Nunca (gasta menos)"]], sis.imagens)}</select></label>
+        <label class="campo"><span>Quando o limite da IA acabar</span><select id="limA">${ops([["perguntar", "Parar e me perguntar"], ["esperar", "Esperar voltar e continuar"], ["trocar", "Trocar de IA sozinho"]], sis.limite.acao)}</select></label><div id="limI"></div></div>
+      <div class="cartao"><h2>${ICO.lapis}Editor e tela</h2>
+        ${[["interface", "Tamanho da interface", [["90", "90%"], ["100", "100%"], ["110", "110%"], ["125", "125%"], ["150", "150%"]]],
+          ["abrir", "Abrir o capítulo em", [["ultimo", "O último modo usado"], ["trad", "Tradução"], ["rev", "Revisão"], ["let", "Letreiramento"], ["qc", "QC"]]],
+          ["vista_rev", "Ao revisar, mostrar", VISTAS], ["vista", "Nos outros modos, mostrar", VISTAS],
+          ["caixas", "Contorno das caixas", [["sim", "Mostrar"], ["nao", "Esconder"]]]]
+          .map(([k, nome, op]) => `<label class="ajuste"><span>${nome}</span><select data-pref="${k}">${ops(op, pref(k))}</select></label>`).join("")}</div>
+      <div class="cartao"><h2>${ICO.exportar}Exportar</h2>
+        <div class="campo"><span>Pasta de exportação</span>${campoPasta("pExp", sis.pasta_exportar, "Ex.: D:\\Mangás ou \\\\servidor\\obras")}</div>
+        <div class="mu peq" style="margin:-5px 0 12px">Cada obra ganha uma subpasta. Pode ser pasta da rede. Em branco, os arquivos ficam na biblioteca.</div>
+        <div class="campo"><span>O que enviar para a pasta</span>${caixasTipos(pref("tipos"))}</div></div>
       <div class="cartao"><h2>${ICO.maquina}Esta máquina</h2>
         ${gpu.length ? `<label class="campo"><span>Achar balões e limpar a arte com</span><select id="disp" ${sis.fixo ? 'disabled title="Definido por MANGA_DEVICE"' : ""}>${ops([["auto", "Automático (placa de vídeo, se funcionar)"], ["cpu", "Processador"]], sis.escolhido)}</select></label>
           <div class="linha"><span class="mu peq" id="medida">${gpu.map((a) => esc(a.nome)).join(" · ")}</span><span class="espaco"></span>${sis.fixo ? "" : '<button class="btn peq" id="bMedir" title="Mede as duas opções nesta máquina e fica com a mais rápida">Testar velocidade</button>'}</div>`
         : '<div>Usa o processador (sem placa de vídeo compatível).</div>'}
         <div class="mu peq" style="margin-top:8px">Biblioteca: <span class="mono">${esc(sis.biblioteca)}</span></div>
-        <div class="linha" style="margin-top:4px"><span class="mu peq">Kuroko ${esc(sis.versao)}</span><span class="espaco"></span><button class="btn peq fant" id="bVer">${ICO.atualizar}Procurar atualização</button></div>
+        <div class="linha" style="margin-top:4px"><span class="mu peq">Kuroko ${esc(sis.versao)}</span><span class="espaco"></span><button class="btn peq fant" id="bAud" title="Consumo da máquina e da IA, e os últimos erros (Ctrl+Shift+S)">${ICO.maquina}Auditoria</button><button class="btn peq fant" id="bVer">${ICO.atualizar}Procurar atualização</button></div>
       </div>${lic.venda ? `<div class="cartao"><h2>${ICO.chave}Kuroko Pro</h2><div class="linha"><span>${lic.licenca ? `${esc(lic.licenca.nome)}<span class="mu peq"> · ${lic.licenca.ate ? `${lic.licenca.vencida ? "venceu" : "vale até"} ${dia(lic.licenca.ate)}` : "sem prazo"}</span>` : '<span class="mu">Sem licença neste computador.</span>'}</span>
         <span class="espaco"></span>${lic.liberado ? '<button class="btn peq perigo" id="bLicX">Remover deste computador</button>' : '<button class="btn peq" id="bLic">Ativar licença</button>'}</div></div>` : ""}</div></div>`;
   ligarTema();
@@ -115,6 +147,26 @@ async function telaAjustes(n) {
   };
   const dispositivo = (v) => api("/api/config", { method: "POST", body: { dispositivo: v } });
   $("#disp") && ($("#disp").onchange = async (e) => { try { await dispositivo(e.target.value); aviso("Salvo"); } catch (x) { aviso(x.message, true); } });
+  $("#imgs").onchange = async (e) => { try { await api("/api/config", { method: "POST", body: { imagens: e.target.value } }); aviso("Salvo"); } catch (x) { aviso(x.message, true); } };
+  const limite = async (m) => { Object.assign(sis.limite, m); pintaLim(); try { await api("/api/config", { method: "POST", body: { limite: sis.limite } }); aviso("Salvo"); } catch (x) { aviso(x.message, true); } };
+  const pintaLim = () => {
+    const ias = sis.provedores.filter((p) => p.pronto && p.id !== "manual"), usa = (i) => (sis.limite.ias ? sis.limite.ias.includes(i) : !PAGAS.includes(i));
+    $("#limI").innerHTML = sis.limite.acao !== "trocar" ? "" : `<div class="campo" title="Antes de trocar, o Kuroko manda uma fala curta para conferir se a outra IA responde"><span>Pode trocar para</span><div class="tipos">${ias.map((p) => `<label><input type="checkbox" data-lia="${p.id}" ${usa(p.id) ? "checked" : ""}>${esc(p.nome)}${PAGAS.includes(p.id) ? ' <span class="tag av">cobra por uso</span>' : ""}</label>`).join("")}</div>
+      ${ias.length < 2 ? '<div class="mu peq" style="margin-top:6px">Só há uma IA pronta. Conecte outra para a troca funcionar.</div>' : ""}</div>`;
+    $$("[data-lia]").forEach((c) => (c.onchange = () => limite({ ias: [...(sis.limite.ias || []).filter((i) => !ias.some((p) => p.id === i)), ...$$("[data-lia]").filter((x) => x.checked).map((x) => x.dataset.lia)] })));
+  };
+  pintaLim(); $("#limA").onchange = (e) => limite({ acao: e.target.value }); $("#bAud").onclick = () => alternarAuditoria();
+  const salvo = (f) => async (e) => { try { await f(e.target); aviso("Salvo"); } catch (x) { aviso(x.message, true); } };
+  $$("[data-pref]").forEach((s) => (s.onchange = salvo((t) => mudarPref(t.dataset.pref, t.value))));
+  ligarPasta("pExp", async (v) => { try { const r = await api("/api/config", { method: "POST", body: { pasta_exportar: v } }); $("#pExp").value = sis.pasta_exportar = r.pasta_exportar; aviso("Salvo"); } catch (x) { aviso(x.message, true); } });
+  $$("[data-tipo]").forEach((c) => (c.onchange = () => { const v = tiposMarcados(); if (!v.length) { c.checked = true; return aviso("Deixe pelo menos um tipo", true); } salvo(() => mudarPref("tipos", v))({ target: c }); }));
+  $$("[data-modelo]").forEach(async (s) => {
+    const p = s.dataset.modelo; s.onchange = salvo(async (t) => { const r = await api("/api/config", { method: "POST", body: { modelo: { provedor: p, id: t.value } } }); sis.modelos = r.modelos; });
+    if (MODELOS[p]) return;
+    const r = await api(`/api/modelos/${p}`).catch(() => null); if (!r?.modelos.length || n !== rotaN) return;
+    MODELOS[p] = r.modelos; const el = $(`[data-modelo="${p}"]`); if (el && el !== document.activeElement) el.innerHTML = ops(listaModelos(p, sis), sis.modelos[p] || "");
+  });
+  $$("[data-uso]").forEach(async (el) => { const u = await api(`/api/uso/${el.dataset.uso}`).catch(() => null), d = $(`[data-uso="${el.dataset.uso}"]`); if (u?.informa && d) d.innerHTML = medidores(u); });
   $("#bMedir") && ($("#bMedir").onclick = async (e) => {
     e.target.disabled = true; $("#medida").textContent = "Testando... na primeira vez, baixa o modelo.";
     try {
@@ -255,8 +307,9 @@ async function telaObra(id, n) {
         ${o.capitulos.length ? `<div class="linha acoes-cap">
           <select id="provSel" style="width:auto" title="Quem traduz" ${prontos.length > 1 ? "" : "hidden"}>${sis.provedores.map((p) => `<option value="${p.id}" ${p.id === sis.provedor_padrao ? "selected" : ""} ${p.pronto ? "" : "disabled"}>${esc(p.nome)}${p.pronto ? "" : " (não configurado)"}</option>`).join("")}</select>
           <button class="btn pri" id="bTrad" ${prontos.length ? "" : "disabled"}>${ICO.traduzir}Traduzir selecionados</button><button class="btn ico" id="bSel" title="Mais ações com os selecionados" aria-label="Mais ações com os selecionados">${ICO.pontos}</button></div>
-          <div class="mu peq" id="est">${prontos.length ? "" : '<a href="#/ajustes">Conecte uma IA</a> para traduzir.'}</div>` : ""}
+          <div id="uso"></div><div class="mu peq" id="est">${prontos.length ? "" : '<a href="#/ajustes">Conecte uma IA</a> para traduzir.'}</div>` : ""}
       </div>
+      <div class="cartao" id="expC" hidden></div>
       <div class="cartao" id="filaC" hidden><h2>Andamento</h2><div id="fila" class="mu"></div></div>
     </div>
     <div class="cartao">
@@ -328,9 +381,15 @@ async function telaObra(id, n) {
   };
   $("#gMais").onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.right - 190, r.bottom + 6, [["Baixar planilha (CSV)", () => (location.href = `/api/obras/${enc(id)}/glossario.csv`), false, "baixar"], ["Trazer de uma planilha…", trazerGlos, false, "trazer"]]); };
   // obra
-  $("#bObra").onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.right - 180, r.bottom + 6, [["Abrir a pasta", () => abrirPasta(id), false, "pasta"], ["Mudar o nome…", () => renomearObra(o), false, "lapis"], ["Mudar o formato…", () => mudarFormato(o), false, "formato"], ["Apagar a obra…", () => apagarObra(o), true, "apagar"]]); };
+  $("#bObra").onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.right - 180, r.bottom + 6, [["Abrir a pasta", () => abrirPasta(id), false, "pasta"], ["Pasta de exportação…", () => pedirPasta(o), false, "exportar"], ["Mudar o nome…", () => renomearObra(o), false, "lapis"], ["Mudar o formato…", () => mudarFormato(o), false, "formato"], ["Apagar a obra…", () => apagarObra(o), true, "apagar"]]); };
   // capítulos
   const soEsta = { id: o.id, nome: o.nome }, semSoltar = soltarNaTela(soEsta); $("#bAdd").onclick = () => importar(soEsta); ligarArea($("#app"), soEsta);
+  // limite do plano: conferido ao abrir, ao trocar de IA e depois das chamadas de uma tradução
+  let limite = null, visto = 0;
+  const verUso = async (p = $("#provSel")?.value) => {
+    if (!p || !$("#uso")) return; visto = Date.now(); const u = await api(`/api/uso/${p}`).catch(() => null); if (!$("#uso") || n !== rotaN) return;
+    limite = u; $("#uso").innerHTML = u?.linhas.length ? medidores(u) : "";
+  };
   const selec = () => $$(".selc").filter((c) => c.checked).map((c) => c.value);
   let pedido = 0;
   const estimar = async () => {
@@ -340,7 +399,7 @@ async function telaObra(id, n) {
     catch { el.textContent = ""; }
   };
   $("#todos") && ($("#todos").onchange = (e) => { $$(".selc").forEach((c) => (c.checked = e.target.checked)); estimar(); });
-  $("#provSel") && ($("#provSel").onchange = estimar);
+  $("#provSel") && ($("#provSel").onchange = () => { estimar(); $("#uso").innerHTML = ""; limite = null; verUso(); }); if (prontos.length) verUso();
   const apagarCap = async (c) => {
     if (await perguntar(`Apagar o capítulo ${esc(c.slice(3))}?`, "As páginas, as traduções e as edições dele somem. Não dá para desfazer.", [["ok", "Apagar", "perigo"]]) !== "ok") return;
     try { await api(`/api/obras/${enc(id)}/capitulos/${c}`, { method: "DELETE" }); rota(); } catch (e) { aviso(e.message, true); }
@@ -353,19 +412,33 @@ async function telaObra(id, n) {
   };
   const traduzir = async (capitulos, reler = false) => {
     if (!capitulos.length) return aviso("Marque ao menos um capítulo", true);
+    const cheio = limite?.linhas.filter((l) => l.usado >= 90).sort((a, b) => b.usado - a.usado)[0];
+    if (cheio && await perguntar("O limite do seu plano está perto do fim", `${medidores({ linhas: [cheio] })}<br>Se ele acabar no meio, o que já foi traduzido fica guardado e dá para continuar depois.`, [["ok", "Traduzir assim mesmo", "pri"]]) !== "ok") return;
     try { await api(`/api/obras/${enc(id)}/traduzir`, { method: "POST", body: { capitulos, provedor: $("#provSel").value, reler } }); aviso("Na fila"); acompanhar(); verAndando(); $("#filaC").scrollIntoView({ block: "nearest" }); }
     catch (e) { aviso(e.message, true); }
   };
+  const redesenhar = async (c) => {
+    try { await api(`/api/obras/${enc(id)}/cap/${c}/renderizar`, { method: "POST", body: {} }); aviso("Na fila"); acompanhar(); verAndando(); } catch (e) { aviso(e.message, true); }
+  };
+  const aprovados = () => o.capitulos.filter((c) => c.etapa === "aprovado").map((c) => c.id);
+  const exportar = async (caps) => {
+    const cs = o.capitulos.filter((c) => caps.includes(c.id)); if (!cs.length) return aviso("Nenhum capítulo para exportar", true);
+    if (lote?.ativo) return aviso("Espere a exportação atual terminar", true);
+    if (!o.destino && !(await pedirPasta(o))) return;
+    exportarLote(o, cs);
+  };
+  pintaLote(o.id);
   const pintaCaps = () => {
     const el = $("#caps"); if (!el) return; if (el.children.length) marcados = new Set(selec()); el.innerHTML = linhas();
     $$("[data-ir]", el).forEach((tr) => tr.addEventListener("click", (e) => { if (!e.target.closest("a,button,input")) location.hash = tr.dataset.ir; }));
     $$(".selc", el).forEach((c) => (c.onchange = estimar)); $$("[data-trad]", el).forEach((b) => (b.onclick = () => traduzir([b.dataset.trad])));
     $$("[data-mais]", el).forEach((b) => (b.onclick = () => { const r = b.getBoundingClientRect(), c = o.capitulos.find((x) => x.id === b.dataset.mais), ir = (x) => () => (location.hash = `#/obra/${enc(o.id)}/cap/${c.id}${x}`); menu(r.right - 190, r.bottom + 6, [["Abrir no editor", ir(""), false, "lapis"],
-      ...(c.textos ? [["Aprovar o capítulo", () => aprovar([c.id]), false, "certo"], ["Exportar", ir("/exportar"), false, "exportar"]] : []), ["Apagar o capítulo…", () => apagarCap(c.id), true, "apagar"]]); }));
+      ...(c.textos ? [["Aprovar o capítulo", () => aprovar([c.id]), false, "certo"], ["Exportar…", ir("/exportar"), false, "exportar"], ["Enviar para a pasta", () => exportar([c.id]), false, "pasta"], ["Redesenhar sem IA", () => redesenhar(c.id), false, "atualizar"]] : []), ["Apagar o capítulo…", () => apagarCap(c.id), true, "apagar"]]); }));
   };
   pintaCaps(); estimar();
   $("#bTrad") && ($("#bTrad").onclick = () => traduzir(selec()));
-  $("#bSel") && ($("#bSel").onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.right - 230, r.bottom + 6, [["Aprovar selecionados", () => aprovar(selec()), false, "certo"], ...(prontos.length ? [["Ler as páginas de novo e traduzir", () => traduzir(selec(), true), false, "atualizar"]] : [])]); });
+  $("#bSel") && ($("#bSel").onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.right - 230, r.bottom + 6, [["Aprovar selecionados", () => aprovar(selec()), false, "certo"], ["Exportar selecionados", () => exportar(selec()), false, "exportar"],
+    [`Exportar aprovados (${aprovados().length})`, () => exportar(aprovados()), false, "exportar"], ...(prontos.length ? [["Ler as páginas de novo e traduzir", () => traduzir(selec(), true), false, "atualizar"]] : [])]); });
   // fila
   let ultimo = "";
   const acompanhar = async () => {
@@ -374,12 +447,13 @@ async function telaObra(id, n) {
     const abertos = new Set($$("#fila details[open]").map((d) => d.dataset.reg));
     $("#filaC").hidden = !js.length; $("#fila").innerHTML = js.length ? js.map((j) => {
       const ativo = ["rodando", "na fila"].includes(j.estado), falta = j.estado === "concluído" && j.aviso;
-      const cor = falta ? "av" : { "concluído": "ok", erro: "er", cancelado: "", rodando: "ac", "na fila": "", interrompido: "av" }[j.estado];
+      const cor = falta ? "av" : { "concluído": "ok", erro: "er", cancelado: "", rodando: "ac", "na fila": "", interrompido: "av", pausado: "av" }[j.estado];
       return `<div style="margin-bottom:14px"><div class="linha"><b>${j.tipo === "redesenhar" ? "Redesenhar" : "Traduzir"} ${capsDe(j)}</b>
-        <span class="tag ${cor}">${falta ? "faltou texto" : j.estado}</span><span class="mu peq">${esc((sis.provedores.find((p) => p.id === j.provedor) || {}).nome || j.provedor)} · ${duracao(j.segundos)}${j.usd ? ` · custou ${dolar(j.usd).replace("cerca de ", "")}` : ""}</span><span class="espaco"></span>
-        ${ativo ? `<b class="pct">${j.pct}%</b><button class="btn peq perigo" data-cancel="${j.id}">Cancelar</button>` : j.estado !== "concluído" || falta ? `<button class="btn peq" data-retomar="${j.id}">${falta ? "Pedir o que faltou" : j.estado === "erro" ? "Tentar de novo" : "Continuar"}</button>` : ""}
+        <span class="tag ${cor}">${falta ? "faltou texto" : j.estado === "pausado" ? "limite da IA" : j.estado}</span><span class="mu peq">${esc((sis.provedores.find((p) => p.id === j.provedor) || {}).nome || j.provedor)} · ${duracao(j.segundos)}${j.usd ? ` · custou ${dolar(j.usd).replace("cerca de ", "")}` : ""}</span><span class="espaco"></span>
+        ${ativo ? `<b class="pct">${j.pct}%</b><button class="btn peq perigo" data-cancel="${j.id}">Cancelar</button>` : j.estado === "pausado" ? "" : j.estado !== "concluído" || falta ? `<button class="btn peq" data-retomar="${j.id}">${falta ? "Pedir o que faltou" : j.estado === "erro" ? "Tentar de novo" : "Continuar"}</button>` : ""}
         ${j.estado === "concluído" ? `<a class="btn peq" href="#/obra/${enc(o.id)}/cap/${j.capitulos[0]}?modo=rev">${j.capitulos.length > 1 ? "Revisar o primeiro" : "Revisar"}</a>` : ""}</div>
-        ${ativo ? `<div class="barra" style="margin-top:6px"><i style="width:${j.pct}%"></i></div>${passos(j)}` : j.estado === "erro" ? `<div class="erro-txt">${esc(j.etapa)}</div>` : falta ? `<div class="alerta-txt">${esc(j.aviso)}</div>` : ""}
+        ${ativo ? `<div class="barra" style="margin-top:6px"><i style="width:${j.pct}%"></i></div>${passos(j)}` : j.estado === "pausado" ? cartaoLimite(j) : j.estado === "erro" ? `<div class="erro-txt">${esc(j.etapa)}</div>` : falta ? `<div class="alerta-txt">${esc(j.aviso)}</div>` : ""}
+        ${j.trocas.length ? `<div class="mu peq">O limite acabou e a IA foi trocada: ${esc(j.trocas.join(", "))}</div>` : ""}
         <details data-reg="${j.id}" ${abertos.has(j.id) ? "open" : ""}><summary class="mu peq" style="cursor:pointer">Registro</summary><div class="log mono">${esc(j.log.join("\n"))}</div></details></div>`;
     }).join("") : "";
     $$("[data-cancel]").forEach((b) => (b.onclick = async () => { await api(`/api/jobs/${b.dataset.cancel}/cancelar`, { method: "POST" }); acompanhar(); }));
@@ -387,6 +461,7 @@ async function telaObra(id, n) {
       try { await api(`/api/jobs/${b.dataset.retomar}/retomar`, { method: "POST" }); } catch (e) { aviso(e.message, true); }
       clearTimeout(acompanhar.t); acompanhar();
     }));
+    ligarLimite(js, sis, () => { clearTimeout(acompanhar.t); acompanhar(); verAndando(); });
     const assin = js.map((j) => j.id + j.estado + j.feitos).join();
     if (assin !== ultimo) {                                  // um capítulo ficou pronto ou começou: só a lista muda
       andam = js.filter((j) => ["rodando", "na fila"].includes(j.estado));
@@ -395,12 +470,67 @@ async function telaObra(id, n) {
     }
     if (ultimo && assin !== ultimo && !ativos) { ultimo = assin; return rota(); }
     ultimo = assin;
-    if (ativos) acompanhar.t = setTimeout(acompanhar, 1500);
+    if (ativos) { if (Date.now() - visto > 46000) verUso(js.find((j) => j.estado === "rodando")?.provedor); acompanhar.t = setTimeout(acompanhar, 1500); }
+    else if (js.some((j) => j.estado === "pausado") && !$(".menu")) acompanhar.t = setTimeout(acompanhar, 5000);
   };
   acompanhar();
   limpar = () => { semSoltar(); clearTimeout(acompanhar.t); };
 }
-async function abrirPasta(obra) { const r = await api(`/api/obras/${enc(obra)}/abrir-pasta`, { method: "POST" }); if (!r.ok) aviso(`Abra manualmente: ${r.pasta}`, true); }
+// pasta de exportação de uma obra. Devolve true se ficou definida
+async function pedirPasta(o) {
+  let ok = false; const so = !!o.pasta_exportar;
+  await new Promise((fim) => modal(`<h2>Pasta de exportação</h2><div class="campo"><span>Enviar os capítulos prontos para</span>${campoPasta("oExp", o.pasta_exportar || "", o.destino || "Ex.: D:\\Mangás ou \\\\servidor\\obras")}</div>
+    <div class="campo"><span>Usar esta pasta</span><select id="oOnde">${ops([["obra", "Só nesta obra"], ["geral", "Em todas as obras, uma subpasta para cada"]], so || o.destino ? "obra" : "geral")}</select></div>
+    <div class="rodape">${so ? '<button class="btn" id="oTira">Usar a pasta geral</button><span class="espaco"></span>' : ""}<button class="btn" id="oX">Cancelar</button><button class="btn pri" id="oS">Salvar</button></div>`, (j) => {
+    ligarPasta("oExp");
+    const salvar = async (pasta, geral) => {
+      try {
+        if (geral) await api("/api/config", { method: "POST", body: { pasta_exportar: pasta } });
+        const r = await api(`/api/obras/${enc(o.id)}/pasta-exportar`, { method: "PUT", body: { pasta: geral ? "" : pasta } });
+        o.pasta_exportar = r.pasta; o.destino = r.destino; ok = !!r.destino; fecharModal(); aviso(r.destino ? "Pasta salva" : "Sem pasta de exportação");
+      } catch (e) { aviso(e.message, true); }
+    };
+    $("#oX", j).onclick = fecharModal; $("#oTira", j) && ($("#oTira", j).onclick = () => salvar("", false));
+    $("#oS", j).onclick = () => { const v = $("#oExp", j).value.trim(); v ? salvar(v, $("#oOnde", j).value === "geral") : aviso("Escolha uma pasta", true); };
+  }, fim));
+  return ok;
+}
+// exportação de vários capítulos: segue em segundo plano, mesmo mudando de tela
+let lote = null;
+const pausa = (ms) => new Promise((ok) => setTimeout(ok, ms));
+async function emDia(obra, cap, parou = () => false) {
+  for (;;) {
+    if (parou()) throw new Error("exportação parada");
+    const r = await api(`/api/obras/${enc(obra)}/cap/${cap}/arquivos`, { method: "POST" });
+    if (r.ocupado) { await pausa(3000); continue; }
+    if (!r.job) return;
+    let j = r.job; while (["rodando", "na fila"].includes(j.estado)) { await pausa(1200); j = await api(`/api/jobs/${j.id}`); }
+    if (j.estado !== "concluído") throw new Error(j.etapa || "não deu para gerar os arquivos");
+  }
+}
+async function exportarLote(o, cs) {
+  lote = { obra: o.id, destino: o.destino, ativo: true, parar: false, caps: cs.map((c) => ({ id: c.id, numero: c.numero, falta: !c.textos, estado: "" })) };
+  for (const c of lote.caps) {
+    if (lote.parar) break;
+    if (c.falta) { c.estado = "erro"; c.texto = "ainda não foi traduzido"; continue; }
+    c.estado = "indo"; pintaLote();
+    try { await emDia(o.id, c.id, () => lote.parar); const r = await api(`/api/obras/${enc(o.id)}/cap/${c.id}/entregar`, { method: "POST", body: { tipos: pref("tipos") } }); c.estado = "ok"; c.texto = r.arquivos.join(", "); lote.destino = r.pasta; }
+    catch (e) { c.estado = "erro"; c.texto = e.message; }
+  }
+  lote.ativo = false; pintaLote(); const ok = lote.caps.filter((c) => c.estado === "ok").length, mal = lote.caps.filter((c) => c.estado === "erro").length;
+  aviso(`${ok} ${ok === 1 ? "capítulo exportado" : "capítulos exportados"}${mal ? `, ${mal} com problema` : ""}`, !!mal);
+}
+function pintaLote(obra = lote?.obra) {
+  const el = $("#expC"); if (!el || !lote || lote.obra !== obra || !location.hash.startsWith(`#/obra/${enc(obra)}`)) return;
+  const feitos = lote.caps.filter((c) => ["ok", "erro"].includes(c.estado)).length; el.hidden = false;
+  el.innerHTML = `<div class="cab"><h2>Exportação</h2><span class="mu peq">${feitos} de ${lote.caps.length}</span><span class="espaco"></span>${lote.ativo ? '<button class="btn peq" id="xPara">Parar</button>' : `<button class="btn peq" id="xAbre">${ICO.pasta}Abrir pasta</button><button class="btn ico peq fant" id="xFecha" title="Fechar" aria-label="Fechar">${ICO.fechar}</button>`}</div>
+    <div class="barra"><i style="width:${Math.round(100 * feitos / lote.caps.length)}%"></i></div>
+    ${lote.caps.filter((c) => c.estado).map((c) => `<div class="check"><span class="ponto ${{ ok: "ok", erro: "er" }[c.estado] || "av"}"></span><span style="flex:1;min-width:0;overflow-wrap:anywhere"><b>Cap. ${esc(c.numero)}</b> <span class="${c.estado === "erro" ? "erro-txt" : "mu"} peq">${esc(c.texto || "exportando")}</span></span></div>`).join("")}
+    <div class="mu peq" style="margin-top:8px">Pasta: <span class="mono">${esc(lote.destino)}</span></div>`;
+  $("#xPara") && ($("#xPara").onclick = (e) => { lote.parar = true; e.currentTarget.disabled = true; });
+  $("#xAbre") && ($("#xAbre").onclick = () => abrirPasta(obra, true)); $("#xFecha") && ($("#xFecha").onclick = () => { lote = null; el.hidden = true; });
+}
+async function abrirPasta(obra, entregues = false) { const r = await api(`/api/obras/${enc(obra)}/abrir-pasta${entregues ? "?entregues=true" : ""}`, { method: "POST" }); if (!r.ok) aviso(`Abra manualmente: ${r.pasta}`, true); }
 
 // ================================================================ EXPORTAR
 async function telaExportar(obra, cap, n) {
@@ -419,6 +549,7 @@ async function telaExportar(obra, cap, n) {
         ${ex.fatias.length && ex.traduzido ? `<h3>Fatiar para publicar</h3><div class="mu peq" style="margin-bottom:8px">O corte procura o espaço entre os quadros e não passa por cima de balão.</div>
           ${ex.fatias.map((f) => `<div class="check"><span style="flex:1"><b>${esc(f.nome)}</b> <span class="mu peq">${esc(f.texto)}</span></span><button class="btn peq" data-fatia="${f.id}">Gerar .zip</button></div>`).join("")}<div id="eFat" class="peq" style="margin-top:8px"></div>` : ""}
         <div class="mu peq" style="margin-top:10px">Pasta: <span class="mono">${esc(ex.pasta)}</span></div>
+        ${ex.traduzido ? `<h3>Pasta de exportação</h3><div class="linha"><span class="mono peq" style="flex:1;min-width:0;overflow-wrap:anywhere" id="eDest">${esc(ex.destino || "Nenhuma escolhida")}</span><button class="btn peq fant" id="eMuda">Mudar…</button><button class="btn" id="eEnvia">${ICO.enviar}Enviar para a pasta</button></div><div class="mu peq" id="eFoi" aria-live="polite"></div>` : ""}
         <div id="eJob"></div></div>
       ${ex.traduzido ? '<div class="cartao" id="prova"></div>' : ""}
       ${ex.traduzido ? `<div class="cartao"><h2>Continuar em outro programa</h2>
@@ -430,6 +561,14 @@ async function telaExportar(obra, cap, n) {
     </div></div>`;
   ligarTema();
   $("#eAbrir").onclick = () => abrirPasta(obra);
+  const mudarPasta = async () => { const ok = await pedirPasta(o); if ($("#eDest")) $("#eDest").textContent = o.destino || "Nenhuma escolhida"; return ok; };
+  if ($("#eMuda")) $("#eMuda").onclick = mudarPasta;
+  if ($("#eEnvia")) $("#eEnvia").onclick = async (e) => {
+    const b = e.currentTarget; if (!o.destino && !(await mudarPasta())) return; b.disabled = true;
+    try { await emDia(obra, cap); const r = await api(`/api/obras/${enc(obra)}/cap/${cap}/entregar`, { method: "POST", body: { tipos: pref("tipos") } }); aviso("Enviado para a pasta"); if ($("#eFoi")) $("#eFoi").textContent = `Enviado: ${r.arquivos.join(", ")}`; }
+    catch (x) { aviso(x.message, true); }
+    b.disabled = false;
+  };
   $("[data-apr]") && ($("[data-apr]").onclick = async () => { try { await api(`/api/obras/${enc(obra)}/cap/${cap}/aprovar`, { method: "POST", body: {} }); rota(); } catch (e) { aviso(e.message, true); } });
   // CBZ e PDF acompanham as edições sozinhos: ao entrar aqui, o que ficou para trás é refeito (sem IA)
   const principal = (f) => f.tipo === "CBZ" || f.tipo === "PDF de prova";
@@ -466,7 +605,7 @@ async function telaExportar(obra, cap, n) {
       j = await api(`/api/jobs/${j.id}`);
       $(onde).innerHTML = `<div class="barra" style="margin-top:12px"><i style="width:${j.pct}%"></i></div>${["rodando", "na fila"].includes(j.estado) ? passos(j) : ""}`;
       if (["rodando", "na fila"].includes(j.estado)) { vig.t = setTimeout(vig, 1200); return; }
-      j.estado === "concluído" ? (aviso(fim), rota()) : aviso(`Falhou: ${j.etapa}`, true);
+      j.estado === "concluído" ? (aviso(fim), rota()) : aviso(j.estado === "pausado" ? `${j.etapa}. Na página da obra você espera ou troca de IA` : `Falhou: ${j.etapa}`, true);
     };
     vig(); limpar = () => clearTimeout(vig.t);
   };

@@ -111,3 +111,28 @@ Usa a API compatível com OpenAI do Google. Modelos: `MANGA_GEMINI_MODEL` (padr�
 - **OpenAI**: o caminho suportado hoje é o Codex CLI.
 
 Copiar o token de outro programa funcionaria por um tempo, mas viola os termos e pode bloquear a sua conta.
+
+## Limite do plano e modelo
+
+Em **Ajustes > Quem traduz**, cada IA pronta mostra o modelo e quanto do limite já foi. O Kuroko pergunta ao programa oficial e não lê o seu login:
+
+| IA | De onde vem o limite | De onde vem a lista de modelos |
+|---|---|---|
+| Claude Code | `/usage` do próprio programa | apelidos oficiais (`haiku`, `sonnet`, `opus`, `fable`) |
+| Codex | `codex app-server`, `account/rateLimits/read` | `model/list` |
+| Antigravity | `agy usage` (CLI 1.5.22 ou mais nova) | `agy models` |
+| OpenRouter | limite e gasto da chave, pela API | API |
+| Gemini e Anthropic (chave) | não informam por aqui: veja no site de cada um | API |
+
+O número é guardado por alguns minutos e conferido de novo depois das chamadas de uma tradução, no máximo uma vez a cada 45 segundos. O modelo escolhido vale também para os trechos
+difíceis. As variáveis `MANGA_*_MODEL` valem mais do que a escolha da tela.
+
+### Quando o limite acaba
+
+A tradução para no primeiro pedido recusado por falta de cota. Nada do que já foi feito se perde. Na página da obra você escolhe:
+
+- **Esperar:** continua sozinho quando o limite volta. Se a IA não disser a hora, tenta a cada 30 minutos. O Kuroko precisa estar aberto; se você fechar, ele volta a esperar na próxima vez que abrir.
+- **Trocar de IA:** continua com outra que esteja pronta no computador.
+- **Parar:** dá para continuar depois pelo botão "Continuar".
+
+Em **Ajustes > Quem traduz > Quando o limite da IA acabar** essa escolha pode ficar pronta. Na troca automática, o Kuroko manda uma fala curta para conferir se a outra IA responde. OpenRouter e a API do Claude cobram por uso e só entram se você marcar. O modo MCP nunca entra, porque depende de você.

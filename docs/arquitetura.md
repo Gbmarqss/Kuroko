@@ -54,6 +54,9 @@ páginas ─► tira (só webtoon) ─► detect ─► sfx (2ª passada) ─►
 | `kuroko/fila.py` | fila de tarefas, uma por vez, gravada em `fila.json` na pasta de configuração |
 | `kuroko/operario.py` | processo que fica ligado com os modelos carregados e executa as tarefas da fila |
 | `kuroko/sfx_br.py` | política de SFX: dicionário som/descritivo PT-BR e modos ([SFX](sfx.md)) |
+| `kuroko/economia.py` | o que se resolve sem IA, quando vale mandar imagem, quanto cabe no balão e o formato da resposta |
+| `kuroko/encaixe.py` | tamanho da letra e quebras escolhidos juntos, dentro da forma do balão |
+| `kuroko/reticula.py` | balão com pontinhos, listras ou granulado: contorno e reconstrução da textura |
 | `kuroko/metrics.py` | tempo por etapa, tokens, CPU/RAM/GPU, contagens, resumo e histórico CSV ([métricas](metricas.md)) |
 
 ## 1. Detecção
@@ -92,9 +95,13 @@ O capítulo vai em **blocos** de páginas (`MANGA_CHUNK_ITEMS` textos por bloco)
 - o OCR de cada texto com id, tipo e confiança;
 - a bíblia da obra (glossário, resumos dos últimos capítulos);
 - as traduções do bloco anterior, para manter a continuidade;
-- **o recorte da imagem** só dos textos com OCR duvidoso (no máximo 384 px). Modelo sem visão recebe uma 2ª leitura do OCR no lugar da imagem.
+- **quanto cabe** em cada balão apertado ("cabe 40"), para a tradução já nascer do tamanho certo;
+- **a 2ª leitura do OCR**, em texto, quando a primeira tem palavra estranha;
+- **o recorte da imagem** (no máximo 384 px) só do balão que nenhuma das duas leituras resolveu. Página inteira nunca vai.
 
-A resposta segue um JSON Schema: correção do OCR, ação (`translate`/`keep`), tradução, versão curta, confiança, `needs_image`, glossário e resumo.
+O que não precisa de tradutor nem é pedido (`economia.py`): pontuação, texto em ideogramas num capítulo em inglês e mancha sem letra. `MANGA_IMAGENS=nunca` desliga todo envio de imagem.
+
+A resposta segue um JSON Schema enxuto: a tradução de cada texto e, em listas à parte, só as exceções (fica de fora, é SFX, leitura corrigida, versão curta, dúvida), mais glossário e resumo. `economia.expandir` completa os campos antes de gravar.
 
 ### Checagem automática (`lint`)
 
@@ -102,7 +109,7 @@ Sem IA. Procura inglês que sobrou na tradução, caixa diferente do original e 
 
 ### Escalonamento
 
-No máximo 20 textos por capítulo vão para uma 2ª consulta, agora com o **recorte da cena** (no máximo 512 px): os de confiança baixa, os que pediram imagem e os reprovados no lint.
+No máximo 20 textos por capítulo vão para uma 2ª consulta, os que a IA marcou como dúvida visual, com o **recorte da cena** (no máximo 512 px), e os reprovados no lint, só com texto.
 
 ## 5. Fonte
 
@@ -114,7 +121,8 @@ Cada tipo de texto (fala, narração, texto contornado) usa **uma fonte por cap�
 - **Balão:** apaga o retângulo do texto dentro do miolo branco do balão. Traços escuros que saem do retângulo (arte, contorno) ficam.
 - **Fundo escuro, colorido ou em degradê:** a cor do fundo é aproximada por uma superfície suave; o que se afasta dela é letra e é trocado por ela. O contorno do balão e o que está atrás dele não são tocados.
 - **Texto sobre desenho:** a máscara pega as letras (escuras, ou brancas contornadas) e o [LaMa de mangá](https://huggingface.co/ogkalu/lama-manga-onnx-dynamic) reconstrói a arte por baixo.
-- **Encaixe:** área real do balão (não o retângulo), tamanho da letra igual ao do original e quebra de linha equilibrada. Usa a versão curta se a completa não couber.
+- **Encaixe:** área real do balão (não o retângulo), tamanho da letra igual ao do original e quebra de linha equilibrada. `encaixe.py` escolhe tamanho, número de linhas e quebras juntos, pelo menor custo. Usa a versão curta se a completa não couber bem.
+- **Retícula:** `reticula.py` acha o contorno do balão com pontinhos ou listras e refaz o desenho atrás das letras copiando pedaços do próprio balão.
 - **Vertical:** uma palavra curta numa caixa alta e estreita ("AAH!") é empilhada uma letra por linha.
 - **SFX repetido** ("BONK BONK BONK" espalhado): cada palavra vai no lugar da sua.
 

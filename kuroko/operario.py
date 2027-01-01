@@ -9,6 +9,8 @@ estudio.py), para a página aberta responder na hora mesmo com uma tradução lo
 """
 import json, os, queue, sys, threading, traceback
 
+from .limites import LimiteIA
+
 MARCA = "\x1ekuroko-fim"
 ESPERA = 3.0        # s parado antes de fazer o que foi adiado (PDF de prova)
 
@@ -26,7 +28,7 @@ def _executar(fn):
         if isinstance(e.code, str):
             print(e.code, flush=True); return 1
         return e.code or 0
-    except ValueError as e:                    # recusa explicada (o editor mostra esta linha)
+    except (ValueError, LimiteIA) as e:        # recusa explicada (o editor mostra esta linha)
         traceback.print_exc(file=sys.stdout); print(e, flush=True); return 1
     except Exception:
         traceback.print_exc(file=sys.stdout); return 1

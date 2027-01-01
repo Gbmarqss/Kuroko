@@ -1,5 +1,54 @@
 # Mudanças
 
+## 1.3.0
+
+### O texto cabe melhor no balão
+
+- **Balão de lembrança com pontinhos, listras ou granulado:** o Kuroko agora enxerga o balão inteiro. Antes ele marcava "não coube" até em "TÁ..." e deixava um remendo cinza atrás da letra. Agora a textura continua por baixo do texto novo.
+- **Motor de encaixe refeito:** tamanho da letra, número de linhas e ponto de quebra são escolhidos juntos. O texto segue a forma do balão, evita letra miúda, palavrinha sozinha na linha e sílaba separada à toa, e não parte "SUMIYAMA-SAN" no meio do nome.
+- A limpeza não apaga mais a retícula do cenário em volta do balão.
+- **Capítulos já traduzidos:** no menu "..." do capítulo, **Redesenhar sem IA** aplica o encaixe novo e mantém a tradução e as suas correções.
+
+### Muito menos IA
+
+- **Imagem só do balão que não deu para ler.** "...", "!", "?!" e placas em japonês num capítulo em inglês se resolvem no seu computador. Palavra estranha vai só como texto. Nunca vai a página inteira.
+- **Resposta enxuta:** a IA devolve a tradução e o que mudou, sem repetir o original. Nos capítulos de teste, a resposta ficou cerca de 70% menor.
+- A IA recebe o tamanho do balão quando ele é apertado, para a tradução já nascer cabendo.
+- Palavra que sobrou no idioma original é corrigida só com texto, sem imagem e sem o modelo mais caro.
+- **Ajustes > Quem traduz > Mostrar imagem à IA:** escolha "Nunca" para não mandar nenhuma.
+
+### Limite do plano e modelo à vista
+
+- **Quanto do limite já foi:** Claude Code, Codex e Antigravity mostram a sessão e a semana, com a hora em que voltam. O número aparece em Ajustes e na tela da obra, e é conferido de novo enquanto a tradução anda. Consultar não gasta a cota de tradução.
+- Com 90% ou mais usado, o Kuroko avisa antes de começar a traduzir.
+- **Escolha do modelo** de cada IA em Ajustes > Quem traduz. "Automático" continua sendo o padrão.
+
+### Quando o limite da IA acaba
+
+- **O Kuroko para na hora,** sem insistir nos pedidos seguintes, e guarda o que já foi lido e traduzido. O aviso aparece em qualquer tela, com a hora em que o limite volta.
+- **Você escolhe:** esperar (ele continua sozinho na hora certa), trocar para outra IA pronta no computador, ou parar. Ao continuar, só vai para a IA o que falta.
+- **Troca automática:** em Ajustes > Quem traduz > Quando o limite da IA acabar. Antes de trocar, ele confere se a outra IA responde. As que cobram por uso só entram se você marcar.
+
+### Auditoria e registro de erros
+
+- **Ctrl+Shift+S** em qualquer tela abre o painel: processador, memória e disco, quanto cada parte do Kuroko gasta, pedidos e tokens da IA hoje e na semana, limite do plano e últimos erros.
+- **Registro de erros** gravado no seu computador, sem chaves nem e-mails. Dá para abrir a pasta ou copiar um relatório pronto para pedir ajuda.
+
+### Preferências
+
+- **Ajustes > Editor e tela:** tamanho da interface (90% a 150%), em que modo o capítulo abre e a vista de cada modo. Dá para deixar a Revisão sempre lado a lado.
+
+### Exportar para a sua pasta
+
+- **Pasta de exportação** em Ajustes, para todas as obras, ou no menu "..." da obra, só para ela. Pode ser pasta da rede.
+- **Exportar vários capítulos de uma vez:** marque os capítulos, ou use "Exportar aprovados". A exportação segue enquanto você usa o resto do programa.
+
+### Corrigido
+
+- **Balão sem tradução pode ser aprovado.** Ao apagar a tradução, você escolhe se ele fica sem texto ou com o original.
+- **Letra lida como número:** "I'LL GO!" lido como "100 111" dava um aviso sobre um número que não existe na página, e a fala podia sumir. Agora o texto é lido outra vez e o aviso diz o que conferir.
+- O botão "Testar" da IA dizia que não veio tradução mesmo quando ela vinha.
+
 ## 1.2.0
 
 A 1.1.0 e a 1.1.1 não chegaram a ser publicadas; tudo delas está aqui.

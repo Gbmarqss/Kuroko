@@ -17,7 +17,9 @@ Bom saber:
 - **Desinstalar**: pelas Configurações do Windows. As obras, em `Kuroko` na sua pasta de usuário, não são apagadas.
 - **Deu erro?** O registro fica em `%APPDATA%\kuroko\kuroko.log`.
 
-Para gerar o instalador, veja [`packaging/windows`](../packaging/windows): `montar.py` e depois o Inno Setup. No GitHub, uma tag `v1.2.3` monta, testa e publica.
+Para gerar o instalador, veja [`packaging/windows`](../packaging/windows): `montar.py` e depois o Inno Setup.
+
+**Publicar uma versão:** suba o número em `pyproject.toml`, escreva a seção `## 1.2.3` no `CHANGELOG.md` e junte na `main`. O GitHub roda todos os testes, monta e testa o instalador num Windows, cria a tag e publica com essas notas. Se algo falhar, nada é publicado. Sem número novo, nada acontece.
 
 ### Atualizar
 

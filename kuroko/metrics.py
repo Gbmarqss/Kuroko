@@ -187,7 +187,7 @@ def resumo_texto(m, titulo=""):
         f"│ IA: {ia['calls']} pedidos agora ({ia['blocos_cache']} blocos do cache, {ia['blocos_pendentes']} pendentes) · "
         f"tokens agora {ia['in']:,} entrada / {ia['out']:,} saída · total com cache {ia['in_total']:,} / {ia['out_total']:,}"
         + (f" · custou US$ {ia['usd']:.4f}" if ia.get("usd") else ""),
-        f"│     recortes de imagem {ia['recortes_imagem']} · escalados {ia['escalados']} · modelos {ia['models'] or '-'}"
+        f"│     resolvidos sem IA {ia['de_graca']} · recortes de imagem {ia['recortes_imagem']} · escalados {ia['escalados']} · modelos {ia['models'] or '-'}"
         + (f" · {ia['falhas']} respostas inválidas ({ia['in_falhas']:,}/{ia['out_falhas']:,} tokens perdidos)" if ia.get("falhas") else ""),
         f"│ Correções da IA: OCR corrigido em {ia['ocr_corrigido']}/{ia['textos_respondidos']} textos "
         f"({ia['ocr_corrigido_pct']}%, mudança média {ia['ocr_mudanca_media_pct']}% dos caracteres) · "

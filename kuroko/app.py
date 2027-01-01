@@ -5,7 +5,7 @@
 Só escuta em 127.0.0.1 (nada fica exposto na rede). A biblioteca é a mesma do kuroko.batch:
 <biblioteca>/<Obra>/{biblia.json, capitulos/capNNN/{input,work,output}, *.cbz, *prova.pdf}
 """
-import asyncio, importlib, importlib.util, io, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, zipfile
+import asyncio, importlib, importlib.util, io, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, traceback, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import atualizar, config, custo, duvidas, edicao, fila, importar, licenca, link, memoria, paginas, prova, revisao, roteiro, tira
+from . import atualizar, auditoria, config, custo, duvidas, edicao, entrega, fila, importar, licenca, limites, link, memoria, paginas, prova, registro, revisao, roteiro, tira
 from .documento import PAGINA, TIRA, Documento, abrir_rgb, gravar
 from .lang import ROTULO
 from .fila import ESTUDIO, JOBS, Job
@@ -52,7 +52,15 @@ async def so_local(request: Request, call_next):
     origem = request.headers.get("origin")
     if request.method not in ("GET", "HEAD") and origem and not re.match(r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$", origem):
         return JSONResponse({"erro": "origem não permitida"}, status_code=403)
-    return await call_next(request)
+    t = time.perf_counter(); rota = request.url.path
+    try:
+        r = await call_next(request)
+    except Exception as e:                      # falha nossa, não recusa: fica registrada e a tela recebe uma frase
+        registro.anotar("interface", f"{request.method} {rota}: {type(e).__name__}: {e}", traceback.format_exc())
+        return JSONResponse({"erro": "Algo deu errado. O detalhe ficou no registro de erros."}, status_code=500)
+    if rota.startswith("/api/") and rota not in ("/api/auditoria", "/api/vivo"):
+        auditoria.TEMPOS.append((rota, (time.perf_counter() - t) * 1000))
+    return r
 
 
 # ------------------------------------------------------------------ caminhos
@@ -143,6 +151,26 @@ def estado_provedores(conferir=False):
     ]
 
 
+def _proxima_ia(job):
+    """A IA que assume quando a cota acaba: pronta, permitida em Ajustes e que respondeu a uma fala de teste.
+    As que cobram por uso só entram se a pessoa marcou."""
+    ias = (config.ler_cfg().get("limite") or {}).get("ias")
+    for p in estado_provedores(conferir=True):
+        i = p["id"]
+        if not p["pronto"] or i in ("manual", job.provider) or fila.ESGOTADAS.get(i, 0) > time.time() or (i == "local" and not any(_LOCAL["modelos"] or [])):
+            continue
+        if i not in ias if ias is not None else custo.TIPO.get(i) == "api":
+            continue
+        job.log.append(f"Conferindo se {limites.NOME[i]} responde")
+        try:
+            ESTUDIO.pedir("testar_ia", provedor=i); return i
+        except RuntimeError as e:               # instalada, mas sem login ou também sem cota
+            fila.ESGOTADAS[i] = time.time() + 600; registro.anotar("IA", f"{limites.NOME[i]} não pôde assumir: {e}", nivel="aviso")
+
+
+fila.PROXIMA = _proxima_ia
+
+
 @app.get("/api/sistema")
 def sistema(conferir: bool = False):
     from . import device as dv
@@ -152,7 +180,7 @@ def sistema(conferir: bool = False):
             "aceleradores": [{"id": p, "nome": dv.NOME.get(p, p)} for p in cand],
             "gpu": any(p != "CPUExecutionProvider" for p in cand),
             "provedores": provs, "provedor_padrao": cfg.get("provedor") or next((p["id"] for p in provs if p["pronto"]), "codex"),
-            "versao": config.versao(), "escolhido": cfg.get("dispositivo") or "auto", "fixo": "MANGA_DEVICE" in os.environ,
+            "imagens": cfg.get("imagens") or "auto", "modelos": cfg.get("modelos") or {}, "limite": {"acao": "perguntar", "ias": None, **(cfg.get("limite") or {})}, "pasta_exportar": cfg.get("pasta_exportar") or "", "versao": config.versao(), "escolhido": cfg.get("dispositivo") or "auto", "fixo": "MANGA_DEVICE" in os.environ,
             "mcp": f'claude mcp add kuroko -- "{config.python()}" -m kuroko.mcp'}
 
 
@@ -283,12 +311,69 @@ def remover_licenca():
     return licenca.remover()
 
 
+PREFS = {"vista_rev": ("ultima", "trad", "lado", "orig"), "vista": ("ultima", "trad", "lado", "orig"), "abrir": ("ultimo", "trad", "rev", "let", "qc"),
+         "interface": ("90", "100", "110", "125", "150"), "caixas": ("sim", "nao"), "tipos": ("cbz", "pdf", "png")}
+
+
+def _prefs(d):
+    """Só o que a tela de Ajustes conhece. tipos = o que vai para a pasta ao exportar."""
+    out = {}
+    for k, v in d.items():
+        if k not in PREFS or not (set(v) <= set(PREFS[k]) and v if k == "tipos" and isinstance(v, list) else k != "tipos" and v in PREFS[k]):
+            raise HTTPException(400, f"preferência inválida: {k}")
+        out[k] = v
+    return out
+
+
+def _pasta(caminho):
+    try:
+        return entrega.conferir(caminho)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/prefs")
+def prefs():
+    return config.ler_cfg().get("prefs") or {}
+
+
+@app.get("/api/uso/{prov}")
+def uso(prov: str, agora: bool = False):
+    """Quanto do limite do plano já foi. Pergunta pelo caminho oficial do provedor, sem gastar a cota."""
+    config.aplicar_env()
+    return {k: v for k, v in limites.uso(prov, agora).items() if k != "velho"}
+
+
+@app.get("/api/modelos/{prov}")
+def modelos_de(prov: str):
+    if prov == "local":
+        return {"modelos": [{"id": m, "nome": m} for m in _ping_local() or [] if m], "erro": ""}
+    config.aplicar_env()
+    return limites.modelos(prov)
+
+
 @app.post("/api/config")
 async def salvar_config(req: Request):
     d = await req.json()
-    ok = {k: d[k] for k in ("provedor", "biblioteca", "tema", "papel", "dispositivo", "atualizar") if k in d}
+    ok = {k: d[k] for k in ("provedor", "biblioteca", "tema", "papel", "dispositivo", "atualizar", "imagens") if k in d}
     if ok.get("dispositivo") not in (None, "auto", "cpu", "cuda", "dml", "coreml", "rocm"):
         raise HTTPException(400, "dispositivo inválido")
+    if ok.get("imagens") not in (None, "auto", "nunca"):
+        raise HTTPException(400, "opção de imagem inválida")
+    if "modelo" in d:                           # {"provedor", "id"}; id vazio = automático
+        m = d["modelo"]; prov, mid = m.get("provedor"), str(m.get("id") or "").strip()
+        if prov not in limites.VARIAVEIS or (mid and not limites.MODELO.fullmatch(mid)):
+            raise HTTPException(400, "modelo inválido")
+        ok["modelos"] = {**(config.ler_cfg().get("modelos") or {}), prov: mid}
+    if "limite" in d:                           # quando a cota acaba: {"acao", "ias": permitidas na troca automática}
+        m = d["limite"]; ias = m.get("ias")
+        if m.get("acao") not in ("perguntar", "esperar", "trocar") or not (ias is None or isinstance(ias, list) and set(ias) <= set(PROVEDORES) - {"manual"}):
+            raise HTTPException(400, "opção de limite inválida")
+        ok["limite"] = {"acao": m["acao"], "ias": ias}
+    if "pasta_exportar" in d:
+        ok["pasta_exportar"] = str(await run_in_threadpool(_pasta, d["pasta_exportar"])) if d["pasta_exportar"] else ""
+    if "prefs" in d:
+        ok["prefs"] = {**(config.ler_cfg().get("prefs") or {}), **_prefs(d["prefs"])}
     if "tema" in ok and ok["tema"] not in ("claro", "escuro"):
         raise HTTPException(400, "tema inválido")
     if VIVOS["tema"] and "tema" in ok:
@@ -443,7 +528,7 @@ def obra(obra: str):
     caps = sorted((root / "capitulos").glob("cap*"), key=lambda c: float(c.name[3:] or 0))
     return {"id": root.name, "nome": bib.get("series", root.name), "lang": bib.get("lang", "en"),
             "to": bib.get("lang_dst", "pt-br"), "leitura": bib.get("leitura"), "credito": bib.get("credito", ""), "formato": bib.get("formato", PAGINA),
-            "glossario": bib.get("glossary", []), "estilo": bib.get("estilo", {}), "capa": _capa(root), "correcoes": len(memoria.correcoes(root / "capitulos" / "cap" / "work", 0)), "capitulos": [_resumo_cap(c) for c in caps],
+            "glossario": bib.get("glossary", []), "estilo": bib.get("estilo", {}), "pasta_exportar": bib.get("pasta_exportar", ""), "destino": str(entrega.destino(root, bib) or ""), "capa": _capa(root), "correcoes": len(memoria.correcoes(root / "capitulos" / "cap" / "work", 0)), "capitulos": [_resumo_cap(c) for c in caps],
             "jobs": [j.info() for j in JOBS.values() if j.obra == root.name][-10:]}
 
 
@@ -656,9 +741,9 @@ def _job(jid) -> Job:
 
 @app.get("/api/jobs")
 def jobs(ativos: bool = False):
-    """ativos: só o que está andando, sem o registro (a barra do topo pergunta a toda hora)."""
+    """ativos: só o que está andando ou parado pelo limite, sem o registro (a barra do topo pergunta a toda hora)."""
     js = list(JOBS.values())[-30:]
-    return [{k: v for k, v in j.info().items() if k != "log"} for j in js if j.estado in fila.ATIVOS] if ativos else [j.info() for j in js]
+    return [{k: v for k, v in j.info().items() if k != "log"} for j in js if j.estado in (*fila.ATIVOS, "pausado")] if ativos else [j.info() for j in js]
 
 
 @app.get("/api/jobs/{jid}")
@@ -669,6 +754,34 @@ def job(jid: str):
 @app.post("/api/jobs/{jid}/cancelar")
 def cancelar(jid: str):
     return fila.cancelar(_job(jid))
+
+
+@app.post("/api/jobs/{jid}/limite")
+def decidir_limite(jid: str, d: dict = Body(...)):
+    """A cota da IA acabou no meio: {"acao": "esperar" | "trocar" | "parar", "provedor"}."""
+    j = _job(jid); acao, prov = d.get("acao"), d.get("provedor")
+    if acao not in ("esperar", "trocar", "parar") or (acao == "trocar" and prov not in set(PROVEDORES) - {"manual", j.provider}):
+        raise HTTPException(400, "opção inválida")
+    if j.estado != "pausado":
+        raise HTTPException(409, "esta tarefa não está parada pelo limite")
+    return fila.decidir(j, acao, prov)
+
+
+@app.get("/api/auditoria")
+def ver_auditoria():
+    return auditoria.retrato()
+
+
+@app.post("/api/registro")
+def anotar_erro(d: dict = Body(...)):
+    """Erro que aconteceu na tela."""
+    registro.anotar("tela", str(d.get("texto") or "")[:600], str(d.get("detalhe") or "")[:4000])
+    return {"ok": True}
+
+
+@app.post("/api/registro/pasta")
+def pasta_registro():
+    return _abrir(str(registro.pasta()))
 
 
 @app.post("/api/jobs/{jid}/retomar")
@@ -1030,6 +1143,11 @@ def _aprovar(cdir, ok, pg=None):
     (menos balão sem tradução). Devolve as páginas mudadas."""
     pags = {p["id"]: {str(i["id"]): [m["cod"] for m in i["motivos"]] for i in p["itens"] if i["motivos"]}
             for p in _paginas(cdir, _json(cdir.parents[1] / "biblia.json", {}), pg) if pg or p["traduzida"] or not ok}
+    if ok:                                      # a pessoa apagou a tradução e aprovou: o balão fica sem texto
+        for k, e in revisao.ler(cdir / "work")["itens"].items():
+            p, _, i = k.partition("#")
+            if p in pags and e.get("translation") == "" and e.get("action", "translate") == "translate" and not e.get("apagada"):
+                revisao.editar(cdir / "work", p, int(i), {"action": "limpar"}, _autor())
     revisao.aprovar(cdir / "work", pags, ok)
     return list(pags)
 
@@ -1096,9 +1214,35 @@ def exportar(obra: str, cap: str):
     if cli:
         falta = {"esperando": "esperando a resposta", "ajustes": "pediu ajustes"}.get(cli["estado"]) or (f'{len(cli["mudou"])} página(s) mudaram depois' if cli["mudou"] else "")
         checks.append({"ok": not falta, "texto": "Cliente aprovou", "detalhe": falta})
-    return {"arquivos": arquivos, "checks": checks, "pasta": str(root), "paginas": r["paginas"], "aprovadas": r["aprovadas"], "traduzido": any(p["traduzida"] for p in cap_d["paginas"]),
+    dest = entrega.destino(root, _json(root / "biblia.json", {}))
+    return {"destino": str(dest or ""), "arquivos": arquivos, "checks": checks, "pasta": str(root), "paginas": r["paginas"], "aprovadas": r["aprovadas"], "traduzido": any(p["traduzida"] for p in cap_d["paginas"]),
             "fatias": [{"id": k, "nome": v["nome"], "texto": v["texto"]} for k, v in tira.SAIDAS.items()] if cap_d["formato"] == TIRA else [],
             "credito": _json(root / "biblia.json", {}).get("credito", "")}
+
+
+@app.post("/api/obras/{obra}/cap/{cap}/entregar")
+def entregar(obra: str, cap: str, d: dict = Body({})):
+    """Copia os arquivos prontos para a pasta de exportação. pasta: só desta vez; sem ela, a da obra ou a geral."""
+    root = pasta_obra(obra); cdir = pasta_cap(obra, cap); _livre(obra, cap); _tudo_traduzido(cdir, "para a pasta")
+    tipos = [t for t in entrega.TIPOS if t in (d.get("tipos") or ["cbz"])]
+    dest = _pasta(d["pasta"]) / root.name if d.get("pasta") else entrega.destino(root, _json(root / "biblia.json", {}))
+    if not dest or not tipos:
+        raise HTTPException(400, "escolha a pasta e pelo menos um tipo de arquivo")
+    try:
+        return {"pasta": str(dest), "arquivos": entrega.entregar(root, cdir, _titulo_cap(root, cap), tipos, dest)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.put("/api/obras/{obra}/pasta-exportar")
+def pasta_da_obra(obra: str, d: dict = Body({})):
+    """Pasta só desta obra; vazio volta a usar a geral."""
+    bp = pasta_obra(obra) / "biblia.json"; p = str(_pasta(d["pasta"])) if d.get("pasta") else ""; bib = _json(bp, {})
+    bib.pop("pasta_exportar", None)
+    if p:
+        bib["pasta_exportar"] = p
+    gravar(bp, json.dumps(bib, ensure_ascii=False, indent=1))
+    return {"pasta": p, "destino": str(entrega.destino(bp.parent, bib) or "")}
 
 
 FIM_PSD = " - PSD.zip"
@@ -1224,8 +1368,12 @@ def zip_png(obra: str, cap: str):
 
 
 @app.post("/api/obras/{obra}/abrir-pasta")
-def abrir_pasta(obra: str):
-    p = str(pasta_obra(obra))
+def abrir_pasta(obra: str, entregues: bool = False):
+    root = pasta_obra(obra); dest = entrega.destino(root, _json(root / "biblia.json", {})) if entregues else None
+    return _abrir(str(dest if dest and dest.is_dir() else root))
+
+
+def _abrir(p):
     try:
         if os.name == "nt":
             os.startfile(p)          # noqa

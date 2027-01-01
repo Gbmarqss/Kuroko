@@ -9,7 +9,7 @@ Ao terminar cada capítulo, o Kuroko mostra um resumo no terminal e grava os nú
 │ Páginas 27 · balões 189 · textos 225 (fala 190, livre/SFX 35; +0 SFX na 2ª passada, 7 não lidos)
 │ OCR: confiança média 0.792 · 30 leituras suspeitas · 15 sem leitura
 │ IA: 6 pedidos agora (0 blocos do cache, 0 pendentes) · tokens agora 41,210 entrada / 18,904 saída · total com cache 41,210 / 18,904
-│     recortes de imagem 31 · escalados 4 · modelos {'prime-intellect/intellect-4:free': 6}
+│     resolvidos sem IA 12 · recortes de imagem 10 · escalados 4 · modelos {'prime-intellect/intellect-4:free': 6}
 │ Correções da IA: OCR corrigido em 54/225 textos (24.0%, mudança média 19.3% dos caracteres) · 3 que o OCR não leu · mantidos 11 · reprovados no lint 0
 │ SFX: 7 pelo dicionário PT-BR · 0 mantidos · 1 adaptados pela IA
 │ Resultado: 214 traduzidos · 212 couberam · 3 com versão curta · 2 para revisar
@@ -29,7 +29,7 @@ Em lote com mais de um capítulo, no final aparece também a soma do lote.
 | | SFX na 2ª passada | SFX que só a [passada extra](arquitetura.md#2-sfx-pequeno-sfxpy) encontrou |
 | | não lidos | detector viu texto, OCR não leu (laranja no PDF de prova) |
 | **OCR** | confiança média | média da nota do RapidOCR (0–1) |
-| | leituras suspeitas | textos com palavra inexistente ou nota baixa, que foram com recorte para a IA |
+| | leituras suspeitas | textos com palavra inexistente ou nota baixa, que ganharam uma 2ª leitura antes de ir para a IA |
 | **IA** | pedidos agora / tokens agora | o que foi **gasto nesta execução** |
 | | blocos do cache | blocos que já tinham resposta e **não gastaram nada** |
 | | total com cache | tokens de agora + os que os blocos do cache custaram quando foram gerados |

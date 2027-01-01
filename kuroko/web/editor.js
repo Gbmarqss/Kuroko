@@ -1,7 +1,8 @@
 // Editor do capítulo: rolagem contínua das páginas, 4 modos por papel, edição direta sobre a imagem.
 // Toda edição é gravada na hora e a página é redesenhada pelo servidor; o que aparece aqui é a página final.
-import { $, $$, esc, enc, ESTADOS, api, aviso, modal, fecharModal, perguntar, menu, escolherArquivos, trocarTermo, ligarTema, trocarTema, topo, ICO } from "./comum.js";
+import { $, $$, esc, enc, ESTADOS, api, aviso, modal, fecharModal, perguntar, menu, escolherArquivos, trocarTermo, ligarTema, trocarTema, topo, ICO, pref, emCss } from "./comum.js";
 import { criarPalco } from "./palco.js";
+import { alternarAuditoria } from "./auditoria.js";
 
 const MODOS = [["trad", "Tradução"], ["rev", "Revisão"], ["let", "Letreiramento"], ["qc", "QC"]];
 const DESENHO = ["translation", "short", "action", "font", "quadro", "desl", "giro", "tamanho", "cor", "borda", "modo", "caixa"];
@@ -12,8 +13,8 @@ export async function telaEditor(obra, cap, vigente) {
   const base = `/api/obras/${enc(obra)}/cap/${cap}`;
   const [dados, fontes] = await Promise.all([api(base), api("/api/fontes")]);
   vigente();
-  const st = { d: dados, pag: 0, sel: null, multi: new Set(), modo: localStorage.getItem("kuroko.modo") || "trad", vista: "trad", filtro: "todos",
-    zoom: dados.formato === "tira" ? "largura" : "ajustar", ferr: "sel", pinc: { modo: "apagar", r: 14, cor: "#ffffff" }, caixas: true, filaRev: true,
+  const st = { d: dados, pag: 0, sel: null, multi: new Set(), modo: pref("abrir") !== "ultimo" ? pref("abrir") : localStorage.getItem("kuroko.modo") || "trad", vista: "trad", filtro: "todos",
+    zoom: dados.formato === "tira" ? "largura" : "ajustar", ferr: "sel", pinc: { modo: "apagar", r: 14, cor: "#ffffff" }, caixas: pref("caixas") === "sim", filaRev: true,
     sujo: false, salvando: 0, desenhando: false, lendo: false, segurando: false, job: null, qcSel: null };
   const pq = () => st.d.paginas[st.pag];
   const kDe = (pg) => st.d.paginas.findIndex((p) => p.id === pg);
@@ -21,6 +22,10 @@ export async function telaEditor(obra, cap, vigente) {
   const itemSel = () => pq()?.itens.find((i) => i.id === st.sel);
   const h = new URLSearchParams(location.hash.split("?")[1] || "");
   if (h.get("modo") && MODOS.some(([k]) => k === h.get("modo"))) st.modo = h.get("modo");
+  // a vista de cada modo: a fixada em Ajustes ou a última usada ali
+  const guardaVista = (m) => `kuroko.vista.${m === "rev" ? "rev" : "outros"}`;
+  const vistaDe = (m) => { const v = pref(m === "rev" ? "vista_rev" : "vista"); return v === "ultima" ? localStorage.getItem(guardaVista(m)) || "trad" : v; };
+  st.vista = vistaDe(st.modo);
   if (h.get("p")) st.pag = Math.max(0, kDe(h.get("p")));
   const tira = st.d.formato === "tira";
 
@@ -241,7 +246,8 @@ export async function telaEditor(obra, cap, vigente) {
     el.innerHTML = cabeca(i) + `
       ${i.motivos.length ? `<div class="motivos ${i.conferir ? "" : "visto"}">${i.motivos.map((m) => `<div class="${m.grave ? "grave" : ""}">${esc(m.texto)}${faz(m)}</div>`).join("")}</div>` : ""}
       <div class="bloco"><div class="mu peq">Original</div><div class="orig">${esc(i.editado.ocr_fixed ?? i.ocr) || "—"}</div></div>
-      ${texto ? `<label class="campo"><span>Tradução</span><textarea id="rTrad" rows="4" title="Enter quebra a linha no balão">${esc(atual)}</textarea></label>`
+      ${texto ? `<label class="campo"><span>Tradução</span><textarea id="rTrad" rows="4" title="Enter quebra a linha no balão">${esc(atual)}</textarea></label>
+          <div class="campo" id="rVazio" hidden><span>Sem tradução, o balão fica</span><div class="seg cheio"><button type="button" data-vz="limpar" title="Apaga o original e não escreve nada">Sem texto</button><button type="button" data-vz="keep" title="Deixa na página o que já estava escrito">Com o original</button></div></div>`
         : `<div class="mu peq" style="margin-bottom:10px">${ac === "keep" ? "Mantém o original na página." : "Só apaga o original."} <button class="btn peq fant" id="rEd">Mudar</button></div>`}
       ${i.editado.translation != null && ia && ia !== atual ? `<div class="diff peq" style="margin:-4px 0 12px"><span class="mu">A IA tinha escrito:</span> <del>${esc(ia)}</del></div>` : ""}
       <div class="linha" style="margin-bottom:14px"><button class="btn pri" id="rApr" title="Aprovar como está e ir para o próximo (Ctrl+Enter)">${ICO.certo}Aprovar</button>
@@ -252,14 +258,21 @@ export async function telaEditor(obra, cap, vigente) {
       <textarea id="rCom" rows="2" placeholder="Escreva um comentário" style="margin-top:4px"></textarea>
       <button class="btn peq" id="rComOk" style="margin-top:6px">Comentar</button>
       ${historico(pg, id)}`;
-    const campo = $("#rTrad"), libera = () => ($("#rApr").disabled = !!campo && !campo.value.trim()); let tocado = false; libera();
+    // em branco também se aprova: quem apagou a tradução escolhe o que fica no balão. Balão que a IA não traduziu pede a escolha antes
+    const campo = $("#rTrad"), emBranco = () => !!campo && !campo.value.trim(); let tocado = false, vazio = "translation" in i.editado ? "limpar" : null;
+    const libera = () => {
+      if (tocado && i.traducao) vazio ??= "limpar";
+      $("#rApr").disabled = emBranco() && !vazio; if (campo) $("#rVazio").hidden = !emBranco();
+      $$("[data-vz]").forEach((b) => b.classList.toggle("on", b.dataset.vz === vazio));
+    };
+    libera(); $$("[data-vz]").forEach((b) => (b.onclick = () => { vazio = b.dataset.vz; libera(); }));
     const mudanca = () => { const a = itemDe(pg, id), v = campo?.value; return !tocado || !a || v === textoAtual(a) ? {} : { translation: v === a.traducao && a.traducao ? null : v }; };
     const gravar = async (mais = {}) => { clearTimeout(st.auto); const mud = { ...mudanca(), ...mais }; tocado = false; st.sujo = false; if (Object.keys(mud).length) await salvar(pg, id, mud); else pintaStatus(); };
     campo?.addEventListener("input", () => { tocado = true; libera(); st.sujo = true; pintaStatus(); clearTimeout(st.auto); st.auto = setTimeout(gravar, 700); });
     st.salvarAgora = gravar;
     $("#rEd") && ($("#rEd").onclick = () => trocarModo("trad"));
     $("#rPula").onclick = () => proximo(1);
-    $("#rApr").onclick = async (e) => { e.target.disabled = true; const alvo = seguinte(1); await gravar({ estado: "aprovado" }); naFila() ? irFila(alvo) : proximo(1); };
+    $("#rApr").onclick = async (e) => { e.target.disabled = true; const alvo = seguinte(1); await gravar({ estado: "aprovado", ...(emBranco() ? { action: vazio } : {}) }); naFila() ? irFila(alvo) : proximo(1); };
     $$("[data-usar]", el).forEach((b) => (b.onclick = async () => { campo.value = b.dataset.usar; tocado = true; await gravar(); pintaPainel(); }));
     $$("[data-term]", el).forEach((b) => (b.onclick = () => novoTermo(b.dataset.term, b.dataset.pt)));
     $("#rComOk").onclick = async () => { const t = $("#rCom").value.trim(); if (t) { await gravar({ comentario: t }); pintaPainel(); } };
@@ -477,8 +490,8 @@ export async function telaEditor(obra, cap, vigente) {
     if (st.saiu) return;
     pintaStatus();
     if (["rodando", "na fila"].includes(st.job.estado)) { st.tJob = setTimeout(vigiar, 1000); return; }
-    const ok = st.job.estado === "concluído", etapa = st.job.etapa; st.job = null;
-    await recarregar(); aviso(ok ? "Página pronta" : `Não deu certo: ${etapa}`, !ok);
+    const ok = st.job.estado === "concluído", parou = st.job.estado === "pausado", etapa = st.job.etapa; st.job = null;
+    await recarregar(); aviso(ok ? "Página pronta" : parou ? `${etapa}. Na página da obra você espera ou troca de IA` : `Não deu certo: ${etapa}`, !ok);
   }
   async function recarregar(pagina) {
     const alvo = pagina ?? pq()?.id; const d = await api(base); if (st.saiu) return;
@@ -594,7 +607,8 @@ export async function telaEditor(obra, cap, vigente) {
   }
   function trocarModo(m) {
     if (st.salvarAgora && st.sujo) st.salvarAgora();
-    st.modo = m; localStorage.setItem("kuroko.modo", m);
+    const muda = (st.modo === "rev") !== (m === "rev") && st.vista !== "cel" && vistaDe(m) !== st.vista;
+    st.modo = m; localStorage.setItem("kuroko.modo", m); if (muda) { st.vista = vistaDe(m); palco.refazer(); }
     if (["rev", "qc"].includes(m) || (m === "trad" && st.ferr === "pincel")) st.ferr = "sel";
     if (st.multi.size && ["rev", "qc"].includes(m)) st.multi.clear();
     pintaModos(); pintaSegs(); pintaRoteiro(); pintaPainel(); palco.marcar(); palco.cursor(); flutuante(); pintaStatus();
@@ -609,12 +623,12 @@ export async function telaEditor(obra, cap, vigente) {
     if (f === "pincel" && st.modo !== "let") trocarModo("let");
     pintaSegs(); pintaPainel(); palco.marcar(); palco.cursor(); flutuante();
   }
-  function trocarVista(v) { st.vista = v; pintaSegs(); palco.refazer(); flutuante(); }
+  function trocarVista(v) { if (v !== "cel") localStorage.setItem(guardaVista(st.modo), v); st.vista = v; pintaSegs(); palco.refazer(); flutuante(); }
   function mudarZoom(z) { st.zoom = z; palco.medir(); }
 
   // barra pequena junto da caixa escolhida
   function flutuante() {
-    $("#flut")?.replaceWith();
+    $("#flut")?.replaceWith(); if (st.saiu) return;          // um aviso de rolagem pode chegar depois de sair do editor
     if (st.ferr !== "sel" || st.modo === "qc" || st.vista === "cel" || palco.arrastando()) return;
     const ids = alvos(), r = palco.retangulo(ids); if (!r) return;
     const f = document.createElement("div"); f.className = "flutuante"; f.id = "flut";
@@ -625,7 +639,7 @@ export async function telaEditor(obra, cap, vigente) {
     const c = $("#centro").getBoundingClientRect(); $("#centro").append(f); const fr = f.getBoundingClientRect();
     const y = r.bottom - c.top + 10, lim = c.height - fr.height - 8;
     if (r.bottom < c.top + 40 || r.top > c.bottom) return f.replaceWith();
-    f.style.left = `${Math.max(8, Math.min(r.left - c.left, c.width - fr.width - 8))}px`; f.style.top = `${Math.min(y, lim)}px`;
+    f.style.left = emCss(Math.max(8, Math.min(r.left - c.left, c.width - fr.width - 8))); f.style.top = emCss(Math.min(y, lim));
     f.onclick = (e) => {
       const a = e.target.closest("[data-fa]")?.dataset.fa;
       if (a === "apr") $("#rApr")?.click(); if (a === "div") dividir(); if (a === "jun") juntar(); if (a === "del") apagarCaixas();
@@ -672,7 +686,7 @@ export async function telaEditor(obra, cap, vigente) {
     ["Só o que precisa de atenção", "A", () => filtrar(st.modo === "rev" ? (st.filaRev ? "pagina" : "fila") : st.filtro === "revisar" ? "todos" : "revisar")],
     ["Editar a tradução do texto escolhido", "Enter", () => { if (!["trad", "rev"].includes(st.modo)) trocarModo("trad"); ($("#fTrad") || $("#rTrad"))?.focus(); }],
     ["Redesenhar esta página", "R", () => desenhar(pq().id)], ["Acrescentar páginas", "", () => acrescentar(st.pag + 1)],
-    ["Aprovar o capítulo inteiro", "", aprovarTudo], ["Exportar capítulo", "", () => (location.hash = `#/obra/${enc(obra)}/cap/${cap}/exportar`)], ["Alternar tema claro/escuro", "", trocarTema], ["Atalhos", "?", ajuda],
+    ["Aprovar o capítulo inteiro", "", aprovarTudo], ["Exportar capítulo", "", () => (location.hash = `#/obra/${enc(obra)}/cap/${cap}/exportar`)], ["Alternar tema claro/escuro", "", trocarTema], ["Auditoria: consumo e erros", "Ctrl+Shift+S", () => alternarAuditoria()], ["Atalhos", "?", ajuda],
   ];
   function ajuda() {
     const extra = [["Confirmar e ir ao próximo", "Ctrl+Enter"], ["Marcar várias caixas", "Shift+Clique"], ["Empurrar o texto (letreiramento)", "Setas"], ["Tamanho do pincel", "[ ]"], ["Zoom", "Ctrl+Roda"], ["Arrastar a página", "Botão do meio"], ["Ver o original enquanto segura", "Espaço"], ["Paleta de comandos", "Ctrl+K"]];
