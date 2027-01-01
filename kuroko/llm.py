@@ -8,7 +8,7 @@ Provedores (MANGA_LLM_PROVIDER ou --provider):
      com OpenAI. MANGA_LOCAL_URL (padrão http://localhost:11434/v1), MANGA_LOCAL_MODEL (padrão
      qwen3:14b). Sem chave e sem custo; o escalonamento com imagem vai para o Claude se
      MANGA_ESC_PROVIDER=anthropic (padrão: o próprio modelo local).
-  - "claude-code": Claude Code oficial já logado (assinatura Pro/Max; experimental, conta como uso extra).
+  - "claude-code": Claude Code oficial já logado (assinatura Pro/Max; experimental, usa o limite do plano).
   - "codex": Codex CLI oficial logado com a conta do ChatGPT.
   - "gemini": chave grátis do Google AI Studio (GEMINI_API_KEY).
   - "antigravity": Antigravity CLI oficial (`agy`) logado com a conta Google.
@@ -379,6 +379,9 @@ def _chamar(content, provider, escalate=False):
         return pv.call_antigravity(content, system_prompt(), SCHEMA, escalate)
     if provider == "gemini":
         return pv.call_gemini(content, escalate)
+    from . import servicos
+    if provider in servicos.SERVICOS:
+        return servicos.pedir(content, provider, system_prompt(), SCHEMA)
     raise ValueError(f"provedor desconhecido: {provider}")
 
 

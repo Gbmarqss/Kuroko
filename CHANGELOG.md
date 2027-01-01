@@ -1,9 +1,13 @@
 # Mudanças
 
-## 1.3.1
+## 1.4.0
+
+- **Mais IAs por chave de API:** em Ajustes > Quem traduz, **Adicionar por chave de API** aceita NVIDIA, OpenAI, Groq, DeepSeek, Mistral, Cerebras, Together e qualquer serviço compatível com a API da OpenAI. Cole a chave, escolha o modelo e o Kuroko já testa.
+- **OpenRouter** também aceita colar a chave, sem entrar pelo navegador.
+- O aviso de "uso extra" do Claude saiu: o uso sai do limite normal do plano.
 
 - **Claude e ChatGPT pelo plano:** uma chave de API guardada no Kuroko ou no Windows tomava o lugar do seu login no programa oficial. Com a chave sem crédito, aparecia "O limite de uso acabou" mesmo com o plano livre. Agora o programa oficial sempre usa o seu login.
-- **Testar** mostra a resposta original da IA e diz qual cota acabou: a do plano, a do uso extra ou a da conta de API.
+- **Testar** mostra a resposta original da IA e diz qual cota acabou: a do plano, a da conta de API ou a de uso extra.
 - Se o Claude Code estiver sem login ou entrando por chave de API, Ajustes avisa e diz como corrigir.
 
 ## 1.3.0

@@ -1,8 +1,7 @@
 """Provedores de IA que usam o login que a pessoa JÁ tem, sem chave de API do Kuroko.
 
   - "claude-code": roda o Claude Code oficial (`claude -p`) já logado pelo usuário. EXPERIMENTAL:
-       a Anthropic cobra uso de ferramentas de terceiros como "uso extra" do plano; o Kuroko avisa
-       antes. O Kuroko nunca lê, copia ou guarda o token: só chama o programa oficial.
+       sai do limite normal do plano (suporte da Anthropic, outubro de 2026). O Kuroko nunca lê, copia ou guarda o token: só chama o programa oficial.
   - "codex": roda o Codex CLI oficial (`codex exec`) logado com a conta do ChatGPT (`codex login`).
   - "antigravity": roda o Antigravity CLI oficial (`agy -p`) logado com a conta Google (`agy login`).
        Os termos do Antigravity permitem chamar a CLI em modo headless; proíbem usar o token dela fora

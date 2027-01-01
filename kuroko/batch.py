@@ -82,7 +82,7 @@ def main(argv=None, adiar=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("pastas", nargs="+", help="pastas com as páginas de cada capítulo")
     ap.add_argument("--provider", default=os.environ.get("MANGA_LLM_PROVIDER", "anthropic"),
-                    help="anthropic (padrão) | claude-code | codex | antigravity | gemini | openrouter | local | manual | file")
+                    help="anthropic (padrão) | claude-code | codex | antigravity | gemini | openrouter | nvidia, groq... (servicos.py) | local | manual | file")
     ap.add_argument("--lib", default="biblioteca"); ap.add_argument("--skip-extract", action="store_true")
     ap.add_argument("--paginas", default=None, help="só redesenha estas páginas (ex.: 001,004); usado pelo editor")
     ap.add_argument("--ia", default="tudo", choices=["tudo", "caixas", "nada"],

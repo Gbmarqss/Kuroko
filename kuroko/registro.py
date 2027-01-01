@@ -26,7 +26,8 @@ def pasta():
 
 def limpo(t):
     t = str(t)
-    for var in config.CHAVES.values():
+    from .servicos import VAR
+    for var in [*config.CHAVES.values(), *VAR.values()]:
         if len(v := os.environ.get(var, "")) >= 8:
             t = t.replace(v, "***")
     for er, por in SEGREDOS:

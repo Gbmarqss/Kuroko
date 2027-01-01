@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import atualizar, auditoria, config, custo, duvidas, edicao, entrega, fila, importar, licenca, limites, link, memoria, paginas, prova, registro, revisao, roteiro, tira
+from . import atualizar, auditoria, config, custo, duvidas, edicao, entrega, fila, importar, licenca, limites, link, memoria, paginas, prova, registro, revisao, roteiro, servicos, tira
 from .documento import PAGINA, TIRA, Documento, abrir_rgb, gravar
 from .lang import ROTULO
 from .fila import ESTUDIO, JOBS, Job
@@ -25,7 +25,7 @@ from .batch import safe, chap_label
 WEB = Path(__file__).resolve().parent / "web"
 FONTS = Path(__file__).resolve().parent / "fonts"
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
-PROVEDORES = ["anthropic", "claude-code", "codex", "gemini", "openrouter", "local", "manual", "antigravity"]
+PROVEDORES = ["anthropic", "claude-code", "codex", "gemini", "openrouter", "local", "manual", "antigravity", *servicos.SERVICOS]
 
 app = FastAPI(title="Kuroko", docs_url=None, redoc_url=None)
 
@@ -128,17 +128,20 @@ def estado_provedores(conferir=False):
         cc, cx, ag = (("instalado" if v == "" else v) for v in (pv.versao(n, False) for n in ("claude", "codex", "agy")))
     loc = _LOCAL["modelos"]
     tem = lambda var: bool(os.environ.get(var)) and not os.environ[var].startswith("dummy")
-    return [
+    meus = config.ler_cfg().get("modelos") or {}
+    por_chave = [{"id": i, "nome": servicos.SERVICOS[i][0], "tipo": "chave", "servico": True, "pronto": tem(servicos.VAR[i]) and bool(meus.get(i)),
+                  "detalhe": v.get("url") or "chave guardada"} for i, v in servicos.configurados().items()]
+    return [{**p, "paga": custo.TIPO.get(p["id"]) == "api"} for p in [
         {"id": "codex", "nome": "ChatGPT (Codex CLI)", "tipo": "login", "pronto": bool(cx), "detalhe": cx or "instale o Codex e rode `codex login`",
          "nota": "Usa o plano do ChatGPT pelo programa oficial da OpenAI."},
         {"id": "claude-code", "nome": "Claude (Claude Code)", "tipo": "login", "pronto": bool(cc), "experimental": True,
          "detalhe": cc or "instale o Claude Code e rode `claude` para entrar",
-         "nota": "Experimental: a Anthropic conta o uso por outros programas como uso extra do plano Pro/Max."},
+         "nota": "Usa o limite do seu plano pelo programa oficial, sem abrir janela."},
         {"id": "antigravity", "nome": "Gemini (Antigravity CLI)", "tipo": "login", "pronto": bool(ag),
          "detalhe": ag or "instale o Antigravity CLI e rode `agy login`",
          "nota": "Usa a conta Google pelo programa oficial. Não envia imagens (usa a 2ª leitura do OCR)."},
         {"id": "openrouter", "nome": "OpenRouter", "tipo": "oauth", "pronto": tem("OPENROUTER_API_KEY"),
-         "detalhe": "conectado" if tem("OPENROUTER_API_KEY") else "entrar pelo navegador", "nota": "Login oficial; usa os créditos da sua conta."},
+         "detalhe": "conectado" if tem("OPENROUTER_API_KEY") else "entre pelo navegador ou cole a sua chave", "nota": "Usa os créditos da sua conta."},
         {"id": "gemini", "nome": "Gemini (AI Studio)", "tipo": "chave", "pronto": tem("GEMINI_API_KEY"),
          "detalhe": "chave guardada" if tem("GEMINI_API_KEY") else "chave grátis em aistudio.google.com/apikey"},
         {"id": "local", "nome": "LLM local (Ollama, LM Studio)", "tipo": "local", "pronto": loc is not None,
@@ -147,8 +150,8 @@ def estado_provedores(conferir=False):
          "detalhe": "os blocos ficam pendentes; no Claude Code peça \"traduza os pendentes do Kuroko\"",
          "nota": "Uso normal da sua assinatura Claude: é você quem roda o Claude Code."},
         {"id": "anthropic", "nome": "Claude API (chave)", "tipo": "chave", "pronto": tem("ANTHROPIC_API_KEY"),
-         "detalhe": "chave guardada" if tem("ANTHROPIC_API_KEY") else "chave do Console da Anthropic"},
-    ]
+         "detalhe": "chave guardada" if tem("ANTHROPIC_API_KEY") else "chave do Console da Anthropic"}, *por_chave,
+    ]]
 
 
 def _proxima_ia(job):
@@ -179,7 +182,7 @@ def sistema(conferir: bool = False):
     return {"biblioteca": str(lib()), "dispositivo": os.environ.get("MANGA_DEVICE", "auto"),
             "aceleradores": [{"id": p, "nome": dv.NOME.get(p, p)} for p in cand],
             "gpu": any(p != "CPUExecutionProvider" for p in cand),
-            "provedores": provs, "provedor_padrao": cfg.get("provedor") or next((p["id"] for p in provs if p["pronto"]), "codex"),
+            "provedores": provs, "servicos": [{"id": i, "nome": n, "pagina": p} for i, (n, _, p) in servicos.SERVICOS.items()], "provedor_padrao": cfg.get("provedor") or next((p["id"] for p in provs if p["pronto"]), "codex"),
             "imagens": cfg.get("imagens") or "auto", "modelos": cfg.get("modelos") or {}, "limite": {"acao": "perguntar", "ias": None, **(cfg.get("limite") or {})}, "pasta_exportar": cfg.get("pasta_exportar") or "", "versao": config.versao(), "escolhido": cfg.get("dispositivo") or "auto", "fixo": "MANGA_DEVICE" in os.environ,
             "mcp": f'claude mcp add kuroko -- "{config.python()}" -m kuroko.mcp'}
 
@@ -396,6 +399,56 @@ def apagar_chave(nome: str):
     if nome not in config.CHAVES:
         raise HTTPException(400, "chave inválida")
     config.apagar(nome); os.environ.pop(config.CHAVES[nome], None)
+    return {"ok": True}
+
+
+def _servico(d):
+    """(id, endereço, chave) do que a pessoa digitou. Sem chave nova, vale a guardada, e só para o mesmo endereço."""
+    sid = d.get("id"); tem = servicos.configurados().get(sid)
+    if sid not in servicos.SERVICOS:
+        raise HTTPException(400, "serviço inválido")
+    config.aplicar_env()
+    try:
+        url = servicos.conferir_url(d.get("url")) if sid == "outra" else servicos.SERVICOS[sid][1]
+        if str(d.get("chave") or "").strip():
+            return sid, url, servicos.conferir_chave(d["chave"])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if tem is not None and os.environ.get(servicos.VAR[sid]) and (sid != "outra" or tem.get("url") == url):
+        return sid, url, os.environ[servicos.VAR[sid]]
+    if sid == "outra":
+        return sid, url, servicos.SEM_CHAVE
+    raise HTTPException(400, "cole a chave")
+
+
+@app.post("/api/servicos/modelos")
+def modelos_do_servico(d: dict = Body(...)):
+    """A lista de modelos antes de guardar qualquer coisa."""
+    sid, url, chave = _servico(d)
+    try:
+        return {"modelos": [m for m in servicos.listar(sid, url, chave) if limites.MODELO.fullmatch(m)], "erro": ""}
+    except Exception as e:
+        return {"modelos": [], "erro": registro.limpo(" ".join(str(e).replace(chave, "***").split())[:300]) or type(e).__name__}
+
+
+@app.post("/api/servicos")
+def guardar_servico(d: dict = Body(...)):
+    sid, url, chave = _servico(d); modelo = str(d.get("modelo") or "").strip()
+    if not limites.MODELO.fullmatch(modelo):
+        raise HTTPException(400, "escolha o modelo")
+    onde = config.guardar(sid, chave); os.environ[servicos.VAR[sid]] = chave; cfg = config.ler_cfg()
+    config.salvar_cfg(servicos={**(cfg.get("servicos") or {}), sid: {"url": url} if sid == "outra" else {}}, modelos={**(cfg.get("modelos") or {}), sid: modelo})
+    limites._MEMO.pop("m:" + sid, None); fila.ESGOTADAS.pop(sid, None)
+    return {"ok": True, "onde": "cofre do sistema" if onde == "cofre do sistema" else "arquivo local protegido"}
+
+
+@app.delete("/api/servicos/{sid}")
+def apagar_servico(sid: str):
+    if sid not in servicos.SERVICOS:
+        raise HTTPException(400, "serviço inválido")
+    config.apagar(sid); os.environ.pop(servicos.VAR[sid], None); cfg = config.ler_cfg()
+    novo = {"servicos": {k: v for k, v in (cfg.get("servicos") or {}).items() if k != sid}, "modelos": {k: v for k, v in (cfg.get("modelos") or {}).items() if k != sid}}
+    config.salvar_cfg(**novo, **({"provedor": None} if cfg.get("provedor") == sid else {}))
     return {"ok": True}
 
 

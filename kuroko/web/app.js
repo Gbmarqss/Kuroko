@@ -32,7 +32,7 @@ api("/api/app").then((a) => a.janela && navigator.locks.request("kuroko-vivo", (
 verAndando(); setInterval(verAndando, 2500); setTimeout(verVersao, 9000); setInterval(verVersao, 1800e3);      // quem pergunta ao GitHub é o servidor, uma vez a cada seis horas
 
 // ---------------------------------------------------------------- o limite da IA acabou no meio
-const PAGAS = ["openrouter", "anthropic"], outrasIAs = (sis, atual) => sis.provedores.filter((p) => p.pronto && !["manual", atual].includes(p.id));
+const outrasIAs = (sis, atual) => sis.provedores.filter((p) => p.pronto && !["manual", atual].includes(p.id));
 const cartaoLimite = (j) => { const l = j.limite, volta = l.volta && l.volta * 1000 > Date.now(); return `<div class="limite">${ICO.alerta}<div><b>${esc(l.texto)}</b>
   <div class="mu">${l.esperar ? `Continua sozinho ${aHora(l.tentar)}, com o Kuroko aberto.` : "O que já foi lido e traduzido está guardado."}</div>
   <div class="linha">${l.esperar ? `<button class="btn peq" data-retomar="${j.id}">Tentar agora</button>` : `<button class="btn peq pri" data-lim="esperar" data-j="${j.id}">${volta ? `Esperar e continuar ${aHora(l.volta)}` : "Esperar e tentar a cada 30 min"}</button>`}
@@ -42,7 +42,7 @@ function ligarLimite(js, sis, depois) {
     const j = js.find((x) => x.id === b.dataset.j), manda = async (body) => { try { await api(`/api/jobs/${j.id}/limite`, { method: "POST", body }); } catch (e) { aviso(e.message, true); } depois(); };
     if (b.dataset.lim !== "trocar") return manda({ acao: b.dataset.lim });
     const r = b.getBoundingClientRect(), ias = outrasIAs(sis, j.provedor);
-    menu(r.left, r.bottom + 6, ias.length ? ias.map((p) => [`${p.nome}${PAGAS.includes(p.id) ? " (cobra por uso)" : ""}`, () => manda({ acao: "trocar", provedor: p.id }), false, "ia"]) : [["Conectar outra IA em Ajustes", () => (location.hash = "#/ajustes"), false, "ajustes"]]);
+    menu(r.left, r.bottom + 6, ias.length ? ias.map((p) => [`${p.nome}${p.paga ? " (cobra por uso)" : ""}`, () => manda({ acao: "trocar", provedor: p.id }), false, "ia"]) : [["Conectar outra IA em Ajustes", () => (location.hash = "#/ajustes"), false, "ajustes"]]);
   }));
 }
 
@@ -88,7 +88,7 @@ function janelaPro(lic, qual) {
 // ================================================================ AJUSTES
 const VISTAS = [["ultima", "A última vista usada"], ["lado", "Lado a lado"], ["trad", "Só a tradução"], ["orig", "Só o original"]];
 const MODELOS = {};         // o que cada IA oferece, guardado enquanto o programa está aberto
-const listaModelos = (p, sis) => { const ms = (MODELOS[p] || []).map((m) => [m.id, esc(m.nome)]), eu = sis.modelos[p]; return [["", "Automático"], ...ms, ...(eu && !ms.some(([id]) => id === eu) ? [[eu, eu]] : [])]; };
+const listaModelos = (p, sis) => { const ms = (MODELOS[p] || []).map((m) => [m.id, esc(m.nome)]), eu = sis.modelos[p]; return [...(sis.servicos.some((s) => s.id === p) ? [] : [["", "Automático"]]), ...ms, ...(eu && !ms.some(([id]) => id === eu) ? [[eu, eu]] : [])]; };
 let testando = false;      // a tela não se refaz no meio de um teste da IA
 async function telaAjustes(n) {
   const [sis, lic] = await Promise.all([api("/api/sistema"), api("/api/licenca")]);
@@ -112,6 +112,7 @@ async function telaAjustes(n) {
   $("#app").innerHTML = topo('<a href="#/">Início</a> / <b>Ajustes</b>') + `<div class="pagina"><div class="miolo estreito">
       <div class="cartao"><h2>${ICO.ia}Quem traduz</h2>${vista.map(prov).join("")}
         ${resto.length ? `<details ${nenhuma ? "open" : ""}><summary class="mais-prov">Conectar outra</summary>${resto.map(prov).join("")}</details>` : ""}
+        <button class="btn peq" id="bServ" style="margin-top:10px" title="NVIDIA, OpenAI, Groq, DeepSeek, Mistral e qualquer serviço compatível com a API da OpenAI">${ICO.chave}Adicionar por chave de API</button>
         <label class="campo" style="margin-top:12px" title="A IA recebe só texto. O recorte de um balão vai junto quando o programa não conseguiu ler"><span>Mostrar imagem à IA</span><select id="imgs">${ops([["auto", "Só o balão que não deu para ler"], ["nunca", "Nunca (gasta menos)"]], sis.imagens)}</select></label>
         <label class="campo"><span>Quando o limite da IA acabar</span><select id="limA">${ops([["perguntar", "Parar e me perguntar"], ["esperar", "Esperar voltar e continuar"], ["trocar", "Trocar de IA sozinho"]], sis.limite.acao)}</select></label><div id="limI"></div></div>
       <div class="cartao"><h2>${ICO.lapis}Editor e tela</h2>
@@ -147,11 +148,13 @@ async function telaAjustes(n) {
   };
   const dispositivo = (v) => api("/api/config", { method: "POST", body: { dispositivo: v } });
   $("#disp") && ($("#disp").onchange = async (e) => { try { await dispositivo(e.target.value); aviso("Salvo"); } catch (x) { aviso(x.message, true); } });
+  $("#bServ").onclick = () => janelaServico(sis);
+  $$("[data-servico]").forEach((b) => (b.onclick = () => janelaServico(sis, b.dataset.servico)));
   $("#imgs").onchange = async (e) => { try { await api("/api/config", { method: "POST", body: { imagens: e.target.value } }); aviso("Salvo"); } catch (x) { aviso(x.message, true); } };
   const limite = async (m) => { Object.assign(sis.limite, m); pintaLim(); try { await api("/api/config", { method: "POST", body: { limite: sis.limite } }); aviso("Salvo"); } catch (x) { aviso(x.message, true); } };
   const pintaLim = () => {
-    const ias = sis.provedores.filter((p) => p.pronto && p.id !== "manual"), usa = (i) => (sis.limite.ias ? sis.limite.ias.includes(i) : !PAGAS.includes(i));
-    $("#limI").innerHTML = sis.limite.acao !== "trocar" ? "" : `<div class="campo" title="Antes de trocar, o Kuroko manda uma fala curta para conferir se a outra IA responde"><span>Pode trocar para</span><div class="tipos">${ias.map((p) => `<label><input type="checkbox" data-lia="${p.id}" ${usa(p.id) ? "checked" : ""}>${esc(p.nome)}${PAGAS.includes(p.id) ? ' <span class="tag av">cobra por uso</span>' : ""}</label>`).join("")}</div>
+    const ias = sis.provedores.filter((p) => p.pronto && p.id !== "manual"), usa = (p) => (sis.limite.ias ? sis.limite.ias.includes(p.id) : !p.paga);
+    $("#limI").innerHTML = sis.limite.acao !== "trocar" ? "" : `<div class="campo" title="Antes de trocar, o Kuroko manda uma fala curta para conferir se a outra IA responde"><span>Pode trocar para</span><div class="tipos">${ias.map((p) => `<label><input type="checkbox" data-lia="${p.id}" ${usa(p) ? "checked" : ""}>${esc(p.nome)}${p.paga ? ' <span class="tag av">cobra por uso</span>' : ""}</label>`).join("")}</div>
       ${ias.length < 2 ? '<div class="mu peq" style="margin-top:6px">Só há uma IA pronta. Conecte outra para a troca funcionar.</div>' : ""}</div>`;
     $$("[data-lia]").forEach((c) => (c.onchange = () => limite({ ias: [...(sis.limite.ias || []).filter((i) => !ias.some((p) => p.id === i)), ...$$("[data-lia]").filter((x) => x.checked).map((x) => x.dataset.lia)] })));
   };
@@ -188,10 +191,11 @@ async function telaAjustes(n) {
   $$("[data-acao]").forEach((b) => b.addEventListener("click", () => acaoProv(b.dataset.acao, b.dataset.p)));
 }
 function acoesProv(p) {
-  if (p.id === "openrouter") return p.pronto ? `<button class="btn peq perigo" data-acao="sair" data-p="openrouter">Desconectar</button>` : `<a class="btn peq" href="/api/login/openrouter" target="_blank">Entrar pelo navegador</a>`;
+  if (p.id === "openrouter") return p.pronto ? `<button class="btn peq perigo" data-acao="sair" data-p="openrouter">Desconectar</button>` : `<a class="btn peq" href="/api/login/openrouter" target="_blank">Entrar pelo navegador</a><button class="btn peq" data-acao="chave" data-p="openrouter">Colar chave</button>`;
+  if (p.servico) return `<button class="btn peq" data-servico="${p.id}">Mudar chave</button><button class="btn peq perigo" data-acao="tirar" data-p="${p.id}">Remover</button>`;
   if (p.id === "gemini" || p.id === "anthropic") return p.pronto ? `<button class="btn peq perigo" data-acao="sair" data-p="${p.id}">Apagar chave</button>` : `<button class="btn peq" data-acao="chave" data-p="${p.id}">Colar chave</button>`;
   if (p.id === "claude-code" && !p.pronto) return `<button class="btn peq" data-acao="ajuda" data-p="claude-code">Como conectar</button>`;
-  if (p.id === "claude-code") return `<button class="btn peq" data-acao="ajuda" data-p="claude-code">Sobre o uso extra</button>`;
+  if (p.id === "claude-code") return `<button class="btn peq" data-acao="ajuda" data-p="claude-code">Sobre este modo</button>`;
   if (p.id === "antigravity" && !p.pronto) return `<button class="btn peq" data-acao="ajuda" data-p="antigravity">Como conectar</button>`;
   if (p.id === "codex" && !p.pronto) return `<button class="btn peq" data-acao="ajuda" data-p="codex">Como conectar</button>`;
   if (p.id === "manual") return `<button class="btn peq" data-acao="ajuda" data-p="manual">Como configurar</button>`;
@@ -201,7 +205,7 @@ function acoesProv(p) {
 const AJUDA = {
   "claude-code": `<h2>Claude pela sua assinatura</h2><p>Instale o Claude Code e entre com a sua conta uma vez:</p><p class="mono">npm install -g @anthropic-ai/claude-code<br>claude   (e use /login)</p>
     <p>O Kuroko chama o <b>programa oficial</b>; ele não lê nem guarda o seu login.</p>
-    <p class="mu">Atenção: desde abril de 2026 a Anthropic cobra o uso de ferramentas de terceiros como <b>uso extra</b> do plano Pro/Max. Ative ou limite o uso extra nas configurações da sua conta Claude. Por isso este modo é experimental.</p>`,
+    <p>A tradução sai do <b>limite normal do plano</b>, o mesmo da conversa. É o que a Anthropic informou em outubro de 2026; ela já anunciou e pausou uma cobrança separada, então pode mudar.</p><p class="mu">Experimental: a Anthropic permite entrar com a sua conta no Claude Code oficial, mas não quer que outros programas usem o plano em nome das pessoas. O caminho sem dúvida é o Claude Code via MCP, em que você pede a tradução por lá.</p>`,
   codex: `<h2>ChatGPT pela sua assinatura</h2><p>Instale o Codex CLI e entre com a conta do ChatGPT:</p><p class="mono">npm install -g @openai/codex<br>codex login</p><p>Depois volte aqui e recarregue a página.</p>`,
   antigravity: `<h2>Gemini pela conta Google (Antigravity)</h2><p>Instale o Antigravity CLI e entre com a sua conta Google:</p>
     <p class="mono">Windows (PowerShell): irm https://antigravity.google/cli/install.ps1 | iex<br>macOS/Linux: curl -fsSL https://antigravity.google/cli/install.sh | bash<br>agy login</p>
@@ -214,11 +218,44 @@ const AJUDA = {
     <p class="mu">Depois é só abrir o editor para revisar.</p>`,
   local: `<h2>LLM no seu computador</h2><p>Instale o <b>Ollama</b> (ollama.com) e baixe um modelo, por exemplo:</p><p class="mono">ollama pull qwen3:8b</p><p class="mu">Sem custo e sem internet. Mais lento em notebook sem GPU; veja docs/llm-local.md.</p>`,
 };
+const CHAVE_DE = { gemini: ["do Gemini (AI Studio)", "Crie grátis em aistudio.google.com/apikey."], anthropic: ["da API da Anthropic", "Crie em console.anthropic.com."], openrouter: ["do OpenRouter", "Crie em openrouter.ai/keys."] };
+// serviço por chave: a lista de modelos vem do próprio serviço; ao salvar, a tela já faz o teste
+function janelaServico(sis, id) {
+  const tem = sis.provedores.find((p) => p.id === id), ser = (i) => sis.servicos.find((s) => s.id === i);
+  modal(`<h2>${ICO.chave}${tem ? esc(tem.nome) : "Adicionar por chave de API"}</h2>
+    ${tem ? "" : `<label class="campo"><span>Serviço</span><select id="svI">${ops(sis.servicos.map((s) => [s.id, esc(s.nome)]), sis.servicos[0].id)}</select></label>`}
+    <label class="campo" id="svUC"><span>Endereço (API compatível com a da OpenAI)</span><input type="text" id="svU" value="${esc(id === "outra" ? tem.detalhe : "")}" placeholder="https://api.exemplo.com/v1" autocomplete="off" spellcheck="false"></label>
+    <label class="campo"><span>Chave</span><input type="password" id="svC" autocomplete="off" placeholder="${tem ? "Em branco, continua a guardada" : ""}"></label>
+    <div class="mu peq" id="svD"></div>
+    <div id="svM"></div><div class="erro-txt" id="svE" aria-live="polite"></div>
+    <div class="rodape"><button class="btn" id="svX">Cancelar</button><button class="btn pri" id="svS">Ver modelos</button></div>`, (j) => {
+    const qual = () => id || $("#svI", j).value, dados = () => ({ id: qual(), url: $("#svU", j).value, chave: $("#svC", j).value }), b = $("#svS", j);
+    const volta = () => { $("#svM", j).innerHTML = ""; $("#svE", j).textContent = ""; b.textContent = "Ver modelos"; };
+    const muda = () => { const s = ser(qual()); $("#svUC", j).hidden = s.id !== "outra"; $("#svD", j).textContent = `${s.pagina ? `Crie a chave em ${s.pagina}. ` : "Em branco, se o serviço não pedir chave. "}Fica guardada no cofre do sistema.`; volta(); };
+    muda(); if (!id) $("#svI", j).onchange = muda; $("#svU", j).oninput = $("#svC", j).oninput = volta; $("#svX", j).onclick = fecharModal;
+    b.onclick = async () => {
+      b.disabled = true; $("#svE", j).textContent = "";
+      try {
+        if (!$("#svMo", j)) {
+          const r = await api("/api/servicos/modelos", { method: "POST", body: dados() }), atual = sis.modelos[qual()] || "";
+          $("#svM", j).innerHTML = `<label class="campo" style="margin-top:10px"><span>Modelo</span>${r.modelos.length ? `<select id="svMo">${ops([["", "Escolha"], ...r.modelos.map((m) => [esc(m), esc(m)])], esc(atual))}</select>` : `<input type="text" id="svMo" value="${esc(atual)}" placeholder="Nome do modelo, como no site do serviço" spellcheck="false">`}</label>`;
+          if (r.erro) $("#svE", j).textContent = `A lista de modelos não veio: ${r.erro}`;
+          $("#svMo", j).oninput = () => ($("#svE", j).textContent = ""); b.textContent = "Salvar e testar";
+        } else {
+          const i = qual(); await api("/api/servicos", { method: "POST", body: { ...dados(), modelo: $("#svMo", j).value } });
+          delete MODELOS[i]; fecharModal(); await rota(); $(`[data-testar="${i}"]`)?.click();
+        }
+      } catch (x) { $("#svE", j).textContent = x.message; }
+      b.disabled = false;
+    };
+  });
+}
 async function acaoProv(acao, p) {
+  if (acao === "tirar") { await api(`/api/servicos/${p}`, { method: "DELETE" }); delete MODELOS[p]; aviso("Removido"); return rota(); }
   if (acao === "ajuda") return modal(AJUDA[p] + `<div class="rodape"><button class="btn" onclick="document.getElementById('modal').hidden=true">Fechar</button></div>`);
   if (acao === "sair") { await api(`/api/chaves/${p}`, { method: "DELETE" }); aviso("Removido"); return rota(); }
-  if (acao === "chave") modal(`<h2>Chave ${p === "gemini" ? "do Gemini (AI Studio)" : "da API da Anthropic"}</h2>
-      <p class="mu peq">${p === "gemini" ? "Crie grátis em aistudio.google.com/apikey." : "Crie em console.anthropic.com."} Fica guardada no cofre do sistema, nunca no projeto.</p>
+  if (acao === "chave") modal(`<h2>Chave ${CHAVE_DE[p][0]}</h2>
+      <p class="mu peq">${CHAVE_DE[p][1]} Fica guardada no cofre do sistema, nunca no projeto.</p>
       <label class="campo"><span>Chave</span><input type="password" id="kv" autocomplete="off"></label>
       <div class="rodape"><button class="btn" id="kc">Cancelar</button><button class="btn pri" id="ks">Salvar</button></div>`, (j) => {
     $("#kc", j).onclick = fecharModal;

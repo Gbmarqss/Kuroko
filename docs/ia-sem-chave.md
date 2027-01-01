@@ -7,7 +7,7 @@ Nem todo mundo tem (ou quer pagar) uma chave de API. O Kuroko aceita estes camin
 | `codex` | **ChatGPT**: Codex CLI oficial, `codex login` com a conta do ChatGPT | usa o limite do seu plano | a OpenAI permite usar o plano do ChatGPT pelo Codex |
 | `antigravity` | **Gemini**: Antigravity CLI oficial (`agy login` com a conta Google) | cota do seu plano Google | a CLI não recebe imagem no modo sem janela ([abaixo](#gemini-pela-conta-google-antigravity-cli)) |
 | `manual` + MCP | **Claude**: você abre o Claude Code e ele traduz os blocos do Kuroko | uso normal da sua assinatura | o jeito permitido de usar o Pro/Max ([abaixo](#claude-code-conduzindo-o-kuroko-recomendado-para-claude)) |
-| `claude-code` | **Claude**: o Kuroko chama o Claude Code oficial já logado | conta como **uso extra** do plano | experimental ([abaixo](#claude-code-chamado-pelo-kuroko-experimental)) |
+| `claude-code` | **Claude**: o Kuroko chama o Claude Code oficial já logado | o limite normal do plano | experimental ([abaixo](#claude-code-chamado-pelo-kuroko-experimental)) |
 | `openrouter` | login pelo navegador (OAuth oficial), sem copiar chave | créditos da sua conta OpenRouter | `python -m kuroko login openrouter` ou o botão na interface |
 | `gemini` | chave grátis do Google AI Studio | grátis com limite diário | aistudio.google.com/apikey |
 | `local` | Ollama, LM Studio, llama.cpp | zero | [LLM local](llm-local.md) |
@@ -82,12 +82,20 @@ python -m kuroko.batch paginas/cap01 --series "Obra" --provider claude-code
 O Kuroko roda `claude -p` sem nenhuma ferramenta (`--tools ""`), sem servidores MCP, sem salvar sessão,
 numa pasta temporária vazia, com o schema JSON da resposta.
 
-**Atenção:** desde 4 de abril de 2026 a Anthropic cobra o uso do plano Pro/Max por ferramentas de terceiros
-como **uso extra**. Ative, limite ou desligue o uso extra nas configurações da sua conta Claude.
+O uso sai do limite normal do plano, o mesmo da conversa. A Anthropic chegou a anunciar uma cobrança separada, mas
+[pausou a mudança](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan) (texto de outubro de 2026). Pode mudar.
+
+**Por que experimental:** a Anthropic [permite](https://code.claude.com/docs/en/legal-and-compliance) que você entre com a sua conta no Claude Code
+oficial, mas não que outros programas passem pedidos pelo plano em nome dos usuários. O Kuroko só chama o programa que você instalou; o caminho
+sem dúvida é o [Claude Code conduzindo o Kuroko](#claude-code-conduzindo-o-kuroko-recomendado-para-claude).
+
+**Chave de API no computador:** o Claude Code usa uma `ANTHROPIC_API_KEY` no lugar do seu login quando a encontra. O Kuroko a esconde dele; quem quer
+usar a chave escolhe "Claude API (chave)".
+
 `MANGA_CLAUDE_CODE_BUDGET=2` limita o gasto por pedido em dólares. Modelos: `MANGA_CLAUDE_CODE_MODEL`
 (padrão `sonnet`) e `MANGA_CLAUDE_CODE_MODEL_ESC` (padrão `opus`, só para trechos difíceis com imagem).
 
-## OpenRouter pelo navegador
+## OpenRouter: navegador ou chave
 
 ```bash
 python -m kuroko login openrouter
@@ -95,6 +103,17 @@ python -m kuroko login openrouter
 
 Abre a página do OpenRouter; você entra (Google, GitHub ou e-mail) e autoriza. O OpenRouter devolve
 uma chave só sua, que o Kuroko guarda no cofre. Na interface é o botão **Entrar pelo navegador**.
+Se você já tem uma chave, use **Colar chave**.
+
+## NVIDIA, OpenAI, Groq e outros, por chave
+
+Em **Ajustes > Quem traduz > Adicionar por chave de API**: escolha o serviço, cole a chave e escolha o modelo da lista. Já vêm prontos NVIDIA, OpenAI,
+Groq, DeepSeek, Mistral, Cerebras e Together. **Outro serviço** aceita o endereço de qualquer API compatível com a da OpenAI.
+
+- O Kuroko pede a resposta no formato mais seguro (schema JSON) e, se o serviço recusar, tenta os mais simples.
+- Vai só texto. O balão que o OCR não leu bem segue com a segunda leitura, sem imagem.
+- Modelos pequenos erram mais nomes e formato: use o **Testar** e um capítulo curto antes de um lote.
+- Preço e limite são os do serviço. Na troca automática de IA, eles só entram se você marcar.
 
 ## Gemini
 
@@ -135,4 +154,4 @@ A tradução para no primeiro pedido recusado por falta de cota. Nada do que já
 - **Trocar de IA:** continua com outra que esteja pronta no computador.
 - **Parar:** dá para continuar depois pelo botão "Continuar".
 
-Em **Ajustes > Quem traduz > Quando o limite da IA acabar** essa escolha pode ficar pronta. Na troca automática, o Kuroko manda uma fala curta para conferir se a outra IA responde. OpenRouter e a API do Claude cobram por uso e só entram se você marcar. O modo MCP nunca entra, porque depende de você.
+Em **Ajustes > Quem traduz > Quando o limite da IA acabar** essa escolha pode ficar pronta. Na troca automática, o Kuroko manda uma fala curta para conferir se a outra IA responde. OpenRouter, a API do Claude e os serviços por chave podem cobrar por uso e só entram se você marcar. O modo MCP nunca entra, porque depende de você.

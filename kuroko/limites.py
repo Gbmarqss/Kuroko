@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 
 from . import provedores as pv
 from .config import SEM_TERMINAL
+from .servicos import SERVICOS
 
 VALE, MINIMO = 300, 45          # s: por quanto tempo uma consulta serve, e o intervalo mínimo entre duas
 ESPERA = 40
@@ -19,11 +20,12 @@ ESPERA = 40
 VARIAVEIS = {"claude-code": ("MANGA_CLAUDE_CODE_MODEL", "MANGA_CLAUDE_CODE_MODEL_ESC"), "codex": ("MANGA_CODEX_MODEL",),
              "antigravity": ("MANGA_AGY_MODEL", "MANGA_AGY_MODEL_ESC"), "gemini": ("MANGA_GEMINI_MODEL", "MANGA_GEMINI_MODEL_ESC"),
              "openrouter": ("MANGA_LLM_MODELS",), "local": ("MANGA_LOCAL_MODEL",), "anthropic": ("MANGA_LLM_MODEL", "MANGA_LLM_MODEL_ESC")}
+VARIAVEIS.update({i: (f"MANGA_{i.upper()}_MODEL",) for i in SERVICOS})
 MODELO = re.compile(r"[A-Za-z0-9][\w.:/@+\-\[\]]{0,119}")          # vai para a linha de comando: nunca começa com "-"
 
 
 NOME = {"claude-code": "Claude", "codex": "ChatGPT", "antigravity": "Gemini (Antigravity)", "gemini": "Gemini (AI Studio)", "openrouter": "OpenRouter",
-        "anthropic": "Claude API", "local": "LLM local"}
+        "anthropic": "Claude API", "local": "LLM local", **{i: s[0] for i, s in SERVICOS.items()}}
 
 
 # ------------------------------------------------------------------ o limite acabou?
@@ -43,7 +45,7 @@ class LimiteIA(RuntimeError):
         if prov == "claude-code" and SEM_CREDITO.search(motivo):
             texto = "O Claude Code está usando uma conta de API sem crédito, e não o seu plano"
         elif prov == "claude-code" and SEM_EXTRA.search(motivo):
-            texto = "O uso extra da sua conta Claude acabou ou está desligado (é outra cota, separada do uso normal do plano)"
+            texto = "O Claude pediu uso extra, e ele acabou ou está desligado na sua conta"
         else:
             texto = f"O limite de uso acabou ({NOME.get(prov, prov)})"
         super().__init__(texto + (f" e volta em {datetime.fromtimestamp(volta):%d/%m às %H:%M}" if volta else ""))
@@ -286,6 +288,9 @@ def _modelos(prov):
     if prov == "openrouter":
         ms = [m for m in _get("https://openrouter.ai/api/v1/models", "OPENROUTER_API_KEY")["data"] if "structured_outputs" in (m.get("supported_parameters") or [])]
         return sorted(((m["id"], m.get("name") or m["id"]) for m in ms), key=lambda m: m[1].lower())
+    if prov in SERVICOS:
+        from . import servicos
+        return [(m, m) for m in servicos.listar(prov)]
     if prov == "anthropic":
         import anthropic
         return [(m.id, m.display_name) for m in anthropic.Anthropic().models.list(limit=50)]

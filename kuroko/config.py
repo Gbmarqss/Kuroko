@@ -175,7 +175,8 @@ def apagar(nome: str):
 def aplicar_env(env=None):
     """Põe no ambiente as chaves guardadas (sem sobrescrever o que já veio do sistema)."""
     env = os.environ if env is None else env
-    for nome, var in CHAVES.items():
+    from .servicos import VAR, configurados
+    for nome, var in [*CHAVES.items(), *((i, VAR[i]) for i in configurados())]:
         if not env.get(var):
             v = ler(nome)
             if v:

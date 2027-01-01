@@ -102,7 +102,7 @@ pincel e desfaça o que quiser: a página se redesenha em menos de um segundo, s
 <sub>Capturas feitas com a página de demonstração (`docs/demo/`) por [`scripts/capturas_interface.js`](scripts/capturas_interface.js).</sub>
 
 **Sem chave de API?** Dá para usar a conta do **ChatGPT** (Codex CLI), a assinatura do **Claude** (Claude Code), a conta **Google** (Antigravity CLI),
-login do **OpenRouter** pelo navegador ou a chave grátis do **Gemini**: [docs/ia-sem-chave.md](docs/ia-sem-chave.md).
+**OpenRouter**, a chave grátis do **Gemini** ou a chave de outro serviço (NVIDIA, OpenAI, Groq...): [docs/ia-sem-chave.md](docs/ia-sem-chave.md).
 
 ## Uso pela linha de comando
 
