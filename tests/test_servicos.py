@@ -1,5 +1,5 @@
 """IAs por chave (NVIDIA, Groq...), contra um servidor local que recusa pedidos como os serviços de verdade."""
-import json, threading
+import json, os, threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -94,7 +94,8 @@ def test_adicionar_usar_e_remover(nuvem, monkeypatch):
     assert cli.post("/api/servicos", json={"id": "nvidia", "chave": CHAVE, "modelo": "vendor/alfa-8b"}).status_code == 200
     p = next(p for p in cli.get("/api/sistema").json()["provedores"] if p["id"] == "nvidia"); assert p["pronto"] and p["paga"] and CHAVE not in json.dumps(config.ler_cfg())
     assert config.ambiente()["MANGA_NVIDIA_MODEL"] == "vendor/alfa-8b" and registro.limpo(f"x {CHAVE} y") == "x *** y" and custo.TIPO["nvidia"] == "api"
-    monkeypatch.setenv("MANGA_NVIDIA_MODEL", "vendor/alfa-8b"); assert estudio.testar_ia("nvidia")["texto"] == "OLÁ"
+    monkeypatch.setenv("MANGA_NVIDIA_MODEL", "vendor/alfa-8b"); monkeypatch.setenv("MANGA_TRIES", "3"); monkeypatch.delenv("MANGA_TIMEOUT", raising=False)
+    assert estudio.testar_ia("nvidia")["texto"] == "OLÁ" and os.environ["MANGA_TRIES"] == "3" and "MANGA_TIMEOUT" not in os.environ
     assert [m["id"] for m in cli.get("/api/modelos/nvidia").json()["modelos"]] == ["vendor/alfa-8b", "vendor/zeta-70b"]
     assert cli.post("/api/servicos", json={"id": "nvidia", "modelo": "vendor/zeta-70b"}).status_code == 200 and config.ler_cfg()["modelos"]["nvidia"] == "vendor/zeta-70b"      # chave em branco: a guardada
     # a chave guardada da "outra" não vai para um endereço novo

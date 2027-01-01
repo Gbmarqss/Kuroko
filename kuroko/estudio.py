@@ -68,7 +68,8 @@ def medir():
 def testar_ia(provedor):
     """Manda uma fala curta pelo mesmo caminho da tradução. Devolve o que voltou e quanto demorou."""
     from . import config, limites, llm, provedores as pv
-    config.aplicar_env(); os.environ.update(MANGA_TRIES="1", MANGA_TIMEOUT="180", MANGA_SRC_LANG="en", MANGA_DST_LANG="pt-br")
+    config.aplicar_env(); so_aqui = dict(MANGA_TRIES="1", MANGA_TIMEOUT="180", MANGA_SRC_LANG="en", MANGA_DST_LANG="pt-br")
+    era = {k: os.environ.get(k) for k in so_aqui}; os.environ.update(so_aqui)
     pag = [{"page": "001", "items": [{"id": 1, "kind": "text_bubble", "ocr": "GOOD MORNING! DID YOU SLEEP WELL?", "ocr_conf": 0.99}]}]
     ini, antes, pv.TIMEOUT = time.time(), pv.TIMEOUT, 180; llm.reset_stats()
     try:
@@ -81,6 +82,8 @@ def testar_ia(provedor):
         raise ValueError(" ".join(str(e).split())[:400] or type(e).__name__)
     finally:
         pv.TIMEOUT = antes
+        for k, v in era.items():                # o próximo pedido deste processo não herda os ajustes do teste
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
     if not texto:
         raise ValueError("a IA respondeu, mas não devolveu a tradução")
     return {"texto": texto, "segundos": round(time.time() - ini, 1)}
