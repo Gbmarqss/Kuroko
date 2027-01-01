@@ -23,9 +23,10 @@ export function aviso(msg, erro = false) {
 }
 
 let aoFechar = null;
-export function modal(html, aoAbrir) {
+export function modal(html, aoAbrir, fechou = null) {
   const m = $("#modal"); m.innerHTML = `<div class="janela" role="dialog" aria-modal="true">${html}</div>`; m.hidden = false;
   m.onclick = (e) => { if (e.target === m) fecharModal(); };
+  if (fechou) aoFechar = fechou;
   aoAbrir && aoAbrir($(".janela", m));
   if (!m.contains(document.activeElement)) $("input,textarea,select", m)?.focus();          // na hora: o que for digitado logo já cai no campo
 }
@@ -41,6 +42,39 @@ export const perguntar = (titulo, html, botoes, desistir = true) => new Promise(
     $$("[data-r]", j).forEach((b) => (b.onclick = () => { r = b.dataset.r || null; fecharModal(); }));
   });
 });
+// ---------------------------------------------------------------- preferências: gravadas no programa; a cópia local vale desde o primeiro quadro
+const PADRAO = { vista_rev: "ultima", vista: "ultima", abrir: "ultimo", interface: "100", caixas: "sim", tipos: ["cbz"] };
+let prefs = { ...PADRAO }; try { prefs = { ...PADRAO, ...JSON.parse(localStorage.getItem("kuroko.prefs")) }; } catch { /* fica o padrão */ }
+export const pref = (k) => prefs[k];
+const usarPrefs = () => { const z = +prefs.interface / 100, r = document.documentElement; r.style.zoom = z === 1 ? "" : z; r.style.setProperty("--semzoom", 1 / z); localStorage.setItem("kuroko.prefs", JSON.stringify(prefs)); medirTela(); };
+// com a interface maior, sobra menos espaço do que a janela diz: por isso a largura é medida aqui, e não por @media
+const medirTela = () => { const l = innerWidth / (+prefs.interface / 100); document.documentElement.dataset.largura = l <= 1100 ? "pouca" : l <= 1180 ? "media" : "toda"; };
+addEventListener("resize", medirTela);
+export async function mudarPref(k, v) { await api("/api/config", { method: "POST", body: { prefs: { [k]: v } } }); prefs[k] = v; usarPrefs(); }
+usarPrefs(); setTimeout(() => api("/api/prefs").then((p) => { prefs = { ...PADRAO, ...p }; usarPrefs(); }).catch(() => {}));
+// medidas da tela (getBoundingClientRect, mouse) já incluem o tamanho da interface; posição em CSS, não
+export const emCss = (px) => `${px / (+prefs.interface / 100)}px`;
+// pasta: a janela do Windows quando existe; no navegador, só digitando
+export const podeEscolherPasta = () => !!window.pywebview?.api?.pasta;
+export const escolherPasta = (atual) => window.pywebview.api.pasta(atual || "");
+export const campoPasta = (id, valor, dica) => `<div class="pasta-campo"><input type="text" id="${id}" class="mono" value="${esc(valor)}" placeholder="${esc(dica)}" spellcheck="false" aria-label="Pasta de exportação"><button class="btn" type="button" id="${id}B" ${podeEscolherPasta() ? "" : "hidden"}>${ICO.pasta}Escolher…</button></div>`;
+export const ligarPasta = (id, mudou) => {
+  const i = $(`#${id}`), b = $(`#${id}B`); if (mudou) i.onchange = () => mudou(i.value.trim());
+  b.onclick = async () => { const p = await escolherPasta(i.value); if (p) { i.value = p; mudou?.(p); } };
+  if (b.hidden) addEventListener("pywebviewready", () => (b.hidden = false), { once: true });
+};
+export const TIPOS = [["cbz", "CBZ"], ["pdf", "PDF"], ["png", "PNG (.zip)"]];
+export const caixasTipos = (v) => `<div class="tipos">${TIPOS.map(([k, n]) => `<label><input type="checkbox" data-tipo="${k}" ${v.includes(k) ? "checked" : ""}>${n}</label>`).join("")}</div>`;
+export const tiposMarcados = (el = document) => $$("[data-tipo]", el).filter((c) => c.checked).map((c) => c.dataset.tipo);
+// quanto do limite do plano já foi
+const volta = (l) => {
+  if (!l.volta) return l.texto ? `volta ${esc(l.texto)}` : "";
+  const d = new Date(l.volta * 1e3), hoje = d.toDateString() === new Date().toDateString();
+  return `volta ${hoje ? "às" : d.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" }) + ","} ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
+};
+export const medidores = (u) => u.linhas.map((l) => (l.usado == null ? `<div class="medidor"><span>${esc(l.nome)}</span><span></span><span class="mu">${esc(l.texto)}</span></div>`
+  : `<div class="medidor ${l.usado >= 95 ? "er" : l.usado >= 80 ? "av" : ""}"><span>${esc(l.nome)}</span><div class="barra"><i style="width:${l.usado}%"></i></div><span><b>${l.usado}%</b> <span class="mu">${volta(l)}</span></span></div>`)).join("")
+  + (u.erro ? `<div class="mu peq">${esc(u.erro[0].toUpperCase() + u.erro.slice(1))}</div>` : "");
 // menu pequeno perto de um botão ou do mouse: itens = [[texto, função, perigo?]]
 export function menu(x, y, itens) {
   const m = document.createElement("div"); m.className = "menu"; m.setAttribute("role", "menu");
@@ -49,7 +83,7 @@ export function menu(x, y, itens) {
     b.onclick = () => { fechar(); fn(); }; m.append(b);
   });
   document.body.append(m); const r = m.getBoundingClientRect();
-  m.style.left = `${Math.max(6, Math.min(x, innerWidth - r.width - 6))}px`; m.style.top = `${Math.max(6, Math.min(y, innerHeight - r.height - 6))}px`;
+  m.style.left = emCss(Math.max(6, Math.min(x, innerWidth - r.width - 6))); m.style.top = emCss(Math.max(6, Math.min(y, innerHeight - r.height - 6)));
   const fora = (e) => { if (!m.contains(e.target)) fechar(); };
   const tecla = (e) => {
     if (e.key === "Escape") { e.stopPropagation(); fechar(); }

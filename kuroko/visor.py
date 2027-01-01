@@ -53,6 +53,12 @@ def main():
     jan = webview.create_window("Kuroko", sys.argv[1], width=1440, height=900, min_size=(900, 560), text_select=True, zoomable=True,
                                 maximized=tela.width < 1500 or tela.height < 960, background_color="#F3F2EE" if _claro() else "#141517")
 
+    def pasta(atual=""):
+        """Chamado pela página (window.pywebview.api.pasta): a janela do Windows para escolher uma pasta, inclusive da rede."""
+        r = jan.create_file_dialog(getattr(getattr(webview, "FileDialog", None), "FOLDER", None) or webview.FOLDER_DIALOG, directory=atual if os.path.isdir(atual or "") else "")
+        return (r if isinstance(r, str) else r[0]) if r else ""
+    jan.expose(pasta)
+
     def ajustar():
         from System import Func, Type
         def fn():

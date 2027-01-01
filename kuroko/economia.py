@@ -10,6 +10,7 @@ import math, re
 import cv2
 import numpy as np
 
+from .duvidas import parece_letra
 from .lang import LAT, asiaticos, sem_latim
 from .ocr import fix_glued, unknown_words
 
@@ -31,7 +32,8 @@ SAIDA = """Formato da resposta (JSON, sem repetir o que não mudou). ref é o c�
 - ocr: {ref, t} com o original corrigido, SÓ quando a leitura tinha erro. Espaço faltando não conta.
 - curtas: {ref, t} com uma versão mais curta, SÓ para texto marcado com "cabe N" cuja tradução passou de N letras.
 - duvidas: {ref, ver, nota} SÓ quando olhar a imagem mudaria a tradução: ver="cena" (quem fala, gênero, objeto) ou
-  ver="leitura" (OCR ilegível). Na maioria dos capítulos fica vazio ou quase.
+  ver="leitura" (OCR ilegível). Nunca deixe de fora em silêncio um pedaço de um texto: se não entendeu (ex.: "100 111"
+  no lugar de "I'LL GO"), traduza o resto e ponha aqui com ver="leitura". Na maioria dos capítulos fica vazio ou quase.
 - glossary: só termos novos, que ainda não estão no glossário. chapter_summary: 1 ou 2 frases.
 """
 
@@ -100,8 +102,9 @@ def _pronta(page, it, acao, texto, nota=""):
             "short": "", "confidence": .95, "needs_image": False, "note": nota, "is_sfx": False, "local": True}
 
 
-def de_graca(page, it, recorte=None):
-    """Resposta pronta para o texto que não precisa de IA, ou None. recorte = função que dá a imagem justa do texto."""
+def de_graca(page, it, recorte=None, lang=None):
+    """Resposta pronta para o texto que não precisa de IA, ou None. recorte = função que dá a imagem justa do texto;
+    lang = idioma do original (sem ele, o da tarefa)."""
     ocr = it.get("ocr") or ""; balao = it["kind"] == "text_bubble"; s = so_sinais(ocr)
     if s:
         return _pronta(page, it, "translate" if balao else "keep", s)
@@ -112,13 +115,13 @@ def de_graca(page, it, recorte=None):
             return _pronta(page, it, "keep", "", "nada legível aqui")
         s = sinais_na_imagem(recorte()) if recorte else None
         return _pronta(page, it, "translate", s) if s else None
-    if not sem_latim() and asiaticos(ocr) and not re.search(rf"[{LAT}]{{2,}}", ocr):
+    if not (lang in ("ja", "ko") if lang else sem_latim()) and asiaticos(ocr) and not re.search(rf"[{LAT}]{{2,}}", ocr):
         return _pronta(page, it, "keep", ocr)                # placa ou efeito no idioma do desenho original
     return None
 
 
 def duvidoso(it, termos=()):
-    return bool(it["flags"]) or (not sem_latim() and bool(unknown_words(it["ocr"], termos)))
+    return bool(it["flags"]) or bool(not sem_latim() and parece_letra(it["ocr"])) or (not sem_latim() and bool(unknown_words(it["ocr"], termos)))
 
 
 def precisa_ver(it, outra, termos=()):
@@ -126,6 +129,8 @@ def precisa_ver(it, outra, termos=()):
     resolve pelo texto (e, se não resolver, pede a imagem em "duvidas")."""
     if sem_latim() or not LETRA.search(it["ocr"]):
         return True
+    if parece_letra(it["ocr"]) and (not LETRA.search(outra or "") or parece_letra(outra)):
+        return True                                         # letra lida como número nas duas leituras
     return it["ocr_conf"] < .6 and (not LETRA.search(outra or "") or bool(unknown_words(outra, termos)))
 
 

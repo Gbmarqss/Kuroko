@@ -2,7 +2,7 @@
 // e tudo o que se arrasta sobre a imagem: caixas, moldura do texto, pincel e apontamentos.
 import { $, $$, esc } from "./comum.js";
 
-const TOPO = 60, LADO = 24, PE = 60, VAO = 16, MIN_Z = 0.04, MAX_Z = 8;
+const LADO = 24, PE = 60, VAO = 16, MIN_Z = 0.04, MAX_Z = 8;
 const ALCAS = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0], ne: [1, -1], nw: [-1, -1], se: [1, 1], sw: [-1, 1] };
 const girar = (x, y, g) => { const a = (g * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a); return [x * c - y * s, x * s + y * c]; };
 
@@ -15,6 +15,8 @@ export function criarPalco(el, st, cb) {
   const cursorP = document.createElement("div"); cursorP.className = "cursor-pincel"; cursorP.hidden = true;
 
   // ================================================================ medidas
+  // espaço da barra de ferramentas, que flutua sobre a página: cresce com a interface e quando a barra quebra em duas linhas
+  let TOPO = 60; const medirTopo = () => { const b = el.parentElement.querySelector(".ferramentas"); TOPO = Math.max(60, b ? Math.round(b.getBoundingClientRect().bottom - el.getBoundingClientRect().top + 8) : 0); };
   const colunas = () => (st.vista === "lado" ? 2 : 1);
   const vao = () => (st.vista === "cel" || (cb.tira && st.vista !== "lado") ? 0 : cb.tira ? 0 : VAO);
   function escalaDe(p) {
@@ -25,7 +27,7 @@ export function criarPalco(el, st, cb) {
     return Math.max(MIN_Z, Math.min(larg, Math.max(120, el.clientHeight - TOPO - 24) / p.h));
   }
   function calcular() {
-    const n = colunas(); let y = TOPO, maior = 0; linhas = []; escalas = st.d.paginas.map(escalaDe);
+    medirTopo(); const n = colunas(); let y = TOPO, maior = 0; linhas = []; escalas = st.d.paginas.map(escalaDe);
     st.d.paginas.forEach((p, k) => {
       const w = p.w * escalas[k], h = p.h * escalas[k], W = n * w + (n - 1) * VAO;
       linhas.push({ y, w, h, W }); y += h + vao(); maior = Math.max(maior, W);

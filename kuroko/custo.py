@@ -49,6 +49,10 @@ def _historico(lib: Path, modelo):
 def sem_resposta(cdir: Path) -> int:
     """Quantas páginas do capítulo ainda precisam da IA. As outras saem do que já foi respondido, sem gastar."""
     from . import economia, paginas, revisao
+    try:
+        lang = json.loads((cdir.parents[1] / "biblia.json").read_text(encoding="utf-8")).get("lang") or "en"
+    except (OSError, ValueError):
+        lang = "en"
     work = cdir / "work"; feitas = set(revisao.prontos(revisao.ler(work)))                 # (página, id): resposta pela metade ainda custa
     for f in (*work.glob("llm_bloco_*.json"), *work.glob("llm_extra_*.json"), *work.glob("respostas.json")):
         try:
@@ -58,7 +62,7 @@ def sem_resposta(cdir: Path) -> int:
     n = 0
     for p in paginas.nomes(cdir):
         try:
-            n += any((p, it["id"]) not in feitas and not economia.so_sinais(it.get("ocr")) for it in json.loads((work / f"{p}.json").read_text(encoding="utf-8"))["items"])
+            n += any((p, it["id"]) not in feitas and not economia.de_graca(p, it, lang=lang) for it in json.loads((work / f"{p}.json").read_text(encoding="utf-8"))["items"])
         except (OSError, ValueError, KeyError):
             n += 1                                      # ainda não lida
     return n
@@ -66,15 +70,16 @@ def sem_resposta(cdir: Path) -> int:
 
 def estimar(lib: Path, cdirs, provedor: str) -> dict:
     """{"paginas", "tipo": api|chave|plano|local|manual, "usd" (None = sem preço conhecido), "medido"}"""
-    from . import llm
+    from . import config, llm
     n = sum(map(sem_resposta, cdirs)); tipo = TIPO.get(provedor, "plano"); r = {"paginas": n, "tipo": tipo, "usd": None, "medido": False}
     if tipo != "api" or not n:
         return r
-    modelo = llm.ANTHROPIC_MODEL if provedor == "anthropic" else llm.OR_MODELS[0]; h = _historico(lib, modelo)
+    escolhido = (config.ler_cfg().get("modelos") or {}).get(provedor)
+    modelo = escolhido or (llm.ANTHROPIC_MODEL if provedor == "anthropic" else llm.OR_MODELS[0]); h = _historico(lib, modelo)
     if h:
         return {**r, "usd": h * n, "medido": True}
     if provedor == "anthropic":
-        p, e = preco(modelo), preco(llm.ANTHROPIC_MODEL_ESC)
+        p, e = preco(modelo), preco(escolhido or llm.ANTHROPIC_MODEL_ESC)
     else:
         try:
             p = e = _openrouter().get(modelo)

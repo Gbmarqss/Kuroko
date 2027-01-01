@@ -17,6 +17,27 @@
 - Palavra que sobrou no idioma original é corrigida só com texto, sem imagem e sem o modelo mais caro.
 - **Ajustes > Quem traduz > Mostrar imagem à IA:** escolha "Nunca" para não mandar nenhuma.
 
+### Limite do plano e modelo à vista
+
+- **Quanto do limite já foi:** Claude Code, Codex e Antigravity mostram a sessão e a semana, com a hora em que voltam. O número aparece em Ajustes e na tela da obra, e é conferido de novo enquanto a tradução anda. Consultar não gasta a cota de tradução.
+- Com 90% ou mais usado, o Kuroko avisa antes de começar a traduzir.
+- **Escolha do modelo** de cada IA em Ajustes > Quem traduz. "Automático" continua sendo o padrão.
+
+### Preferências
+
+- **Ajustes > Editor e tela:** tamanho da interface (90% a 150%), em que modo o capítulo abre e a vista de cada modo. Dá para deixar a Revisão sempre lado a lado.
+
+### Exportar para a sua pasta
+
+- **Pasta de exportação** em Ajustes, para todas as obras, ou no menu "..." da obra, só para ela. Pode ser pasta da rede.
+- **Exportar vários capítulos de uma vez:** marque os capítulos, ou use "Exportar aprovados". A exportação segue enquanto você usa o resto do programa.
+
+### Corrigido
+
+- **Balão sem tradução pode ser aprovado.** Ao apagar a tradução, você escolhe se ele fica sem texto ou com o original.
+- **Letra lida como número:** "I'LL GO!" lido como "100 111" dava um aviso sobre um número que não existe na página, e a fala podia sumir. Agora o texto é lido outra vez e o aviso diz o que conferir.
+- O botão "Testar" da IA dizia que não veio tradução mesmo quando ela vinha.
+
 ## 1.2.0
 
 A 1.1.0 e a 1.1.1 não chegaram a ser publicadas; tudo delas está aqui.

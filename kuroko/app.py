@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import atualizar, config, custo, duvidas, edicao, fila, importar, licenca, link, memoria, paginas, prova, revisao, roteiro, tira
+from . import atualizar, config, custo, duvidas, edicao, entrega, fila, importar, licenca, limites, link, memoria, paginas, prova, revisao, roteiro, tira
 from .documento import PAGINA, TIRA, Documento, abrir_rgb, gravar
 from .lang import ROTULO
 from .fila import ESTUDIO, JOBS, Job
@@ -152,7 +152,7 @@ def sistema(conferir: bool = False):
             "aceleradores": [{"id": p, "nome": dv.NOME.get(p, p)} for p in cand],
             "gpu": any(p != "CPUExecutionProvider" for p in cand),
             "provedores": provs, "provedor_padrao": cfg.get("provedor") or next((p["id"] for p in provs if p["pronto"]), "codex"),
-            "imagens": cfg.get("imagens") or "auto", "versao": config.versao(), "escolhido": cfg.get("dispositivo") or "auto", "fixo": "MANGA_DEVICE" in os.environ,
+            "imagens": cfg.get("imagens") or "auto", "modelos": cfg.get("modelos") or {}, "pasta_exportar": cfg.get("pasta_exportar") or "", "versao": config.versao(), "escolhido": cfg.get("dispositivo") or "auto", "fixo": "MANGA_DEVICE" in os.environ,
             "mcp": f'claude mcp add kuroko -- "{config.python()}" -m kuroko.mcp'}
 
 
@@ -283,6 +283,47 @@ def remover_licenca():
     return licenca.remover()
 
 
+PREFS = {"vista_rev": ("ultima", "trad", "lado", "orig"), "vista": ("ultima", "trad", "lado", "orig"), "abrir": ("ultimo", "trad", "rev", "let", "qc"),
+         "interface": ("90", "100", "110", "125", "150"), "caixas": ("sim", "nao"), "tipos": ("cbz", "pdf", "png")}
+
+
+def _prefs(d):
+    """Só o que a tela de Ajustes conhece. tipos = o que vai para a pasta ao exportar."""
+    out = {}
+    for k, v in d.items():
+        if k not in PREFS or not (set(v) <= set(PREFS[k]) and v if k == "tipos" and isinstance(v, list) else k != "tipos" and v in PREFS[k]):
+            raise HTTPException(400, f"preferência inválida: {k}")
+        out[k] = v
+    return out
+
+
+def _pasta(caminho):
+    try:
+        return entrega.conferir(caminho)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/prefs")
+def prefs():
+    return config.ler_cfg().get("prefs") or {}
+
+
+@app.get("/api/uso/{prov}")
+def uso(prov: str, agora: bool = False):
+    """Quanto do limite do plano já foi. Pergunta pelo caminho oficial do provedor, sem gastar a cota."""
+    config.aplicar_env()
+    return {k: v for k, v in limites.uso(prov, agora).items() if k != "velho"}
+
+
+@app.get("/api/modelos/{prov}")
+def modelos_de(prov: str):
+    if prov == "local":
+        return {"modelos": [{"id": m, "nome": m} for m in _ping_local() or [] if m], "erro": ""}
+    config.aplicar_env()
+    return limites.modelos(prov)
+
+
 @app.post("/api/config")
 async def salvar_config(req: Request):
     d = await req.json()
@@ -291,6 +332,15 @@ async def salvar_config(req: Request):
         raise HTTPException(400, "dispositivo inválido")
     if ok.get("imagens") not in (None, "auto", "nunca"):
         raise HTTPException(400, "opção de imagem inválida")
+    if "modelo" in d:                           # {"provedor", "id"}; id vazio = automático
+        m = d["modelo"]; prov, mid = m.get("provedor"), str(m.get("id") or "").strip()
+        if prov not in limites.VARIAVEIS or (mid and not limites.MODELO.fullmatch(mid)):
+            raise HTTPException(400, "modelo inválido")
+        ok["modelos"] = {**(config.ler_cfg().get("modelos") or {}), prov: mid}
+    if "pasta_exportar" in d:
+        ok["pasta_exportar"] = str(await run_in_threadpool(_pasta, d["pasta_exportar"])) if d["pasta_exportar"] else ""
+    if "prefs" in d:
+        ok["prefs"] = {**(config.ler_cfg().get("prefs") or {}), **_prefs(d["prefs"])}
     if "tema" in ok and ok["tema"] not in ("claro", "escuro"):
         raise HTTPException(400, "tema inválido")
     if VIVOS["tema"] and "tema" in ok:
@@ -445,7 +495,7 @@ def obra(obra: str):
     caps = sorted((root / "capitulos").glob("cap*"), key=lambda c: float(c.name[3:] or 0))
     return {"id": root.name, "nome": bib.get("series", root.name), "lang": bib.get("lang", "en"),
             "to": bib.get("lang_dst", "pt-br"), "leitura": bib.get("leitura"), "credito": bib.get("credito", ""), "formato": bib.get("formato", PAGINA),
-            "glossario": bib.get("glossary", []), "estilo": bib.get("estilo", {}), "capa": _capa(root), "correcoes": len(memoria.correcoes(root / "capitulos" / "cap" / "work", 0)), "capitulos": [_resumo_cap(c) for c in caps],
+            "glossario": bib.get("glossary", []), "estilo": bib.get("estilo", {}), "pasta_exportar": bib.get("pasta_exportar", ""), "destino": str(entrega.destino(root, bib) or ""), "capa": _capa(root), "correcoes": len(memoria.correcoes(root / "capitulos" / "cap" / "work", 0)), "capitulos": [_resumo_cap(c) for c in caps],
             "jobs": [j.info() for j in JOBS.values() if j.obra == root.name][-10:]}
 
 
@@ -1032,6 +1082,11 @@ def _aprovar(cdir, ok, pg=None):
     (menos balão sem tradução). Devolve as páginas mudadas."""
     pags = {p["id"]: {str(i["id"]): [m["cod"] for m in i["motivos"]] for i in p["itens"] if i["motivos"]}
             for p in _paginas(cdir, _json(cdir.parents[1] / "biblia.json", {}), pg) if pg or p["traduzida"] or not ok}
+    if ok:                                      # a pessoa apagou a tradução e aprovou: o balão fica sem texto
+        for k, e in revisao.ler(cdir / "work")["itens"].items():
+            p, _, i = k.partition("#")
+            if p in pags and e.get("translation") == "" and e.get("action", "translate") == "translate" and not e.get("apagada"):
+                revisao.editar(cdir / "work", p, int(i), {"action": "limpar"}, _autor())
     revisao.aprovar(cdir / "work", pags, ok)
     return list(pags)
 
@@ -1098,9 +1153,35 @@ def exportar(obra: str, cap: str):
     if cli:
         falta = {"esperando": "esperando a resposta", "ajustes": "pediu ajustes"}.get(cli["estado"]) or (f'{len(cli["mudou"])} página(s) mudaram depois' if cli["mudou"] else "")
         checks.append({"ok": not falta, "texto": "Cliente aprovou", "detalhe": falta})
-    return {"arquivos": arquivos, "checks": checks, "pasta": str(root), "paginas": r["paginas"], "aprovadas": r["aprovadas"], "traduzido": any(p["traduzida"] for p in cap_d["paginas"]),
+    dest = entrega.destino(root, _json(root / "biblia.json", {}))
+    return {"destino": str(dest or ""), "arquivos": arquivos, "checks": checks, "pasta": str(root), "paginas": r["paginas"], "aprovadas": r["aprovadas"], "traduzido": any(p["traduzida"] for p in cap_d["paginas"]),
             "fatias": [{"id": k, "nome": v["nome"], "texto": v["texto"]} for k, v in tira.SAIDAS.items()] if cap_d["formato"] == TIRA else [],
             "credito": _json(root / "biblia.json", {}).get("credito", "")}
+
+
+@app.post("/api/obras/{obra}/cap/{cap}/entregar")
+def entregar(obra: str, cap: str, d: dict = Body({})):
+    """Copia os arquivos prontos para a pasta de exportação. pasta: só desta vez; sem ela, a da obra ou a geral."""
+    root = pasta_obra(obra); cdir = pasta_cap(obra, cap); _livre(obra, cap); _tudo_traduzido(cdir, "para a pasta")
+    tipos = [t for t in entrega.TIPOS if t in (d.get("tipos") or ["cbz"])]
+    dest = _pasta(d["pasta"]) / root.name if d.get("pasta") else entrega.destino(root, _json(root / "biblia.json", {}))
+    if not dest or not tipos:
+        raise HTTPException(400, "escolha a pasta e pelo menos um tipo de arquivo")
+    try:
+        return {"pasta": str(dest), "arquivos": entrega.entregar(root, cdir, _titulo_cap(root, cap), tipos, dest)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.put("/api/obras/{obra}/pasta-exportar")
+def pasta_da_obra(obra: str, d: dict = Body({})):
+    """Pasta só desta obra; vazio volta a usar a geral."""
+    bp = pasta_obra(obra) / "biblia.json"; p = str(_pasta(d["pasta"])) if d.get("pasta") else ""; bib = _json(bp, {})
+    bib.pop("pasta_exportar", None)
+    if p:
+        bib["pasta_exportar"] = p
+    gravar(bp, json.dumps(bib, ensure_ascii=False, indent=1))
+    return {"pasta": p, "destino": str(entrega.destino(bp.parent, bib) or "")}
 
 
 FIM_PSD = " - PSD.zip"
@@ -1226,8 +1307,9 @@ def zip_png(obra: str, cap: str):
 
 
 @app.post("/api/obras/{obra}/abrir-pasta")
-def abrir_pasta(obra: str):
-    p = str(pasta_obra(obra))
+def abrir_pasta(obra: str, entregues: bool = False):
+    root = pasta_obra(obra); dest = entrega.destino(root, _json(root / "biblia.json", {})) if entregues else None
+    p = str(dest if dest and dest.is_dir() else root)
     try:
         if os.name == "nt":
             os.startfile(p)          # noqa

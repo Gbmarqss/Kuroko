@@ -55,6 +55,8 @@ def ambiente() -> dict:
     env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1"}
     env.setdefault("MANGA_DEVICE", ler_cfg().get("dispositivo") or "auto")
     env.setdefault("MANGA_IMAGENS", ler_cfg().get("imagens") or "auto")
+    from . import limites
+    limites.ambiente(env, ler_cfg().get("modelos"))
     return env
 
 

@@ -72,7 +72,7 @@ def testar_ia(provedor):
     pag = [{"page": "001", "items": [{"id": 1, "kind": "text_bubble", "ocr": "GOOD MORNING! DID YOU SLEEP WELL?", "ocr_conf": 0.99}]}]
     ini, antes, pv.TIMEOUT = time.time(), pv.TIMEOUT, 180; llm.reset_stats()
     try:
-        r = llm.call_llm([{"type": "text", "text": llm.chapter_payload(pag, {})}], provedor)
+        r = llm.pedir_ia([{"type": "text", "text": llm.chapter_payload(pag, {})}], provedor, {"001#1": pag[0]["items"][0]["ocr"]})
         texto = next((i["translation"] for i in r.get("items", []) if i.get("translation")), "")
     except Exception as e:
         raise ValueError(" ".join(str(e).split())[:400] or type(e).__name__)

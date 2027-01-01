@@ -284,3 +284,49 @@ def test_revisar_aprovar_tudo_e_exportar(tela, cap):
             break
         t.wait_for_timeout(100)
     assert cbz.stat().st_mtime_ns != m
+
+
+def test_aprovar_em_branco_e_lado_a_lado(tela, cap):
+    """A tradução apagada na Revisão pode ser aprovada: o balão fica sem texto. E a vista fixada em Ajustes vale ao abrir."""
+    from conftest import responder_tudo
+    t, w = tela, cap / "work"; responder_tudo(cap)
+    t.evaluate("() => fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefs: { vista_rev: 'lado' } }) })")
+    t.evaluate("() => localStorage.setItem('kuroko.prefs', JSON.stringify({ vista_rev: 'lado' }))")
+    t.goto(t.url.split("?")[0] + "?modo=rev&p=001"); t.reload(); t.wait_for_selector("#painel, #roteiro"); t.click("#filtro [data-f=pagina]")
+    assert "on" in t.locator("#vista [data-v=lado]").get_attribute("class")
+    t.locator("#roteiro .fala").first.click(); t.wait_for_selector("#rTrad"); assert t.locator("#rVazio").is_hidden()
+    t.fill("#rTrad", ""); assert t.locator("#rVazio").is_visible() and t.locator("#rApr").is_enabled() and "on" in t.locator("[data-vz=limpar]").get_attribute("class")
+    t.click("#rApr"); t.wait_for_timeout(300); pronto(t); i = revisao.ler(w)["itens"]["001#1"]
+    assert (i["action"], i["estado"], i["translation"]) == ("limpar", "aprovado", "")
+    t.click("#modos [data-m=trad]"); assert "on" in t.locator("#vista [data-v=trad]").get_attribute("class")           # cada modo com a sua vista
+
+
+def test_interface_maior_nao_desloca_menus_nem_caixas(tela):
+    t = tela; raiz = t.url.split("#")[0]; antes = medida(t, ".caixa")
+    t.goto(raiz + "#/ajustes"); t.wait_for_selector("[data-pref=interface]"); t.select_option("[data-pref=interface]", "125")
+    t.wait_for_function("() => document.documentElement.style.zoom === '1.25'")
+    t.goto(raiz + "#/obra/Obra Teste"); b = medida(t, "#bObra"); t.click("#bObra"); t.wait_for_selector(".menu"); t.evaluate("() => Promise.all(document.querySelector('.menu').getAnimations().map((a) => a.finished))"); m = medida(t, ".menu")
+    assert abs(m["y"] - (b["y"] + b["height"] + 6)) < 3 and m["x"] + m["width"] <= 1300 and m["x"] < b["x"] + b["width"]
+    t.keyboard.press("Escape"); t.goto(raiz + "#/obra/Obra Teste/cap/cap001"); t.wait_for_selector("img.pg"); pronto(t)
+    x, y = meio(t, ".caixa"); t.mouse.click(x, y); t.wait_for_selector("#flut"); c, f = medida(t, ".caixa.sel"), medida(t, "#flut")
+    assert c["x"] <= x <= c["x"] + c["width"] and 0 <= f["y"] - c["y"] - c["height"] < 30 and abs(f["x"] - c["x"]) < 30
+    assert t.evaluate("() => [document.documentElement.scrollWidth <= innerWidth, document.documentElement.getBoundingClientRect().height <= innerHeight + 1]") == [True, True]
+    assert antes
+
+
+def test_exportar_varios_para_a_pasta(tela, cap, tmp_path):
+    """Sem pasta escolhida, pergunta uma vez; depois cada capítulo vai sozinho, e o que não deu aparece com o motivo."""
+    import shutil
+    from conftest import responder_tudo
+    como_lida(cap); responder_tudo(cap); w = cap / "work"; its = json.loads((w / "respostas.json").read_text(encoding="utf-8")); its += [dict(its[0], page=f"{k:03d}", id=2, action="keep", translation="") for k in range(1, 7)]
+    (w / "respostas.json").write_text(json.dumps(its)); (w / "traducao.json").write_text(json.dumps(its)); shutil.copytree(cap, cap.parent / "cap002"); shutil.rmtree(cap.parent / "cap002" / "output", ignore_errors=True)
+    t = tela; raiz = t.url.split("#")[0]; destino = tmp_path / "rede"
+    for k in range(1, 7):
+        assert t.request.post(f"{raiz}{BASE[1:]}/paginas/{k:03d}/desenhar").ok
+    t.goto(raiz + "#/obra/Obra Teste/cap/cap001/exportar"); t.wait_for_selector("#eEst .tag.ok", timeout=20000)
+    t.goto(raiz + "#/obra/Obra Teste"); t.wait_for_selector("#caps tr")
+    for c in t.locator(".selc").all():
+        c.check()
+    t.click("#bSel"); t.get_by_role("menuitem", name="Exportar selecionados").click(); t.fill("#oExp", str(destino)); t.select_option("#oOnde", "geral"); t.click("#oS")
+    t.wait_for_selector("#xAbre", timeout=60000); texto = t.locator("#expC").inner_text()
+    assert len(list((destino / "Obra Teste").glob("*.cbz"))) >= 1 and "Cap. 001" in texto and "Cap. 002 ainda não foi traduzido" in texto.replace("\n", " ") and t.locator("#expC .ponto.ok").count() >= 1, texto

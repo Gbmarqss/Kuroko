@@ -48,6 +48,23 @@ Ao escolher uma pasta, o Windows pode pedir confirmação; ao arrastar, não ped
 Aprovar é opcional e nunca impede de exportar. Serve para você ou a equipe saber o que já foi visto: editar uma página tira a
 aprovação só dela, e só o texto que mudou volta para a fila. Quem trabalha em equipe ainda pode aprovar página por página, no modo QC.
 
+### Pasta de exportação
+
+Em **Ajustes > Exportar**, escolha a pasta que recebe os capítulos prontos: outro disco, pasta sincronizada ou pasta da rede (`\\servidor\obras`).
+Cada obra ganha a sua subpasta. O que vai também se escolhe ali: CBZ, PDF ou PNG. Para uma obra ir a outro lugar, use o menu "..." dela > **Pasta de exportação**.
+
+Na tela da obra, marque os capítulos e use **Exportar selecionados**, ou **Exportar aprovados**. O arquivo só aparece na pasta quando está inteiro. Se a rede cair, o capítulo fica
+marcado com o motivo e os outros continuam. Os arquivos também ficam na biblioteca.
+
+### Preferências
+
+**Ajustes > Editor e tela** guarda o tamanho da interface, o modo em que o capítulo abre, a vista da Revisão (por exemplo, sempre lado a lado), a vista dos outros modos e se o
+contorno das caixas aparece. "A última vista usada" lembra a de cada modo.
+
+### Balão sem tradução
+
+Na Revisão, apague a tradução e escolha o que fica no balão: **Sem texto** (o original é apagado) ou **Com o original**. Depois é só aprovar.
+
 ## Modos do editor
 
 Um modo por função da equipe. O painel da direita mostra só o que aquela pessoa precisa.

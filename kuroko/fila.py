@@ -6,7 +6,7 @@ continua do ponto em que parou (nada é retomado sozinho, porque pode gastar a c
 import atexit, json, os, re, secrets, subprocess, sys, threading, time
 from pathlib import Path
 
-from . import andamento, config
+from . import andamento, config, limites
 from .documento import gravar
 from .operario import MARCA
 
@@ -147,6 +147,8 @@ class Job:
         self.log.append(l[:2000])
         if m := re.search(r"custou US\$ (\d+\.\d+)", l):          # linha do resumo de cada capítulo (metrics.py)
             self.usd += float(m[1])
+        if l.startswith("[llm] "):                                # houve chamada à IA: o limite do plano mudou
+            limites.envelhecer(self.provider)
         if l.startswith("[falta] "):                              # a IA não respondeu parte do capítulo (run.py)
             self.aviso = l[8:]
         if l.startswith("=== pronto"):

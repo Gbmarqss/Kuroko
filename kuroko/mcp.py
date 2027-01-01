@@ -58,10 +58,10 @@ def responder(bloco, resposta):
     if isinstance(resposta, str):
         resposta = json.loads(resposta)
     itens = resposta.get("items")
-    if not isinstance(itens, list) or not itens:
-        raise ValueError("a resposta precisa ter 'items' com as traduções")
+    if not isinstance(itens, list) or not (itens or resposta.get("fora")):
+        raise ValueError("a resposta precisa ter 'items' com as traduções, ou 'fora' com o que não se traduz")
     from . import economia
-    pgs = [json.loads(q.read_text(encoding="utf-8")) for q in f.parent.glob("*.json") if q.stem in {str(i.get("ref", "")).rpartition("#")[0] for i in itens}]
+    pgs = [json.loads(q.read_text(encoding="utf-8")) for q in f.parent.glob("*.json") if q.stem in {str(i.get("ref", "")).rpartition("#")[0] for i in [*itens, *({"ref": r} for r in resposta.get("fora") or [])]}]
     resposta = economia.expandir(resposta, economia.textos(pgs)); enxuta = resposta["items"] is not itens; itens = resposta["items"]
     obrig = [] if enxuta else d["schema"]["properties"]["items"]["items"].get("required", [])
     for it in itens:
