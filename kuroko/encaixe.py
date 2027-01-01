@@ -22,7 +22,7 @@ def legivel(largura_pagina):
 def custo_tamanho(s, hi, leg):
     """Diminuir pesa pouco enquanto a letra ainda é grande na página, e muito quando fica difícil de ler."""
     ref = min(hi, 2.2 * leg); c = .35 * math.log(hi / max(s, ref)) + math.log(ref / min(s, ref))
-    return c + (2.5 * math.log(leg / s) if s < min(leg, hi) else 0)
+    return c + (4 * math.log(leg / s) if s < min(leg, hi) else 0)
 
 
 class Area:
@@ -70,6 +70,7 @@ def _forma(ped, linhas, font, larg, fins):
     if n > 1:
         m = max(ws); c += .22 * sum((1 - w / m) ** 2 for w in ws[:-1]) / (n - 1) + .06 * (1 - ws[-1] / m)
         meio = max(ws[1:-1], default=0)
+        c += .045 * max(0, n - 6)                           # coluna comprida: melhor um ponto a menos e linhas mais cheias
         if n > 2 and meio < .8 * min(ws[0], ws[-1]):        # cintura fina: lê mal num balão redondo
             c += .08
     return c

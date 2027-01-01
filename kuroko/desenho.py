@@ -11,7 +11,7 @@ from .lang import classic, is_ja, rtl
 from .limpa import camada
 from .llm import lint
 from .qa import check_page
-from .render import is_caps, over_art, typeset, typeset_caption, typeset_note
+from .render import altura_da_letra, is_caps, over_art, typeset, typeset_caption, typeset_note
 
 
 def _katakana_only(t):
@@ -147,7 +147,7 @@ def desenhar(p, res, fonts, sfx_keys, original, origem: Path, work: Path, ed, ca
             placed += [(sub, i) for (sub, _), i in zip(parts, infos)]
         else:
             info = typeset(img, it, cheia, curta, fz["font"], estilo, caps=caps,
-                           allow_vertical=not (is_ja() and it["kind"] == "text_bubble"), vizinhos=viz, forma=forma)
+                           allow_vertical=not (is_ja() and it["kind"] == "text_bubble"), vizinhos=viz, forma=forma, letra=altura_da_letra(original, it))
             placed.append((it, info))
         anotar(it, r, info, estilo="texto", font_src=fz["font_src"], clean="cor lisa" if plain else "LaMa" if plain is not None else "nenhuma")
     # legendas de SFX/placas: depois de tudo, fugindo dos balões e textos já colocados
@@ -183,7 +183,7 @@ def _ler(arq, padrao):
 
 
 # ------------------------------------------------------------------ página que não mudou não é desenhada de novo
-VERSAO = 2      # aumente quando o letreiramento mudar: todas as páginas são redesenhadas na próxima vez
+VERSAO = 3      # aumente quando o letreiramento mudar: todas as páginas são redesenhadas na próxima vez
 
 
 def assinatura(p, res, fonts, sfx_keys, origem: Path, ed):

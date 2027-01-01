@@ -186,7 +186,7 @@ def clean(img: Image.Image, item, style):
 
 
 # ---------------------------------------------------------------- área útil
-def area_mask(img: Image.Image, item, vizinhos=()):
+def area_mask(img: Image.Image, item, vizinhos=(), folga=.08):
     """Máscara onde o texto pode ir.
     Fala: interior branco real do balão (flood fill a partir do texto), com margem.
     vizinhos: caixas dos outros textos que ainda serão desenhados (dois blocos no mesmo balão não se invadem).
@@ -218,7 +218,7 @@ def area_mask(img: Image.Image, item, vizinhos=()):
                 inner = m[by0:by1, bx0:bx1] & (1 - _tapar(sub.shape, vizinhos, proprio, bx0, by0))
             elif k == 0 and inner.sum() < 0.5 * (x1 - x0) * (y1 - y0):
                 return _rect(H, W, item["box"]), (x0 + x1) // 2
-        margin = max(4, int(0.08 * min(inner.shape)))
+        margin = max(4, int(folga * min(inner.shape)))
         inner = cv2.erode(inner, np.ones((margin, margin), np.uint8))
         m = np.zeros((H, W), np.uint8); m[by0:by1, bx0:bx1] = inner
         ys, xs = np.nonzero(m)
@@ -247,6 +247,12 @@ def _rect(H, W, b):
 @lru_cache(None)
 def cap_ratio(font_path):
     return Fonte(font_path, 1).altura("H")
+
+
+@lru_cache(None)
+def _tres_pontos(font_path):
+    """Nesta fonte o sinal "…" é bem mais estreito que três pontos soltos? Espremiam fala curta em balão estreito."""
+    f = Fonte(font_path, 100); return f.largura("…") < .85 * f.largura("...")
 
 
 def _riscar(img, f, linhas, cor, contorno, cor_contorno, giro=0, centro=None):
@@ -331,9 +337,28 @@ def _pronto(img, item, linhas, f, style, font_name, max_size, texto, forma, quad
             "linhas": [[t, round(x, 2), y] for t, x, y in linhas], "contorno": cont, "cor": style["fill"], "cor_contorno": style["stroke"], "giro": giro}
 
 
-def typeset(img: Image.Image, item, text_full, text_short, font_name, style, caps=True, allow_vertical=True, vizinhos=(), forma=None):
+def altura_da_letra(original, item):
+    """Altura (px) das maiúsculas do balão, medida na tinta da página original. None se não der para medir com segurança.
+    A caixa do leitor tem folga que muda de balão para balão: por ela, a letra saía ora menor, ora maior que a original."""
+    if item["kind"] != "text_bubble" or not _latin_segs(item) or not is_caps(item.get("ocr") or ""):
+        return None
+    x0, y0, x1, y1 = item["box"]; g = np.asarray(original.crop((max(0, x0), max(0, y0), x1, y1)).convert("L"))
+    if min(g.shape) < 8:
+        return None
+    if np.median(g) < 110:                      # letra clara em balão escuro
+        g = 255 - g
+    _, m = cv2.threshold(g, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU); _, _, st, _ = cv2.connectedComponentsWithStats(m, 8)
+    hs = np.array([h for x, y, w, h, a in st[1:] if h >= 7 and .12 * h <= w <= 2.2 * h and a > .15 * w * h
+                   and x > 0 and y > 0 and x + w < m.shape[1] and y + h < m.shape[0]], float)      # encostou na borda: contorno
+    if len(hs) < 3:
+        return None
+    return float(np.median(hs[hs >= .72 * np.percentile(hs, 85)]))
+
+
+def typeset(img: Image.Image, item, text_full, text_short, font_name, style, caps=True, allow_vertical=True, vizinhos=(), forma=None, letra=None):
     """Escreve a tradução no lugar do texto original. forma = ajustes feitos à mão no editor:
-    quadro (retângulo do texto), desl (deslocamento), giro (graus), tamanho (px). Sem eles, tudo é automático."""
+    quadro (retângulo do texto), desl (deslocamento), giro (graus), tamanho (px). Sem eles, tudo é automático.
+    letra = altura da letra original, quando deu para medir (altura_da_letra)."""
     font_path = str(FONTS / font_name); forma = forma or {}; tam, quadro = forma.get("tamanho"), forma.get("quadro")
     if quadro:
         ts = [t.upper() if caps else t for t in ([text_full] + ([text_short] if text_short and text_short != text_full else []))]
@@ -354,19 +379,23 @@ def typeset(img: Image.Image, item, text_full, text_short, font_name, style, cap
         caps_est = [min(0.8 * bw, 0.85 * bh / n)]
     if caps_est:
         orig_cap = float(np.median(caps_est))
+        if letra and not vertical and .6 <= letra / orig_cap <= 1.6:        # muito longe da estimativa: mediu outra coisa
+            orig_cap = letra
     elif asiaticos(item.get("ocr")):
         # japonês: tamanho do ideograma ~ raiz(área / nº de caracteres); letra latina ~60% dele
         orig_cap = 0.6 * (bw * bh / asiaticos(item["ocr"])) ** 0.5
     else:
         orig_cap = (item["box"][3] - item["box"][1]) * 0.5
-    max_size = max(MIN_SIZE, int(orig_cap / cap_ratio(font_path))); leg = encaixe.legivel(img.width)
+    max_size = max(MIN_SIZE, round(orig_cap / cap_ratio(font_path))); leg = encaixe.legivel(img.width)
     cx0, cy0 = (item["box"][0] + item["box"][2]) // 2, (item["box"][1] + item["box"][3]) / 2
     # outro texto no mesmo balão: cada um fica no seu lugar. Sozinho, o texto vai para o centro do balão.
     b = item.get("bubble") or item["box"]; junto = item["kind"] != "text_bubble" or any(_overlap(v, b) for v in vizinhos)
-    area = encaixe.Area(mask, cx0 if junto and mask[int(min(max(cy0, 0), mask.shape[0] - 1)), min(max(cx0, 0), mask.shape[1] - 1)] else cx, cy0 if junto else None, junto)
+    dentro = lambda mask, cx: encaixe.Area(mask, cx0 if junto and mask[int(min(max(cy0, 0), mask.shape[0] - 1)), min(max(cx0, 0), mask.shape[1] - 1)] else cx, cy0 if junto else None, junto)
+    area = dentro(mask, cx)
     # japonês: o OCR lê o bloco inteiro (sem linhas), então não há nº de linhas original a respeitar
     orig_lines = 99 if vertical or item["kind"] == "text_bubble" or asiaticos(item.get("ocr")) else _orig_lines(item)
-    alta = lambda x: x.upper() if caps else x; abrir = lambda s: Fonte(font_path, s); cheia = alta(text_full); r = None
+    juntos = _tres_pontos(font_path) and re.search(r"\w", text_full)
+    alta = lambda x: (lambda t: re.sub(r"(?<!\.)\.{3}(?!\.)", "…", t) if juntos else t)(x.upper() if caps else x); abrir = lambda s: Fonte(font_path, s); cheia = alta(text_full); r = None
     if vertical:
         # pontuação final fica junto da última letra ("H!")
         m = re.match(r"^(.*?)([!?.…]*)$", cheia, re.S); letras = list(m.group(1)) or [cheia]; letras[-1] += m.group(2)
@@ -377,11 +406,16 @@ def typeset(img: Image.Image, item, text_full, text_short, font_name, style, cap
             r = encaixe.encaixar([(cheia, 0, ["exato"])], abrir, area, tam or max_size, tam or max(MIN_SIZE, int(max_size * .5)), leg)
         if not r:
             curta = [(alta(text_short), encaixe.CURTA, ["", "hifen"])] if text_short and text_short != text_full and not tam else []
-            r = encaixe.encaixar([(cheia, 0, ["", "hifen"])] + curta, abrir, area, tam or max_size, tam or MIN_SIZE, leg, orig_lines)
+            opcoes = [(cheia, 0, ["", "hifen"])] + curta
+            r = encaixe.encaixar(opcoes, abrir, area, tam or max_size, tam or MIN_SIZE, leg, orig_lines)
+            if r and not tam and item["kind"] == "text_bubble" and r[1] < .85 * max_size:      # balão apertado: chega mais perto da borda
+                r2 = encaixe.encaixar(opcoes, abrir, dentro(*area_mask(img, item, vizinhos, .04)), max_size, r[1], leg, orig_lines)
+                r = r2 if r2 and r2[1] > r[1] else r
     if r:
-        return _pronto(img, item, r[2], abrir(r[1]), style, font_name, max_size, r[0], forma)
+        usado = text_short if r[0] != cheia and r[0] == alta(text_short or "") else text_full      # com os pontos como foram escritos
+        return _pronto(img, item, r[2], abrir(r[1]), style, font_name, max_size, usado.upper() if caps else usado, forma)
     if vertical:   # empilhado não coube: tenta na horizontal
-        return typeset(img, item, text_full, text_short, font_name, style, caps, allow_vertical=False, vizinhos=vizinhos, forma=forma)
+        return typeset(img, item, text_full, text_short, font_name, style, caps, allow_vertical=False, vizinhos=vizinhos, forma=forma, letra=letra)
     # não coube de jeito nenhum (ou o tamanho foi escolhido à mão): escreve passando do balão, marcado como "não coube".
     # Balão vazio esconderia a fala de quem revisa.
     t = text_full.upper() if caps else text_full; q = item.get("bubble") or item["box"]; size = tam or max(MIN_SIZE, min(int(.7 * max_size), leg))

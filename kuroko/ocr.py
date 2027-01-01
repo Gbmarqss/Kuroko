@@ -113,6 +113,9 @@ def ocr_crop(crop: Image.Image, offset=(0, 0)):
     return {"text": text, "conf": round(conf, 3), "flags": quality_flags(text, conf), "segments": segs}
 
 
+ESTRANHO = re.compile(r"[△▲▽▼◁▷□■◇◆○●〇◯☆★∆∇√∞≠≈∧∨∩∪⊥∠<>\\{}|^_~`¬§¤¦]{1}(?=\w)")       # letra lida como desenho: "△TOH" era "HOLD"
+
+
 def quality_flags(text, conf):
     """Sinais de que a leitura algorítmica saiu ruim (vai com recorte do texto para a IA)."""
     flags = []
@@ -122,7 +125,7 @@ def quality_flags(text, conf):
         flags.append("confianca_baixa")
     letters = re.sub(rf"[^{LAT}]", "", text)
     body = re.sub(r"[\s.…!?,'\"~-]", "", text)
-    if body and len(letters) / len(body) < 0.6:
+    if body and (len(letters) / len(body) < 0.6 or ESTRANHO.search(text)):
         flags.append("muitos_simbolos")
     if text.strip() and unknown_words(text):
         flags.append("palavra_desconhecida")
@@ -217,16 +220,22 @@ def reading_score(text):
     good = bad = 0
     for w in re.findall(rf"[{LAT}']+", fix_glued(text)):
         if len(w) < 3 or not unknown_words(w):
-            good += len(w)
+            good += len(w) if len(w) < 3 or _zipf(w) >= 3 else len(w) / 2       # "TOH" só parece nome japonês: vale menos que "HOLD"
         else:
             bad += len(w)
     return good - 2 * bad
 
 
-def ocr_variant(crop: Image.Image, offset, pad, f):
+def ocr_variant(crop: Image.Image, offset, pad, f, pb=False):
+    """pb = em preto e branco puro: resolve letra inclinada e fina que as outras leituras trocam."""
     from PIL import ImageOps
-    big = ImageOps.expand(crop.convert("RGB"), pad, fill="white")
-    big = big.resize((int(big.width * f), int(big.height * f)), Image.LANCZOS)
+    if pb:
+        import cv2
+        g = np.array(crop.convert("L").resize((int(crop.width * f), int(crop.height * f)), Image.LANCZOS))
+        crop = Image.fromarray(cv2.threshold(g, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]); big = crop.convert("RGB")
+    else:
+        big = ImageOps.expand(crop.convert("RGB"), pad, fill="white")
+        big = big.resize((int(big.width * f), int(big.height * f)), Image.LANCZOS)
     res, _ = _get()(np.array(big))
     res = [(pts, txt, float(cf)) for pts, txt, cf in (res or [])]
     segs = []
@@ -240,10 +249,12 @@ def ocr_variant(crop: Image.Image, offset, pad, f):
 
 
 def ocr_best(crop: Image.Image, offset=(0, 0), first=None):
-    """Leitura suspeita: tenta 4 pré-processamentos e fica com a que tem mais palavras reais.
-    Custa só CPU (~4 OCRs a mais), e evita mandar imagem para a IA."""
+    """Leitura suspeita: tenta 5 pré-processamentos e fica com a que tem mais palavras reais.
+    Custa só CPU (~5 OCRs a mais), e evita mandar imagem para a IA."""
     cands = ([first] if first else []) + [ocr_variant(crop, offset, p, f) for p, f in VARIANTS]
-    return max(cands, key=lambda r: (reading_score(r["text"]), r["conf"]))
+    nota = lambda r: (reading_score(r["text"]), r["conf"]); best = max(cands, key=nota); pb = ocr_variant(crop, offset, 0, 3.0, True)
+    letras = lambda r: len(re.sub(rf"[^{LAT}]", "", r["text"]))       # a de preto e branco às vezes perde uma linha ou lê desenho
+    return pb if nota(pb) > nota(best) and reading_score(pb["text"]) > 0 and letras(pb) >= min(.95 * letras(best), letras(best) - 1) else best
 
 
 def suspicious(r):

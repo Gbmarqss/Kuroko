@@ -135,3 +135,13 @@ def test_balao_que_a_ia_deixou_no_original_e_pedido_de_novo(tmp_path, monkeypatc
     tr = {t["id"]: t["translation"] for t in json.loads((work / "traducao.json").read_text(encoding="utf-8"))}
     assert tr == {1: "SIM.", 2: "MUITO BEM."} and len(pedidos) == 2 and "[001#1]" in pedidos[1] and "[001#2]" not in pedidos[1]
     translate_chapter(src, work, out, "x", {}, skip_extract=True); assert len(pedidos) == 2                  # não gasta de novo
+
+
+def test_simbolo_no_meio_da_fala_pede_outra_leitura(monkeypatch):
+    from kuroko import ocr
+    assert ocr.quality_flags("△TOH ON!", .65) and not ocr.quality_flags("HOLD ON!", .65) and not ocr.quality_flags("I ♥ YOU", .9)
+    assert ocr.reading_score("HOLD ON!") > ocr.reading_score("TOH INO")                                      # nome japonês vale menos que palavra do dicionário
+    r = lambda t, c=.7: {"text": t, "conf": c, "flags": [], "segments": []}; pb = {}
+    monkeypatch.setattr(ocr, "ocr_variant", lambda crop, offset, pad, f, pb_=False: pb["r"] if pb_ else r("TOH ON!"))
+    for lido, certo in (("HOLD ON!", "HOLD ON!"), ("ON!", "TOH ON!"), ("", "TOH ON!")):
+        pb["r"] = r(lido); assert ocr.ocr_best(None, first=r("△TOH ON!"))["text"].endswith(certo)
