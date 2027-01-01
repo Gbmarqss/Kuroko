@@ -67,13 +67,16 @@ def medir():
 
 def testar_ia(provedor):
     """Manda uma fala curta pelo mesmo caminho da tradução. Devolve o que voltou e quanto demorou."""
-    from . import config, llm, provedores as pv
+    from . import config, limites, llm, provedores as pv
     config.aplicar_env(); os.environ.update(MANGA_TRIES="1", MANGA_TIMEOUT="180", MANGA_SRC_LANG="en", MANGA_DST_LANG="pt-br")
     pag = [{"page": "001", "items": [{"id": 1, "kind": "text_bubble", "ocr": "GOOD MORNING! DID YOU SLEEP WELL?", "ocr_conf": 0.99}]}]
     ini, antes, pv.TIMEOUT = time.time(), pv.TIMEOUT, 180; llm.reset_stats()
     try:
         r = llm.pedir_ia([{"type": "text", "text": llm.chapter_payload(pag, {})}], provedor, {"001#1": pag[0]["items"][0]["ocr"]})
         texto = next((i["translation"] for i in r.get("items", []) if i.get("translation")), "")
+    except limites.LimiteIA as e:               # as palavras do próprio programa: é o que permite conferir se é isso mesmo
+        motivo = " ".join(e.motivo.split())[:300]; dica = limites.login_claude() if provedor == "claude-code" else ""
+        raise ValueError(f"{e}." + (f" Resposta original: “{motivo}”." if motivo else "") + (f" {dica[0].upper()}{dica[1:]}." if dica else ""))
     except Exception as e:
         raise ValueError(" ".join(str(e).split())[:400] or type(e).__name__)
     finally:

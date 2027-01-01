@@ -73,11 +73,12 @@ def versao(nome, esperar=True):
 
 
 def _env_limpo():
-    """Ambiente sem chaves de API: o programa oficial usa o login da própria pessoa."""
+    """Ambiente sem chaves de API: com uma delas à vista, o programa oficial larga o login da pessoa e cobra da chave.
+    Quem usa um endereço próprio (ANTHROPIC_BASE_URL) entra nele pelo ANTHROPIC_AUTH_TOKEN, que então fica."""
     env = dict(os.environ)
-    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY"):
-        if env.get(k, "").startswith("dummy"):
-            env.pop(k)
+    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY"):
+        if k != "ANTHROPIC_AUTH_TOKEN" or not env.get("ANTHROPIC_BASE_URL") or env.get(k, "").startswith("dummy"):
+            env.pop(k, None)
     return env
 
 

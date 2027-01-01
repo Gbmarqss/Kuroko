@@ -201,7 +201,7 @@ class Job:
         if not lim["volta"]:
             lim["volta"] = limites.volta_do_plano(self.provider)
         ESGOTADAS[self.provider] = max(lim["volta"] or 0, time.time() + 300)
-        registro.anotar("IA", f"{lim['texto']}: {self.obra}, {', '.join(self.caps[self.feitos:])}", nivel="aviso")
+        registro.anotar("IA", f"{lim['texto']}: {self.obra}, {', '.join(self.caps[self.feitos:])}", "\n".join(self.log[-15:]), nivel="aviso")
         if acao == "trocar":
             try:
                 if nova := PROXIMA(self):
