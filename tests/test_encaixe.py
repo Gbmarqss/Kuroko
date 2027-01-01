@@ -1,0 +1,89 @@
+"""O texto cabe no balão com quebras boas, e uma correção feita à mão não leva o capítulo de volta à IA."""
+import json, os
+import pytest
+from PIL import Image, ImageDraw
+from test_andamento import _cap
+from test_app import cli  # noqa: F401
+from test_base_v1 import _esperar, fila  # noqa: F401
+from kuroko import custo, quebra, render, revisao
+
+FONTE = "ComicNeue-Bold.ttf"; EST = {"fill": "black", "stroke": "white", "outlined": False}
+
+
+def _sep(w, lang="pt-br"):
+    k = [0, *quebra.silabas(w, lang), len(w)]; return "-".join(w[a:b] for a, b in zip(k, k[1:]))
+
+
+def test_silabas():
+    for w in "trans-por-te pers-pec-ti-va obs-truir car-ro nas-cer com-pa-nhei-ro psi-co-lo-gia ES-TRA-TÉ-GIA não ideia saí-da rit-mo".split():
+        assert _sep(w.replace("-", "")) == w
+    assert _sep("calle", "es") == "ca-lle" and _sep("through", "en") == "through"
+
+
+def _balao(w, h, texto, curta="", **forma):
+    img = Image.new("RGB", (w + 40, h + 40), "gray"); ImageDraw.Draw(img).ellipse([20, 20, 20 + w, 20 + h], fill="white", outline="black", width=3)
+    it = {"id": 1, "kind": "text_bubble", "box": [20 + w // 6, 20 + h // 4, 20 + w * 5 // 6, 20 + h * 3 // 4], "bubble": [20, 20, 20 + w, 20 + h], "ocr": "HELLO THERE",
+          "segments": [{"text": "HELLO", "box": [20 + w // 6, 20 + h // 4, 20 + w * 5 // 6, 20 + h // 4 + 34], "conf": .9}]}
+    return img, render.typeset(img, it, texto, curta or texto, FONTE, EST, forma=forma)
+
+
+def test_quebra_da_pessoa_vale_e_nada_fica_pendurado():
+    f = render.Fonte(str(render.FONTS / FONTE), 30); larg = f.largura("DESCULPA A ") + 4
+    assert quebra.quebrar("DESCULPA A DEMORA.", f, larg) == ["DESCULPA", "A DEMORA."]
+    for forma in ({}, {"tamanho": 16}, {"quadro": [60, 60, 300, 250]}):
+        _, i = _balao(300, 260, "NÃO\nPODE SER\nVERDADE", **forma); assert [l[0] for l in i["linhas"]] == ["NÃO", "PODE SER", "VERDADE"] and i["fit"]
+
+
+def test_palavra_comprida_em_balao_estreito_separa_em_vez_de_sumir():
+    _, i = _balao(74, 260, "EXTRAORDINARIAMENTE"); ls = [l[0] for l in i["linhas"]]
+    assert i["fit"] and len(ls) == 2 and ls[0].endswith("-") and "".join(ls).replace("-", "") == "EXTRAORDINARIAMENTE"
+    _, i = _balao(260, 200, "ESPERA!"); assert [l[0] for l in i["linhas"]] == ["ESPERA!"]           # cabe: nunca separa
+    img, i = _balao(40, 34, "UM TEXTO QUE NÃO CABE AQUI DE JEITO NENHUM MESMO"); assert not i["fit"] and i["linhas"]      # aparece, e fica marcado
+
+
+
+def _rodar(fila, tipo, **k):      # noqa: F811
+    j = fila.Job("Obra Teste", "Obra Teste", ["cap001"], "claude-code", True, tipo=tipo, **k); fila.enfileirar(j); _esperar(j, ["erro", "concluído"]); return j
+
+
+def test_gerar_com_as_edicoes_nao_chama_a_ia(fila, monkeypatch):      # noqa: F811
+    """A IA está fora do ar: o que a pessoa escreveu basta."""
+    monkeypatch.setenv("MANGA_CLAUDE_BIN", "/nao/existe/claude"); c = _cap(); w = c / "work"; ids = [i["id"] for i in json.loads((w / "001.json").read_text(encoding="utf-8"))["items"]]
+    for f in w.glob("llm_*"):
+        f.unlink()
+    for i in ids:
+        revisao.editar(w, "001", i, {"translation": f"FEITO À MÃO {i}"})
+    assert custo.sem_resposta(c) == 0
+    for tipo in ("redesenhar", "traduzir"):
+        j = _rodar(fila, tipo); assert j.estado == "concluído" and not j.aviso and not any("PENDENTE" in l for l in j.log), j.log
+    assert {t["translation"] for t in json.loads((w / "traducao.json").read_text(encoding="utf-8"))} == {f"FEITO À MÃO {i}" for i in ids} and list(c.parents[1].glob("*.cbz"))
+    assert any("1 página(s) sem mudança" in l for l in j.log)                # a 2ª vez aproveita o desenho
+    antes = (c / "output" / "001.png").read_bytes(); revisao.editar(w, "001", ids[0], {"translation": "OUTRA COISA"}); j = _rodar(fila, "redesenhar")
+    assert not any("sem mudança" in l for l in j.log) and (c / "output" / "001.png").read_bytes() != antes
+
+
+def test_redesenhar_no_editor_ja_deixa_a_pagina_pronta(cli, monkeypatch):      # noqa: F811
+    """A página que o editor acabou de redesenhar não é desenhada outra vez ao gerar os arquivos, e o relatório dela fica."""
+    from kuroko import fila as f
+    try:
+        c = _cap(); base = "/api/obras/Obra Teste/cap/cap001"; iniciar = lambda: cli.post(f"{base}/renderizar", json={}).json()["id"]
+        _esperar(f.JOBS[iniciar()], ["concluído"]); rel = json.loads((c / "output" / "relatorio.json").read_text(encoding="utf-8"))["items"]
+        cli.put(f"{base}/itens/001/1", json={"translation": "MUDEI\nAQUI"}); r = cli.post(f"{base}/paginas/001/desenhar"); assert r.status_code == 200 and not r.json().get("job")
+        j = f.JOBS[iniciar()]; _esperar(j, ["concluído"]); assert any("1 página(s) sem mudança" in l for l in j.log), j.log
+        novo = json.loads((c / "output" / "relatorio.json").read_text(encoding="utf-8"))["items"]; assert len(novo) == len(rel)
+        ex = cli.get(f"{base}/exportar").json(); assert ex["arquivos"] and not any(a["desatualizado"] for a in ex["arquivos"])
+    finally:
+        f.OPERARIO.desligar(); f.ESTUDIO.desligar()
+
+
+def test_so_pede_a_ia_o_que_a_pessoa_nao_fez(tmp_path, monkeypatch):
+    from kuroko import llm
+    pags = [{"page": "001", "items": [{"id": i, "ocr": t, "ocr_conf": .9, "kind": "text_bubble", "flags": [], "box": [0, 0, 9, 9]} for i, t in ((1, "HELLO"), (2, "GOODBYE"))]}]; visto = []
+
+    def ia(content, provider, **k):
+        visto.append(content[0]["text"])
+        return {"items": [{"page": "001", "id": 2, "ocr_fixed": "GOODBYE", "action": "translate", "translation": "TCHAU", "short": "TCHAU", "confidence": .9, "needs_image": False, "note": "", "is_sfx": False}], "glossary": [], "chapter_summary": ""}
+    monkeypatch.setattr(llm, "call_llm", ia)
+    for _ in range(2):
+        r = llm.review_translate(pags, {}, tmp_path, "anthropic", {}, True, {("001", 1): "OLÁ"}); assert [i["id"] for i in r["items"]] == [2]
+    assert len(visto) == 1 and "HELLO => OLÁ" in visto[0] and visto[0].count("HELLO") == 1

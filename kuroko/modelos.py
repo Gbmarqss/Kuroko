@@ -7,8 +7,11 @@ criado, o que já existe é resolvido antes de abrir, e o que mesmo assim não a
 import os
 from pathlib import Path
 
+from .andamento import passo
+
 if os.name == "nt":
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS", "1")            # lido quando o huggingface_hub é importado
+os.environ.setdefault("HF_HUB_VERBOSITY", "error")                    # o aviso de "sem HF_TOKEN" não interessa a quem traduz
 ESTRAGADO = ("INVALID_ARGUMENT", "INVALID_PROTOBUF", "NO_SUCHFILE", "NO_MODEL", ": FAIL :")
 
 
@@ -18,6 +21,10 @@ def _abre(p) -> bool:
             return bool(f.read(1))
     except OSError:
         return False
+
+
+def _recado(nome):
+    passo("", texto=f"Preparando o modelo {nome} (na primeira vez ele é baixado e demora)")
 
 
 def _pasta(repo: str) -> Path:
@@ -30,7 +37,7 @@ def _copia(repo: str, nome: str, de_novo=False) -> str:
     from huggingface_hub import hf_hub_download
     p = _pasta(repo) / nome
     if de_novo or not _abre(p):
-        print(f"[modelo] baixando {nome} de novo", flush=True)
+        print(f"[modelo] baixando {nome} para a pasta do Kuroko (só desta vez)", flush=True); _recado(nome)
         hf_hub_download(repo, nome, local_dir=_pasta(repo), force_download=True)
     return str(p)
 
@@ -40,9 +47,9 @@ def arquivo(repo: str, nome: str) -> str:
     if _abre(_pasta(repo) / nome):                                   # esta máquina já precisou da cópia
         return str(_pasta(repo) / nome)
     try:
-        p = hf_hub_download(repo, nome)
+        _recado(nome); p = hf_hub_download(repo, nome)
     except OSError as e:                                             # a própria biblioteca tropeça no atalho (WinError 1463); sem internet, a cópia falha com o motivo certo
-        print(f"[modelo] pasta de downloads não abre: {e}", flush=True); return _copia(repo, nome)
+        print(f"[modelo] o Windows bloqueou a pasta de downloads ({getattr(e, 'winerror', None) or type(e).__name__}); o Kuroko vai usar uma cópia própria", flush=True); return _copia(repo, nome)
     return next((c for c in (os.path.realpath(p), p) if _abre(c)), None) or _copia(repo, nome)
 
 

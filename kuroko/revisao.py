@@ -11,7 +11,7 @@
  "pincel": {"001": {"1": {"modo": "apagar"|"cor"|"restaurar", "r": 12, "pts": [[x, y]], "cor": "#ffffff"}}},
  "qc": [{"id": 1, "page": "001", "x": 40.5, "y": 12.0, "categoria": "texto", "gravidade": "media",
          "texto": "...", "estado": "aberto"|"corrigido"|"verificado"}],
- "paginas": {"001": {"aprovada": true}},
+ "paginas": {"001": {"aprovada": true, "visto": {id: [motivos aceitos ao aprovar]}, "mudou": nº de mudanças no desenho}},
  "provas": [...], "cliente": {...},      o que foi mandado ao cliente e a última resposta dele (prova.py)
  "historico": [{"quando": "...", "chave": "001#3", "campo": "translation", "antes": "...", "depois": "..."}]
 }
@@ -86,6 +86,28 @@ def _muda_desenho(cam):
     return not (cam[0] == "itens" and cam[2] in SEM_DESENHO)
 
 
+def _mexeu(d, page, cams):
+    """A página vai ficar diferente: quem aprovou viu a antiga, e o desenho gravado deixou de valer (ver desenho.atrasada)."""
+    cams = [c for c in cams if _muda_desenho(c)]
+    if not cams:
+        return
+    pg = d["paginas"].setdefault(page, {}); pg["mudou"] = pg.get("mudou", 0) + 1
+    if pg.get("aprovada"):
+        pg["aprovada"] = False
+    for c in cams:                                          # o que a pessoa aceitou ao aprovar era o texto de antes
+        pg.get("visto", {}).pop(c[1].split("#")[-1] if c[0] != "pincel" else None, None)
+
+
+def aprovar(work: Path, pags, ok=True):
+    """pags = {página: {id: [códigos dos motivos à vista]}}. Aprovar aceita as dúvidas daquela página: elas saem da fila."""
+    def fn(d):
+        for pg, visto in pags.items():
+            p = d["paginas"].setdefault(pg, {}); p["aprovada"] = ok; p.pop("visto", None)
+            if ok and visto:
+                p["visto"] = visto
+    alterar(work, fn)
+
+
 def _pilha(work):
     try:
         return json.loads((Path(work) / "desfazer.json").read_text(encoding="utf-8"))
@@ -107,8 +129,7 @@ def mudar(work: Path, page, rotulo, fn, autor="você", juntar=False):
                     d["historico"].append({"quando": agora, "chave": cam[1], "campo": cam[2], "antes": a, "depois": b, "autor": autor})
             d["historico"] = d["historico"][-2000:]
             _empilhar(work, page, rotulo, mud, juntar)
-            if any(_muda_desenho(c) for c, _, _ in mud) and aprovada(d, page):
-                d["paginas"][page]["aprovada"] = False      # quem aprovou viu a página antiga
+            _mexeu(d, page, [c for c, _, _ in mud])
         salvar(work, d)
         return r
 
@@ -151,8 +172,7 @@ def _andar(work, refazer):
         passo = p["passos"][n if refazer else n - 1]; d = ler(work)
         for cam, a, b in passo["mud"]:
             _por(d, cam, b if refazer else a)
-        if any(_muda_desenho(m[0]) for m in passo["mud"]) and aprovada(d, passo["pagina"]):
-            d["paginas"][passo["pagina"]]["aprovada"] = False
+        _mexeu(d, passo["pagina"], [m[0] for m in passo["mud"]])
         p["pos"] = n + 1 if refazer else n - 1
         salvar(work, d); gravar(Path(work) / "desfazer.json", json.dumps(p, ensure_ascii=False))
         return {"rotulo": passo["rotulo"], "pagina": passo["pagina"], "desenho": any(_muda_desenho(m[0]) for m in passo["mud"])}
@@ -222,6 +242,18 @@ def aplicar(res: dict, pages, work: Path, lint=None, d=None):
         r["lint"] = lint(r) if lint and r["action"] == "translate" else []
         res[key] = r; n += 1
     return n
+
+
+def prontos(d):
+    """{(página, id): tradução} dos textos que a pessoa já resolveu no editor: a IA não precisa deles ("" = não se traduz)."""
+    out = {}
+    for k, e in d["itens"].items():
+        page, _, id_ = k.partition("#"); ac = e.get("action", "translate")
+        if e.get("apagada") or ac != "translate":
+            out[page, int(id_)] = ""
+        elif (e.get("translation") or "").strip():
+            out[page, int(id_)] = " ".join(e["translation"].split())
+    return out
 
 
 def fontes(fonts: dict, work: Path, d=None):

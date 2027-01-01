@@ -7,7 +7,8 @@ from functools import partial
 from .biblia import guardar_resumo, para_ia
 from .extract import process_page, refine_page
 from .llm import review_translate, escalate_with_crops, traduzir_avulsos, lint as _lint, STATS, reset_stats
-from . import metrics, desenho, edicao, memoria
+from . import metrics, desenho, edicao, llm, memoria
+from .andamento import passo
 from .desenho import guardar_respostas
 from .fontmatch import resolve_fonts
 from .lang import rtl, SRC_LANGS, DST_LANGS
@@ -15,11 +16,13 @@ import os
 from . import revisao
 
 
-def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: dict, skip_extract=False, only=None, cap=None):
+def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: dict, skip_extract=False, only=None, cap=None, ia="tudo"):
     """Traduz as páginas de src. Atualiza o dicionário bible (fontes, glossário, resumos) no lugar.
     Grava out/metricas.json e devolve (páginas, review, métricas).
     only = conjunto de páginas a redesenhar (as outras ficam como estão; usado pelo editor).
-    cap = nº do capítulo na bíblia (padrão: tirado do nome da pasta)."""
+    cap = nº do capítulo na bíblia (padrão: tirado do nome da pasta).
+    ia = "tudo" pede o que ainda não tem resposta; "caixas", só as caixas mandadas traduzir no editor; "nada" não chama a IA
+    nem lê página nova: aplica as edições ao que já existe."""
     work.mkdir(parents=True, exist_ok=True); out.mkdir(parents=True, exist_ok=True)
     reset_stats(); metrics.ETAPAS.clear(); mon = metrics.Monitor().start()
     cap = cap or re.sub(r"^cap(?=\d)", "", src.resolve().parent.name)      # cap001 -> 001, como no batch
@@ -30,28 +33,38 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
     Documento.montar(src, do_capitulo(work, bible)).salvar(work / "documento.json")
     pages = []
     with metrics.medir("deteccao_ocr"):
-        for p in paths:
+        for n, p in enumerate(paths):
+            passo("ler", n, len(paths))
             j = work / f"{p.stem}.json"
             if skip_extract and j.exists():
                 d = json.loads(j.read_text(encoding="utf-8"))
-                pages.append(d if only and p.stem not in only else refine_page(d, imgs[p.stem], work))
+                pages.append(d if ia != "tudo" or (only and p.stem not in only) else refine_page(d, imgs[p.stem], work))
+            elif ia != "tudo":
+                pages.append({"page": p.stem, "items": []})      # continua sem ler: o editor segue oferecendo traduzir
             else:
                 pages.append(process_page(p, work))
+                print(f"[ler] página {p.stem} ({n + 1} de {len(paths)}): {len(pages[-1]['items'])} textos", flush=True)
 
     # 6-7: IA (texto, em blocos) + escalonamento com recorte só para os duvidosos
     _ia = metrics.medir("ia"); _ia.__enter__()
     ctx = dict(para_ia(bible, cap), correcoes=memoria.correcoes(work)); lint = partial(_lint, estilo=bible.get("estilo"))
-    review = review_translate(pages, ctx, work, provider, imgs)
+    ed = revisao.ler(work)
+    review = review_translate(pages, ctx, work, provider, imgs, ia == "tudo", revisao.prontos(ed))
+    if llm.FALHAS and provider != "manual":      # o capítulo não pode parecer pronto com as páginas no original
+        motivo = " ".join(llm.FALHAS[-1].split())[:400]
+        if not only and not revisao.prontos(ed) and not any(r["action"] == "translate" for r in review["items"]):
+            raise SystemExit(f"A IA não respondeu e nenhum texto foi traduzido. Motivo: {motivo}")
+        print(f"[falta] A IA não respondeu {len(llm.FALHAS)} parte(s) do capítulo; esses textos ficaram no original. Motivo: {motivo}", flush=True)
     res = {(r["page"], r["id"]): r for r in review["items"]}
     flagged = [r for r in review["items"] if r["action"] == "translate" and (r["needs_image"] or r["confidence"] < 0.6)]
-    for r in escalate_with_crops(flagged, imgs, pages, ctx, work, provider)["items"]:
+    for r in escalate_with_crops(flagged, imgs, pages, ctx, work, provider, ia == "tudo")["items"]:
         if (r["page"], r["id"]) in res:
             r["lint"] = lint(r)
             res[(r["page"], r["id"])] = r
     for r in res.values():
         r.setdefault("lint", lint(r))
-    ed = revisao.ler(work); pages = [edicao.pagina(work, p["page"], ed, rtl(), p) for p in pages]
-    for r in traduzir_avulsos([p for p in pages if not only or p["page"] in only], ed, ctx, work, provider, res):
+    pages = [edicao.pagina(work, p["page"], ed, rtl(), p) for p in pages]
+    for r in traduzir_avulsos([p for p in pages if not only or p["page"] in only], ed, ctx, work, provider, res, ia != "nada"):
         r["lint"] = lint(r); res[(r["page"], r["id"])] = r
     guardar_respostas(work, res)
     valem = {(p["page"], it["id"]) for p in pages for it in p["items"]}      # caixas apagadas no editor saem
@@ -76,14 +89,23 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
     old_rep = []
     if only and (out / "relatorio.json").exists():
         old_rep = [r for r in json.loads((out / "relatorio.json").read_text(encoding="utf-8")).get("items", []) if r.get("page") not in only]
+    desenhar = [p["page"] for p in pages if not only or p["page"] in only]; passo("letrear", 0, len(desenhar)); iguais = 0
+    antigas = desenho.linhas_de(out)
     for p in pages:
         if only and p["page"] not in only:
             outputs.append(out / f'{p["page"]}.png'); continue
-        img, linhas = desenho.desenhar(p, res, fonts, sfx_keys, imgs[p["page"]], src / origem[p["page"]], work, ed)
-        report += linhas
-        img.save(out / f'{p["page"]}.png', compress_level=3); outputs.append(out / f'{p["page"]}.png')
+        png, orig = out / f'{p["page"]}.png', src / origem[p["page"]]; sinal = desenho.assinatura(p, res, fonts, sfx_keys, orig, ed)
+        outputs.append(png)
+        if not only and desenho.vale(work, png, sinal):           # nada mudou nesta página desde o último desenho
+            report += antigas.get(p["page"], []); iguais += 1
+        else:
+            img, linhas = desenho.desenhar(p, res, fonts, sfx_keys, imgs[p["page"]], orig, work, ed)
+            report += linhas; img.save(png, compress_level=3); desenho.assinar(work, png, sinal, ed)
+        passo("letrear", desenhar.index(p["page"]) + 1, len(desenhar))
 
     _rd.__exit__(None, None, None)
+    if iguais:
+        print(f"[ok] {iguais} página(s) sem mudança aproveitadas")
     report = sorted(old_rep + report, key=lambda r: (r["page"], r.get("id", 9999)))
     outputs.sort()
     velhas = {}

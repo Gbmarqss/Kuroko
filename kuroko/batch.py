@@ -15,6 +15,7 @@ from .run import translate_chapter
 from .tira import definir, do_capitulo, preparar
 from .proof import proof_pdf
 from . import metrics
+from .andamento import passo
 
 
 def safe(s):
@@ -53,6 +54,17 @@ def package(series, number, pages, summary, url, dest: Path):
     return dest
 
 
+def nome_arquivo(root, ch, bible):
+    return f"{safe(bible.get('series', root.name))} - Cap. {chap_label(ch.name[3:])} [{dst_label()}]"
+
+
+def arquivos(ch: Path, bible, paginas, resumo="", url=""):
+    """Gera o CBZ do capítulo. Devolve (CBZ, PDF de prova, função que gera o PDF, que é a parte demorada)."""
+    root = ch.parents[1]; series = bible.get("series", root.name); num = ch.name[3:]; nome = nome_arquivo(root, ch, bible)
+    cbz = package(series, num, paginas, resumo, url, root / f"{nome}.cbz"); pdf = root / f"{nome} - prova.pdf"
+    return cbz, pdf, partial(proof_pdf, ch / "input", ch / "work", ch / "output", ch / "output" / "relatorio.json", pdf, f"{series} — Cap. {num}", dst_label())
+
+
 def ambiente(bible, work, leitura=""):
     """Idiomas e ordem de leitura da obra, onde o resto do programa os procura. Devolve True se o capítulo é uma tira."""
     tira = do_capitulo(work, bible) == TIRA
@@ -72,6 +84,8 @@ def main(argv=None, adiar=None):
                     help="anthropic (padrão) | claude-code | codex | antigravity | gemini | openrouter | local | manual | file")
     ap.add_argument("--lib", default="biblioteca"); ap.add_argument("--skip-extract", action="store_true")
     ap.add_argument("--paginas", default=None, help="só redesenha estas páginas (ex.: 001,004); usado pelo editor")
+    ap.add_argument("--ia", default="tudo", choices=["tudo", "caixas", "nada"],
+                    help="tudo: pede o que ainda não tem resposta; caixas: só as pedidas no editor; nada: aplica as edições sem chamar a IA")
     ap.add_argument("--series", required=True, help="nome da obra (vai no nome dos arquivos e no CBZ)")
     ap.add_argument("--lang", default=None, choices=SRC_LANGS,
                     help="idioma de origem; fica gravado na bíblia da obra (padrão: o da bíblia, ou en)")
@@ -117,15 +131,12 @@ def main(argv=None, adiar=None):
         definir(bible, ch); tira = ambiente(bible, ch / "work", leitura)
         print(f"=== {series} — capítulo {num}" + (" (tira contínua)" if tira else ""))
         if tira:
-            preparar(ch)
+            passo("ler", 0, 0, "Juntando as imagens da tira"); preparar(ch)
         pages, review, m = translate_chapter(ch / "input", ch / "work", ch / "output", a.provider, bible, a.skip_extract,
-                                             set(a.paginas.split(",")) if a.paginas else None, chap_label(num))
+                                             set(a.paginas.split(",")) if a.paginas else None, chap_label(num), a.ia)
+        passo("arquivos")
         bible = juntar(bp, antes, bible); gravar(bp, json.dumps(bible, ensure_ascii=False, indent=1))
-        cbz = package(series, num, pages, review["chapter_summary"], info["url"],
-                      root / f"{safe(series)} - Cap. {chap_label(num)} [{dst_label()}].cbz")
-        pdf = root / f"{safe(series)} - Cap. {chap_label(num)} [{dst_label()}] - prova.pdf"
-        prova = partial(proof_pdf, ch / "input", ch / "work", ch / "output", ch / "output" / "relatorio.json", pdf,
-                        f"{series} — Cap. {num}", dst_label())
+        cbz, pdf, prova = arquivos(ch, dict(bible, series=series), pages, review["chapter_summary"], info["url"])
         if a.paginas and adiar is not None:
             adiar[pdf] = prova
         else:

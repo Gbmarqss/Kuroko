@@ -21,12 +21,16 @@ const cap = '#/obra/Kuroko%20Demo/cap/cap001';
   };
 
   await ir('#/', 'claro'); await pg.waitForSelector('.obra img'); await foto('inicio.png');
+  // só os nomes importam para a lista de conferência
+  await pg.click('#bImp'); const [esc] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('[data-imp=arquivos]')]);
+  await esc.setFiles(['Gato Preto - Cap. 012', 'Gato Preto - Cap. 012.5', 'Gato Preto - Cap. 013', 'Kuroko Demo - Cap. 001', 'Kuroko Demo - Cap. 002'].map((n) => ({ name: n + '.cbz', mimeType: 'application/zip', buffer: Buffer.from('x') })));
+  await pg.waitForSelector('.imp'); await pg.mouse.move(4, 400); await foto('importar.png'); await pg.click('#iX');
   await ir('#/obra/Kuroko%20Demo', 'claro'); await pg.waitForSelector('#app > *'); await foto('obra.png');
 
   await ir(cap, 'escuro', 'trad'); await pg.waitForSelector('.fala'); await pg.click('.fala >> nth=3'); await foto('editor-escuro.png');
   await ir(cap, 'claro', 'trad'); await pg.waitForSelector('.fala'); await pg.click('.fala >> nth=3'); await foto('editor-claro.png');
   await ir(cap, 'claro', 'let'); await pg.waitForSelector('.fala'); await pg.click('.fala >> nth=3'); await foto('letreiramento.png');
-  await ir(cap + '/exportar', 'claro'); await pg.waitForSelector('#ePsd'); await pg.locator('#eRot').evaluate((e) => e.closest('.cartao').scrollIntoView({ block: 'end' })); await semCaminho('~/Kuroko/Kuroko Demo');
+  await ir(cap + '/exportar', 'claro'); await pg.waitForSelector('#eEst >> text=Em dia'); await pg.locator('#eRot').evaluate((e) => e.closest('.cartao').scrollIntoView({ block: 'end' })); await semCaminho('~/Kuroko/Kuroko Demo');
   await foto('exportar.png');
   // dois erros de propósito para a fila ter o que mostrar; desfeitos em seguida
   const api = (url, method, corpo) => pg.evaluate(([u, m, c]) => fetch(u, { method: m, headers: { 'Content-Type': 'application/json' }, body: c && JSON.stringify(c) }).then((r) => { if (!r.ok) throw new Error(u + ' ' + r.status); }), [url, method, corpo]);

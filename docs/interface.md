@@ -16,11 +16,37 @@ de comando na mesma obra.
 
 | Tela | Para quê |
 |---|---|
-| **Início** | a estante com as obras |
+| **Início** | a estante com as obras; **Importar** traz arquivos ou pastas ([como](#importar)) |
 | **Ajustes** | a IA que traduz (as outras ficam em "Conectar outra"), atualização e, com placa de vídeo, a escolha entre placa e processador com teste de velocidade |
-| **Obra** | capítulos com etapa (novo, IA pendente, em revisão, pronto, aprovado), envio de páginas (imagens, `.cbz`, `.zip`, arrastando), fila de tradução com progresso e cancelar, estilo da tradução e glossário da obra ([memória](#o-que-o-kuroko-aprende-com-você)), previsão de gasto |
+| **Obra** | capítulos com a situação e o próximo passo de cada um (Traduzir, Revisar, Exportar), adicionar capítulos, aprovar vários de uma vez, fila de tradução com progresso e cancelar, estilo da tradução e glossário da obra ([memória](#o-que-o-kuroko-aprende-com-você)), previsão de gasto |
 | **Editor** | a página no centro, a lista de textos à esquerda e um único painel à direita que muda com o modo |
-| **Exportar** | checagens antes de publicar, CBZ, PDF de prova, PNGs em `.zip`, fatias para plataformas de webtoon, PSD em camadas, roteiro em Word ou planilha ([detalhes](#continuar-em-outro-programa)), abrir a pasta |
+| **Exportar** | arquivos sempre em dia com o editor, o que falta conferir, CBZ, PDF de prova, PNGs em `.zip`, fatias para plataformas de webtoon, PSD em camadas, roteiro em Word ou planilha ([detalhes](#continuar-em-outro-programa)), abrir a pasta |
+
+## Importar
+
+Escolha arquivos, escolha uma pasta ou arraste para qualquer lugar da janela (Início ou Obra). Servem `.cbz`, `.zip` e
+pastas de imagens, vários capítulos e várias obras de uma vez. O nome diz o resto:
+
+| Nome | Vira |
+|---|---|
+| `Minha Obra - Cap. 027.cbz` | Minha Obra, capítulo 27 |
+| `minha-obra-chapter-26-1.zip` | Minha Obra, capítulo 26.1 |
+| `Minha Obra/Capítulo 3/001.png` | Minha Obra, capítulo 3 |
+
+![Conferir e importar: a lista com a obra e o número de cada capítulo](img/interface/importar.png)
+
+Antes de copiar, aparece a lista para conferir. Nome e número podem ser corrigidos ali, capítulo que já existe vem desmarcado
+e, sem número no nome, o Kuroko sugere o próximo livre. **Importar e traduzir** já põe tudo na fila; **Só importar** deixa para depois.
+Ao escolher uma pasta, o Windows pode pedir confirmação; ao arrastar, não pede. `.cbr`, `.rar` e PDF ainda não são lidos.
+
+## Da tradução ao arquivo
+
+1. **Traduzir.**
+2. **Revisar**: a fila mostra só o que tem motivo para conferir. Quando estiver bom, **Aprovar tudo** aprova o capítulo inteiro.
+3. **Exportar**: CBZ e PDF já estão com as suas correções. Não há o que gerar de novo.
+
+Aprovar é opcional e nunca impede de exportar. Serve para você ou a equipe saber o que já foi visto: editar uma página tira a
+aprovação só dela, e só o texto que mudou volta para a fila. Quem trabalha em equipe ainda pode aprovar página por página, no modo QC.
 
 ## Modos do editor
 
@@ -31,7 +57,7 @@ Um modo por função da equipe. O painel da direita mostra só o que aquela pess
 | **Tradução** | tradutor | original (dá para corrigir o OCR), tradução, versão curta, manter ou só apagar o original, pedir a tradução de um texto só à IA, falas anterior e seguinte, termos do glossário que aparecem no texto (com aviso quando a tradução não usa o termo), nota da IA, nota interna |
 | **Revisão** | revisor | **fila do capítulo inteiro**: só os textos com motivo para conferir, com o motivo escrito; tradução editável ali mesmo; aprovar já leva ao próximo; comentários e histórico ([como a fila escolhe](revisao.md#fila-de-revisão)) |
 | **Letreiramento** | letrista | mover, redimensionar e girar o texto direto na página; fonte, tamanho, cor, contorno e maiúsculas; pincel de limpeza; se coube no balão e os avisos da página |
-| **QC** | controle de qualidade | clique na página para marcar um problema no lugar exato, com categoria e gravidade; estados aberto → corrigido → verificado; aprovar a página |
+| **QC** | controle de qualidade | clique na página para marcar um problema no lugar exato, com categoria e gravidade; estados aberto → corrigido → verificado; aprovar a página ou todas |
 
 ## Editar na própria página
 
@@ -65,8 +91,8 @@ Enquanto uma tradução roda no capítulo, dá para continuar editando os textos
 ### Onde fica gravado
 
 As edições ficam em `capitulos/capNNN/work/revisao.json`, separadas do que foi lido e do que a IA respondeu, com o
-histórico de quem mudou o quê. O texto editado à mão vale mais que o da IA e não é trocado pelo dicionário de SFX. CBZ, PDF
-e fatias são refeitos na tela Exportar, que avisa quando estão desatualizados.
+histórico de quem mudou o quê. O texto editado à mão vale mais que o da IA e não é trocado pelo dicionário de SFX. CBZ e PDF
+se atualizam ao sair do editor ou abrir Exportar: só as páginas que mudaram são redesenhadas, sem IA.
 
 ## Atalhos
 
@@ -125,7 +151,7 @@ Na tela Exportar, depois que o capítulo foi gerado:
 ## API local
 
 A interface usa uma API REST em `/api/...` (obras, capítulos, tarefas, edições, QC, exportação).
-O código está em `kuroko/app.py`; a página em `kuroko/web/` (HTML, CSS e JS sem etapa de build): `app.js` tem as telas, `editor.js` o editor, `palco.js` as páginas e tudo o que se arrasta
+O código está em `kuroko/app.py`; a página em `kuroko/web/` (HTML, CSS e JS sem etapa de build): `app.js` tem as telas, `importar.js` a importação, `editor.js` o editor, `palco.js` as páginas e tudo o que se arrasta
 sobre elas, `comum.js` as peças que todos usam.
 
 ## De que a interface é feita

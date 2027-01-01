@@ -6,7 +6,7 @@ continua do ponto em que parou (nada é retomado sozinho, porque pode gastar a c
 import atexit, json, os, re, secrets, subprocess, sys, threading, time
 from pathlib import Path
 
-from . import config
+from . import andamento, config
 from .documento import gravar
 from .operario import MARCA
 
@@ -31,7 +31,7 @@ class Operario:
                 return self.proc
         self.desligar()
         p = subprocess.Popen([config.python(), "-u", "-m", "kuroko.operario"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
+                             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1, env={**env, "KUROKO_ANDAMENTO": "1"},
                              cwd=str(Path(__file__).resolve().parent.parent), **config.SEM_TERMINAL)
         with self._trava:
             self.proc, self.env = p, env
@@ -45,8 +45,8 @@ class Operario:
                 raise RuntimeError(next((l for l in reversed(reg) if l.strip()), "o processo do editor parou"))
             return self.resposta
 
-    def rodar(self, jid, args, env, linha, cancelado=lambda: False, pedido=None):
-        """Executa um pedido; chama linha(texto) para cada linha do registro. Devolve o código de saída."""
+    def rodar(self, jid, args, env, linha, cancelado=lambda: False, pedido=None, passo=None):
+        """Executa um pedido; chama linha(texto) para cada linha do registro e passo(texto) para cada aviso de andamento. Devolve o código de saída."""
         if self._relogio:
             self._relogio.cancel()
         p = self._ligar(env)
@@ -63,6 +63,9 @@ class Operario:
                 _, i, c, r = l.split(" ", 3)
                 if i == jid:
                     cod = int(c); self.resposta = json.loads(r); break
+            elif l.startswith(andamento.MARCA):
+                if passo:
+                    passo(l)
             elif l:
                 linha(l)
         if cod is None:                         # terminou sem responder: caiu ou foi cancelado
@@ -102,20 +105,21 @@ atexit.register(OPERARIO.desligar); atexit.register(ESTUDIO.desligar)
 
 
 class Job:
-    CAMPOS = ("id", "obra", "serie", "caps", "provider", "tipo", "paginas", "skip", "estado", "inicio", "fim", "feitos", "lib", "usd")
+    CAMPOS = ("id", "obra", "serie", "caps", "provider", "tipo", "paginas", "skip", "estado", "inicio", "fim", "feitos", "lib", "usd", "aviso")
+    PADRAO = {"usd": 0.0, "aviso": ""}          # campos que as tarefas gravadas por versões antigas não têm
 
     def __init__(self, obra, serie, caps, provider, skip, paginas=None, tipo="traduzir"):
         self.id = secrets.token_hex(4); self.obra, self.serie = obra, serie
         self.caps = sorted(caps, key=_num); self.provider, self.skip = provider, skip
         self.tipo, self.paginas = tipo, paginas; self.log = []; self.estado = "na fila"
-        self.inicio, self.fim, self.feitos = time.time(), None, 0; self.usd = 0.0
+        self.inicio, self.fim, self.feitos = time.time(), None, 0; self.usd = 0.0; self.aviso = ""; self.anda = andamento.Andamento()
         self.lib = str(config.biblioteca())
 
     @classmethod
     def de_disco(cls, d):
-        j = cls.__new__(cls); j.log = list(d["log"])
+        j = cls.__new__(cls); j.log = list(d["log"]); j.anda = andamento.Andamento()
         for c in cls.CAMPOS:
-            setattr(j, c, d.get(c, 0.0) if c == "usd" else d[c])      # tarefas gravadas antes de haver custo
+            setattr(j, c, d.get(c, cls.PADRAO[c]) if c in cls.PADRAO else d[c])
         if j.estado in ATIVOS:
             j.estado = "interrompido"; j.fim = j.fim or time.time()
         return j
@@ -125,31 +129,38 @@ class Job:
 
     def args(self):
         a = [*[str(Path(self.lib) / self.obra / "capitulos" / c) for c in self.caps[self.feitos:]],
-             "--series", self.serie, "--lib", self.lib, "--provider", self.provider]
+             "--series", self.serie, "--lib", self.lib, "--provider", self.provider, "--ia", {"redesenhar": "nada", "caixas": "caixas"}.get(self.tipo, "tudo")]
         return a + (["--skip-extract"] if self.skip else []) + (["--paginas", ",".join(self.paginas)] if self.paginas else [])
 
     def info(self):
         return {"id": self.id, "obra": self.obra, "capitulos": self.caps, "provedor": self.provider, "tipo": self.tipo,
                 "estado": self.estado, "feitos": self.feitos, "total": len(self.caps), "log": self.log[-60:],
-                "usd": self.usd, "etapa": next((l for l in reversed(self.log) if l.strip()), ""),
+                "usd": self.usd, "aviso": self.aviso, "passo": self.anda.info() if self.estado == "rodando" else None, "pct": self.pct(), "etapa": next((l for l in reversed(self.log) if l.strip()), ""),
                 "segundos": round((self.fim or time.time()) - self.inicio)}
+
+    def pct(self):
+        if self.estado == "concluído":
+            return 100
+        return min(99, round((100 * self.feitos + (self.anda.pct() if self.estado == "rodando" else 0)) / (len(self.caps) or 1)))
 
     def _linha(self, l):
         self.log.append(l[:2000])
         if m := re.search(r"custou US\$ (\d+\.\d+)", l):          # linha do resumo de cada capítulo (metrics.py)
             self.usd += float(m[1])
+        if l.startswith("[falta] "):                              # a IA não respondeu parte do capítulo (run.py)
+            self.aviso = l[8:]
         if l.startswith("=== pronto"):
-            self.feitos += 1; salvar()
+            self.feitos += 1; self.anda.p = None; salvar()
 
     def rodar(self):
         with _ESTADO:
             if self.estado != "na fila":
                 return
-            self.estado = "rodando"; self.inicio = time.time()
+            self.estado = "rodando"; self.inicio = time.time(); self.aviso = ""; self.anda.p = None
         salvar()
         env = config.aplicar_env(config.ambiente())
         try:
-            cod = OPERARIO.rodar(self.id, self.args(), env, self._linha, lambda: self.estado == "cancelado")
+            cod = OPERARIO.rodar(self.id, self.args(), env, self._linha, lambda: self.estado == "cancelado", passo=self.anda.receber)
         except Exception as e:
             self.log.append(f"erro: {e}"); cod = 1
         with _ESTADO:
@@ -223,9 +234,12 @@ def cancelar(job: Job):
 
 
 def retomar(job: Job):
-    """Continua de onde parou: capítulos prontos ficam, e o que já foi lido ou traduzido vem do disco."""
+    """Continua de onde parou: capítulos prontos ficam, e o que já foi lido ou traduzido vem do disco.
+    Terminou com textos sem tradução: passa de novo pelos capítulos e pede à IA só o que falta."""
     with _ESTADO:
-        if job.estado in ATIVOS or job.estado == "concluído":
+        if job.estado in ATIVOS or (job.estado == "concluído" and not job.aviso):
             return job.info()
+        if job.estado == "concluído" or job.feitos >= len(job.caps):      # ou fechou no instante em que terminava
+            job.feitos = 0
         job.estado, job.fim, job.skip = "na fila", None, True
     return enfileirar(job)

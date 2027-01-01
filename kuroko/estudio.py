@@ -1,5 +1,5 @@
 """O que o editor pede e precisa dos modelos ou do desenho. Roda no processo próprio dele (operario.py)."""
-import json, os
+import json, os, time
 from pathlib import Path
 
 from . import batch, desenho, edicao, revisao
@@ -36,6 +36,22 @@ def ler_caixa(cap, pg, id_):
     return d["ocr"]
 
 
+def arquivos(cap):
+    """Deixa o CBZ e o PDF de prova iguais ao que está no editor, sem IA. Devolve True se refez, False se já estavam em dia,
+    None se o capítulo é de uma versão antiga (ver desenho.atualizar)."""
+    cap, bib = _preparar(cap); root, out = cap.parents[1], cap / "output"
+    for pg in desenho.atrasadas(cap):
+        if not desenho.atualizar(cap, pg, bib):
+            return None
+    pags = sorted(out.glob("*.png")); novo = max(f.stat().st_mtime for f in [*pags, *(cap / "work").glob("paginas.mudou")])
+    nome = batch.nome_arquivo(root, cap, bib); feitos = [root / f"{nome}{f}" for f in (".cbz", " - prova.pdf")]
+    if all(f.exists() and f.stat().st_mtime >= novo for f in feitos):
+        return False
+    resumo = desenho._ler(out / "relatorio.json", {}).get("summary", "")
+    batch.arquivos(cap, bib, pags, resumo)[2]()
+    return True
+
+
 def psd(cap, pags, destino):
     """Um arquivo em camadas com uma ou mais páginas. Devolve as fontes usadas."""
     from . import psd as formato
@@ -49,4 +65,22 @@ def medir():
     return [{"id": device.CURTO[p], "nome": device.NOME[p], "ms": ms and round(ms)} for p, ms in device.medir()]
 
 
-FUNCOES = {"desenhar": desenhar, "ler_caixa": ler_caixa, "psd": psd, "medir": medir}
+def testar_ia(provedor):
+    """Manda uma fala curta pelo mesmo caminho da tradução. Devolve o que voltou e quanto demorou."""
+    from . import config, llm, provedores as pv
+    config.aplicar_env(); os.environ.update(MANGA_TRIES="1", MANGA_TIMEOUT="180", MANGA_SRC_LANG="en", MANGA_DST_LANG="pt-br")
+    pag = [{"page": "001", "items": [{"id": 1, "kind": "text_bubble", "ocr": "GOOD MORNING! DID YOU SLEEP WELL?", "ocr_conf": 0.99}]}]
+    ini, antes, pv.TIMEOUT = time.time(), pv.TIMEOUT, 180; llm.reset_stats()
+    try:
+        r = llm.call_llm([{"type": "text", "text": llm.chapter_payload(pag, {})}], provedor)
+        texto = next((i["translation"] for i in r.get("items", []) if i.get("translation")), "")
+    except Exception as e:
+        raise ValueError(" ".join(str(e).split())[:400] or type(e).__name__)
+    finally:
+        pv.TIMEOUT = antes
+    if not texto:
+        raise ValueError("a IA respondeu, mas não devolveu a tradução")
+    return {"texto": texto, "segundos": round(time.time() - ini, 1)}
+
+
+FUNCOES = {"testar_ia": testar_ia, "desenhar": desenhar, "ler_caixa": ler_caixa, "arquivos": arquivos, "psd": psd, "medir": medir}

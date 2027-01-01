@@ -196,3 +196,91 @@ def test_kuroko_pro(tela, monkeypatch):
     if pasta:
         t.screenshot(path=f"{pasta}/pro2.png")
     t.click("#bLicX"); t.click('#modal [data-r="ok"]'); t.wait_for_selector("#bLic")
+
+
+def test_andamento_a_vista(tela, monkeypatch):
+    """Etapa, contagem e porcentagem em qualquer tela; falha em vermelho com o motivo; falta de texto com o botão de pedir o resto."""
+    from kuroko import andamento, app, fila
+    t = tela; pronto(t); base = t.url.split("#")[0]; vai = threading.Semaphore(0); fim = {"cod": 1, "linhas": []}; pasta = os.environ.get("KUROKO_FOTOS")
+    foto = lambda n: pasta and t.screenshot(path=f"{pasta}/{n}.png")
+
+    def rodar(jid, args, env, linha, cancelado, passo=None, **k):
+        for f, a, b in (("ler", 7, 20), ("ia", 1, 3), ("letrear", 5, 20)):
+            passo(andamento.MARCA + json.dumps({"fase": f, "feito": a, "total": b, "texto": ""})); linha(f"[{f}] linha do registro"); vai.acquire(timeout=30)
+        for l in fim["linhas"]:
+            linha(l)
+        return fim["cod"]
+    monkeypatch.setattr(fila.OPERARIO, "rodar", rodar); fila.JOBS.clear()
+    monkeypatch.setattr(app, "estado_provedores", lambda conferir=False: [{"id": "codex", "nome": "ChatGPT (Codex CLI)", "tipo": "login", "pronto": True, "detalhe": "0.1"}])
+    try:
+        t.goto(base + "#/obra/Obra Teste"); t.wait_for_selector("#bTrad"); t.check("#todos"); fim["linhas"] = ["A IA não respondeu e nenhum texto foi traduzido. Motivo: codex saiu da conta"]
+        t.click("#bTrad"); t.wait_for_selector(".passos .atual:has-text('Ler as páginas')"); assert "Página 8 de 20" in t.inner_text("#fila") and t.inner_text("#fila .pct") == "16%"; foto("ler")
+        t.click("#fila summary"); t.wait_for_timeout(1800); assert t.locator("#fila details[open]").count() == 1           # o registro aberto não se fecha sozinho
+        t.click(".logo"); t.wait_for_selector("#bAnda:has-text('Traduzindo 16%')"); foto("inicio"); vai.release(); t.wait_for_selector("#bAnda:has-text('Traduzindo 55%')"); t.click("#bAnda")
+        t.wait_for_selector(".passos .atual:has-text('Traduzir')"); assert t.locator(".passos .feito").count() == 1; vai.release(); t.wait_for_selector("#fila :text('5 de 20 páginas prontas')"); foto("letrear"); vai.release()
+        t.wait_for_selector("#fila .erro-txt:has-text('codex saiu da conta')"); foto("erro"); assert t.locator("#bAnda").is_hidden()
+        fim.update(cod=0, linhas=["[falta] A IA não respondeu 1 parte(s) do capítulo; esses textos ficaram no original. Motivo: limite do plano", "=== pronto em 1s"]); [vai.release() for _ in range(3)]
+        t.click("#fila button:has-text('Tentar de novo')"); t.wait_for_selector("#fila .alerta-txt:has-text('limite do plano')"); foto("falta")
+        fim["linhas"] = ["=== pronto em 1s"]; [vai.release() for _ in range(3)]; t.click("#fila button:has-text('Pedir o que faltou')"); t.wait_for_selector("#fila .tag.ok:has-text('concluído')"); assert t.locator("#fila .alerta-txt").count() == 0
+        t.route("**/testar", lambda r: r.fulfill(json={"texto": "BOM DIA! DORMIU BEM?", "segundos": 6.2})); t.goto(base + "#/ajustes"); t.click("[data-testar=codex]"); t.wait_for_selector(".ok-txt:has-text('BOM DIA! DORMIU BEM?')"); foto("testar")
+    finally:
+        [vai.release() for _ in range(9)]; fila.JOBS.clear()
+
+
+def _cbz(caminho, n, cor=200):
+    import io, zipfile
+    from PIL import Image
+    with zipfile.ZipFile(caminho, "w") as z:
+        for k in range(n):
+            b = io.BytesIO(); Image.new("RGB", (200, 300), (cor, k * 20, 90)).save(b, "PNG"); z.writestr(f"{k + 1}.png", b.getvalue())
+
+
+def test_importar_varios_capitulos_e_pasta(tela, cap, tmp_path):
+    t = tela; url = t.url.split("#")[0]; d = tmp_path / "baixados"; d.mkdir(); caps = lambda o: sorted(c.name for c in (cap.parents[2] / o / "capitulos").glob("cap*"))
+    for n in ("Foo Bar - Cap. 027.cbz", "Foo Bar - Cap. 028.cbz", "Obra Teste 1.cbz", "Obra Teste 12.5.cbz"):
+        _cbz(d / n, 2)
+    t.goto(f"{url}#/"); t.click("#bImp")
+    with t.expect_file_chooser() as c:
+        t.click("[data-imp=arquivos]")
+    c.value.set_files([str(f) for f in d.iterdir()]); t.wait_for_selector(".imp"); m = t.locator("#modal").inner_text()
+    assert "já existe" in m and "obra nova" in m and "na estante" in m and not t.locator("[data-o='1'] tr >> nth=0").locator("[data-vai]").is_checked()
+    t.fill("[data-o='0'] tr >> nth=1 >> [data-num]", "27"); assert "repetido" in t.locator("[data-o='0']").inner_text(); t.fill("[data-o='0'] tr >> nth=1 >> [data-num]", "28")
+    t.click("#iSo"); t.wait_for_selector("text=3 capítulos importados"); assert caps("Foo Bar") == ["cap027", "cap028"] and caps("Obra Teste") == ["cap001", "cap012.5"]
+    # uma pasta com um capítulo em cada subpasta, direto na obra
+    p = tmp_path / "Foo Bar"
+    for n in ("29", "30"):
+        (p / f"Capítulo {n}").mkdir(parents=True)
+        for k in (1, 2, 10):
+            (p / f"Capítulo {n}" / f"{k}.png").write_bytes((cap / "input" / "001.png").read_bytes())
+    (p / "leia.txt").write_text("x"); t.goto(f"{url}#/obra/Foo Bar"); t.click("#bAdd")
+    with t.expect_file_chooser() as c:
+        t.click("[data-imp=pasta]")
+    c.value.set_files(str(p)); t.wait_for_selector("text=Adicionar a Foo Bar"); assert "3 páginas" in t.locator(".imp").inner_text() and "1 arquivo ficou de fora" in t.locator("#modal").inner_text()
+    t.click("#iSo"); t.wait_for_selector("#caps >> text=Cap. 030"); assert caps("Foo Bar") == ["cap027", "cap028", "cap029", "cap030"]
+    # soltar em qualquer lugar da tela
+    t.evaluate("""async () => { const r = await fetch('/static/icone.png'), d = new DataTransfer(); d.items.add(new File([await r.blob()], 'a.png', { type: 'image/png' }));
+      for (const n of ['dragenter', 'dragover', 'drop']) document.body.dispatchEvent(new DragEvent(n, { bubbles: true, cancelable: true, dataTransfer: d })); }""")
+    t.wait_for_selector("text=confira o número"); assert t.locator("[data-num]").input_value() == "31"; t.keyboard.press("Escape"); t.click("#iX")
+
+
+def test_revisar_aprovar_tudo_e_exportar(tela, cap):
+    t = tela; como_lida(cap); url = t.url.split("#")[0]; w = cap / "work"
+    for k in range(1, 7):
+        assert t.request.post(f"{url}{BASE[1:]}/paginas/{k:03d}/desenhar").ok
+    for k in (2, 4):
+        revisao.editar(w, f"{k:03d}", 1, {"ocr_fixed": "ARE YOU 12?"})
+    from conftest import responder_tudo
+    responder_tudo(cap); its = json.loads((w / "respostas.json").read_text(encoding="utf-8")); its += [dict(its[0], page=f"{k:03d}", id=2, action="keep", translation="") for k in range(1, 7)]
+    (w / "respostas.json").write_text(json.dumps(its)); (w / "traducao.json").write_text(json.dumps(its)); edicao_ = lambda: revisao.ler(w)
+    t.goto(f"{url}#/"); t.goto(f"{url}#/obra/Obra Teste"); t.wait_for_selector("#caps tr"); assert "para revisar" in t.locator("#caps").inner_text(); t.click("#caps >> text=Revisar"); t.wait_for_selector("#rTrad")
+    t.fill("#rTrad", "FALA NOVA"); t.click("#bTudo"); t.click("#modal >> text=Aprovar tudo"); t.wait_for_selector("text=Nada para conferir")
+    assert all(edicao_()["paginas"][f"{k:03d}"]["aprovada"] for k in range(1, 7)) and t.locator("#peFila").is_hidden()
+    t.click("#painel >> text=Exportar"); t.wait_for_selector("#eEst >> text=Em dia", timeout=60000); assert "Antes de publicar" not in t.locator("#app").inner_text()
+    cbz = cap.parents[1] / "Obra Teste - Cap. 001 [PT-BR].cbz"; assert cbz.exists() and not t.locator("#eGerar").count()
+    # editou e saiu do editor: o arquivo se atualiza sozinho, sem passar pela tela Exportar
+    m = cbz.stat().st_mtime_ns; t.goto(f"{url}#/obra/Obra Teste/cap/cap001"); t.wait_for_selector("#roteiro .fala"); t.click("#roteiro .fala"); t.fill("#fTrad", "OUTRA"); t.click("#roteiro .fala >> nth=1"); t.click(".migalha >> text=Obra Teste")
+    for _ in range(300):
+        if cbz.stat().st_mtime_ns != m:
+            break
+        t.wait_for_timeout(100)
+    assert cbz.stat().st_mtime_ns != m

@@ -8,6 +8,7 @@ páginas ─► tira (só webtoon) ─► detect ─► sfx (2ª passada) ─►
 | Módulo | Responsabilidade |
 |---|---|
 | `kuroko/detect.py` | detector RT-DETR em ONNX: `bubble` (balão), `text_bubble` (texto em balão), `text_free` (texto solto/SFX) |
+| `kuroko/andamento.py` | avisa etapa e contagem da tradução e calcula porcentagem e tempo que falta para a interface |
 | `kuroko/modelos.py` | baixa e abre os modelos ONNX sem depender de atalhos; arquivo estragado é baixado de novo |
 | `kuroko/device.py` | escolhe onde cada modelo ONNX roda (CUDA, DirectML, CoreML, ROCm ou CPU) e cai para a CPU se a GPU falhar |
 | `kuroko/extract.py` | junta detecção e OCR por página, coloca em ordem de leitura e grava `work/NNN.json` |
@@ -22,6 +23,7 @@ páginas ─► tira (só webtoon) ─► detect ─► sfx (2ª passada) ─►
 | `kuroko/texto.py` | mede e desenha letras com HarfBuzz + FreeType: mesma largura, ligatura e kerning em Windows, Mac e Linux |
 | `kuroko/render.py` | máscara do texto, limpeza (cor lisa ou LaMa), área útil do balão, diagramação automática ou na moldura escolhida |
 | `kuroko/desenho.py` | desenha uma página inteira a partir do que foi lido, traduzido e editado; usado pelo capítulo e pelo editor |
+| `kuroko/quebra.py` | quebra de linha: respeita o Enter da pessoa, equilibra as linhas e separa sílabas em último caso |
 | `kuroko/limpa.py` | camada limpa (página sem os textos) guardada em `work/limpa/`; redesenhar não limpa de novo |
 | `kuroko/biblia.py` | resumos da obra, um por capítulo; a IA recebe só os dos capítulos anteriores |
 | `kuroko/memoria.py` | estilo da obra, correções da pessoa como exemplo no pedido e troca de termo nos capítulos ([memória](#memória)) |
@@ -48,6 +50,7 @@ páginas ─► tira (só webtoon) ─► detect ─► sfx (2ª passada) ─►
 | `kuroko/login.py` | login do OpenRouter pelo navegador (OAuth PKCE) |
 | `kuroko/mcp.py` | servidor MCP: o Claude Code do usuário lista, responde e redesenha os blocos pendentes |
 | `kuroko/app.py`, `kuroko/web/` | interface: API local (FastAPI, só 127.0.0.1) e editor no navegador ([interface](interface.md)) |
+| `kuroko/importar.py` | acha a obra e o número do capítulo pelos nomes dos arquivos e pastas; só lê nomes, não abre nada |
 | `kuroko/fila.py` | fila de tarefas, uma por vez, gravada em `fila.json` na pasta de configuração |
 | `kuroko/operario.py` | processo que fica ligado com os modelos carregados e executa as tarefas da fila |
 | `kuroko/sfx_br.py` | política de SFX: dicionário som/descritivo PT-BR e modos ([SFX](sfx.md)) |
@@ -152,6 +155,9 @@ A interface não traduz: ela põe a tarefa na fila e um segundo processo (`kurok
 O editor tem um segundo processo igual, só dele. Assim uma página é redesenhada em menos de um segundo mesmo com uma tradução
 longa rodando. Os dois nunca mexem no mesmo capítulo ao mesmo tempo.
 
+CBZ e PDF são mantidos em dia por esse segundo processo (`estudio.arquivos`): cada edição que muda o desenho soma um em `mudou`, no
+`revisao.json`, e a página é redesenhada quando esse número difere do guardado em `work/desenho.json`. Não passa pela fila nem pela IA.
+Capítulo de versão antiga, sem essas marcas, passa uma vez pelo redesenho completo (`--ia nada`).
 Ao redesenhar uma página, o PDF de prova é refeito 3 segundos depois da última edição, para não atrasar o editor.
 
 Se o programa fechar no meio, a tarefa volta como **interrompida**. O botão **Continuar** segue do capítulo em que parou e aproveita o que já foi lido e traduzido. Nada recomeça sozinho, porque pode gastar a cota da sua IA.

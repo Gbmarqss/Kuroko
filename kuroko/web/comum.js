@@ -27,7 +27,7 @@ export function modal(html, aoAbrir) {
   const m = $("#modal"); m.innerHTML = `<div class="janela" role="dialog" aria-modal="true">${html}</div>`; m.hidden = false;
   m.onclick = (e) => { if (e.target === m) fecharModal(); };
   aoAbrir && aoAbrir($(".janela", m));
-  $("input,textarea,select", m)?.focus();          // na hora: o que for digitado logo já cai no campo
+  if (!m.contains(document.activeElement)) $("input,textarea,select", m)?.focus();          // na hora: o que for digitado logo já cai no campo
 }
 export function fecharModal() {
   $("#modal").hidden = true; $("#modal").innerHTML = "";
@@ -97,10 +97,35 @@ aplicarTema(tema.get());
 const simbolo = () => (tema.get() === "escuro" ? ICO.sol : ICO.lua);
 const botaoTema = () => `<button class="btn ico fant" id="bTema" title="Tema claro/escuro">${simbolo()}</button>`;
 export function trocarTema() { aplicarTema(tema.get() === "escuro" ? "claro" : "escuro"); const b = $("#bTema"); if (b) b.innerHTML = simbolo(); }
-export const ligarTema = () => { $("#bTema")?.addEventListener("click", trocarTema); pintarVersao(); };
+export const ligarTema = () => { $("#bTema")?.addEventListener("click", trocarTema); pintarVersao(); pintarAndando(); };
 export function topo(migalha, direita = "") {
   return `<header class="topo"><a class="logo" href="#/"><img src="/static/icone.png" alt="">Kuroko</a>
-    <nav class="migalha">${migalha}</nav><div class="espaco"></div>${direita}<button class="btn peq nova-versao" id="bNovaV" hidden></button><a class="btn ico fant" href="#/ajustes" title="Ajustes" aria-label="Ajustes">${ICO.ajustes}</a>${botaoTema()}</header>`;
+    <nav class="migalha">${migalha}</nav><div class="espaco"></div><a class="btn peq fant andando" id="bAnda" hidden></a>${direita}<button class="btn peq nova-versao" id="bNovaV" hidden></button><a class="btn ico fant" href="#/ajustes" title="Ajustes" aria-label="Ajustes">${ICO.ajustes}</a>${botaoTema()}</header>`;
+}
+
+// ---------------------------------------------------------------- tradução em andamento, à vista em qualquer tela
+export const duracao = (s) => (s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min${s < 600 && s % 60 ? ` ${s % 60} s` : ""}` : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`);
+export const capsDe = (j) => (j.capitulos.length === 1 ? "cap. " : "caps. ") + j.capitulos.map((c) => c.slice(3)).join(", ");
+const PASSOS = [["ler", "Ler as páginas"], ["ia", "Traduzir"], ["letrear", "Limpar e letrear"], ["arquivos", "Gerar os arquivos"]];
+export function passos(j) {
+  const p = j.passo, k = p ? PASSOS.findIndex(([f]) => f === p.fase) : -1;
+  return `<ol class="passos">${PASSOS.map(([, nome], i) => `<li class="${i < k ? "feito" : i === k ? "atual" : ""}">${i < k ? ICO.visto : ""}${nome}</li>`).join("")}</ol>
+    <div class="mu peq" aria-live="polite">${!p ? (j.estado === "na fila" ? "Esperando a vez" : "Abrindo") : [p.texto || { ler: p.total ? `Página ${Math.min(p.feito + 1, p.total)} de ${p.total}` : "", ia: p.total > 1 ? `Parte ${Math.min(p.feito + 1, p.total)} de ${p.total} com a IA` : "Esperando a resposta da IA", letrear: `${p.feito} de ${p.total} páginas prontas`, arquivos: "CBZ e PDF de prova" }[p.fase],
+      p.falta ? `faltam cerca de ${duracao(p.falta)} nesta etapa` : p.segundos >= 5 ? `há ${duracao(p.segundos)}` : ""].filter(Boolean).map(esc).join(" · ")}</div>`;
+}
+let andando = [];
+function pintarAndando() {
+  const b = $("#bAnda"), j = andando.find((x) => x.estado === "rodando") || andando[0]; if (!b) return;
+  b.hidden = !j; if (!j) return;
+  b.href = `#/obra/${enc(j.obra)}`; b.title = `${j.obra}, ${capsDe(j)}`; b.innerHTML = `<span class="anel" style="--p:${j.pct}"></span>${j.tipo === "redesenhar" ? "Redesenhando" : "Traduzindo"} ${j.pct}%`;
+}
+export async function verAndando() {
+  let js; try { js = await api("/api/jobs?ativos=true"); } catch { return; }
+  const acabou = andando.filter((a) => !js.some((j) => j.id === a.id)); andando = js; pintarAndando();
+  for (const a of acabou) {
+    if (location.hash.startsWith(`#/obra/${enc(a.obra)}`)) continue;            // a própria tela da obra já mostra
+    try { const j = await api(`/api/jobs/${a.id}`); if (j.estado === "erro") aviso(`${j.obra}, ${capsDe(j)}: ${j.etapa}`, true); else if (j.estado === "concluído") aviso(`${j.obra}, ${capsDe(j)}: ${j.aviso ? "pronto, com textos sem tradução" : "pronto"}`, !!j.aviso); } catch { /* apagada */ }
+  }
 }
 
 // ---------------------------------------------------------------- versão nova
