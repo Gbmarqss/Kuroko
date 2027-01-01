@@ -91,7 +91,8 @@ async function telaAjustes(n) {
   const nenhuma = !vista.some((p) => p.pronto), gpu = sis.aceleradores.filter((a) => a.id !== "CPUExecutionProvider");
   $("#app").innerHTML = topo('<a href="#/">Início</a> / <b>Ajustes</b>') + `<div class="pagina"><div class="miolo estreito">
       <div class="cartao"><h2>${ICO.ia}Quem traduz</h2>${vista.map(prov).join("")}
-        ${resto.length ? `<details ${nenhuma ? "open" : ""}><summary class="mais-prov">Conectar outra</summary>${resto.map(prov).join("")}</details>` : ""}</div>
+        ${resto.length ? `<details ${nenhuma ? "open" : ""}><summary class="mais-prov">Conectar outra</summary>${resto.map(prov).join("")}</details>` : ""}
+        <label class="campo" style="margin-top:12px" title="A IA recebe só texto. O recorte de um balão vai junto quando o programa não conseguiu ler"><span>Mostrar imagem à IA</span><select id="imgs">${ops([["auto", "Só o balão que não deu para ler"], ["nunca", "Nunca (gasta menos)"]], sis.imagens)}</select></label></div>
       <div class="cartao"><h2>${ICO.maquina}Esta máquina</h2>
         ${gpu.length ? `<label class="campo"><span>Achar balões e limpar a arte com</span><select id="disp" ${sis.fixo ? 'disabled title="Definido por MANGA_DEVICE"' : ""}>${ops([["auto", "Automático (placa de vídeo, se funcionar)"], ["cpu", "Processador"]], sis.escolhido)}</select></label>
           <div class="linha"><span class="mu peq" id="medida">${gpu.map((a) => esc(a.nome)).join(" · ")}</span><span class="espaco"></span>${sis.fixo ? "" : '<button class="btn peq" id="bMedir" title="Mede as duas opções nesta máquina e fica com a mais rápida">Testar velocidade</button>'}</div>`
@@ -115,6 +116,7 @@ async function telaAjustes(n) {
   };
   const dispositivo = (v) => api("/api/config", { method: "POST", body: { dispositivo: v } });
   $("#disp") && ($("#disp").onchange = async (e) => { try { await dispositivo(e.target.value); aviso("Salvo"); } catch (x) { aviso(x.message, true); } });
+  $("#imgs").onchange = async (e) => { try { await api("/api/config", { method: "POST", body: { imagens: e.target.value } }); aviso("Salvo"); } catch (x) { aviso(x.message, true); } };
   $("#bMedir") && ($("#bMedir").onclick = async (e) => {
     e.target.disabled = true; $("#medida").textContent = "Testando... na primeira vez, baixa o modelo.";
     try {
@@ -356,12 +358,15 @@ async function telaObra(id, n) {
     try { await api(`/api/obras/${enc(id)}/traduzir`, { method: "POST", body: { capitulos, provedor: $("#provSel").value, reler } }); aviso("Na fila"); acompanhar(); verAndando(); $("#filaC").scrollIntoView({ block: "nearest" }); }
     catch (e) { aviso(e.message, true); }
   };
+  const redesenhar = async (c) => {
+    try { await api(`/api/obras/${enc(id)}/cap/${c}/renderizar`, { method: "POST", body: {} }); aviso("Na fila"); acompanhar(); verAndando(); } catch (e) { aviso(e.message, true); }
+  };
   const pintaCaps = () => {
     const el = $("#caps"); if (!el) return; if (el.children.length) marcados = new Set(selec()); el.innerHTML = linhas();
     $$("[data-ir]", el).forEach((tr) => tr.addEventListener("click", (e) => { if (!e.target.closest("a,button,input")) location.hash = tr.dataset.ir; }));
     $$(".selc", el).forEach((c) => (c.onchange = estimar)); $$("[data-trad]", el).forEach((b) => (b.onclick = () => traduzir([b.dataset.trad])));
     $$("[data-mais]", el).forEach((b) => (b.onclick = () => { const r = b.getBoundingClientRect(), c = o.capitulos.find((x) => x.id === b.dataset.mais), ir = (x) => () => (location.hash = `#/obra/${enc(o.id)}/cap/${c.id}${x}`); menu(r.right - 190, r.bottom + 6, [["Abrir no editor", ir(""), false, "lapis"],
-      ...(c.textos ? [["Aprovar o capítulo", () => aprovar([c.id]), false, "certo"], ["Exportar", ir("/exportar"), false, "exportar"]] : []), ["Apagar o capítulo…", () => apagarCap(c.id), true, "apagar"]]); }));
+      ...(c.textos ? [["Aprovar o capítulo", () => aprovar([c.id]), false, "certo"], ["Exportar", ir("/exportar"), false, "exportar"], ["Redesenhar sem IA", () => redesenhar(c.id), false, "atualizar"]] : []), ["Apagar o capítulo…", () => apagarCap(c.id), true, "apagar"]]); }));
   };
   pintaCaps(); estimar();
   $("#bTrad") && ($("#bTrad").onclick = () => traduzir(selec()));

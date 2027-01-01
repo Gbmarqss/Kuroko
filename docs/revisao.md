@@ -54,19 +54,22 @@ Crie o `arquivo_resposta` na mesma pasta `work/`:
 
 ```json
 {
-  "items": [
-    {"page": "004", "id": 1, "ocr_fixed": "W-WAIT... I FORGOT MY TICKET!", "action": "translate",
-     "translation": "P-PERAÍ... ESQUECI MEU BILHETE!", "short": "P-PERAÍ! ESQUECI O BILHETE!",
-     "confidence": 0.95, "needs_image": false, "note": "revisão manual"}
-  ],
+  "items": [{"ref": "004#1", "t": "P-PERAÍ... ESQUECI MEU BILHETE!"}],
+  "fora": ["004#2"],
+  "sfx": [],
+  "ocr": [{"ref": "004#1", "t": "W-WAIT... I FORGOT MY TICKET!"}],
+  "curtas": [{"ref": "004#1", "t": "P-PERAÍ! ESQUECI O BILHETE!"}],
+  "duvidas": [],
   "glossary": [{"term": "Kenji", "pt": "Kenji"}],
   "chapter_summary": "Resumo curto do trecho."
 }
 ```
 
-- `id` é o número depois do `#` no prompt (`[004#1]`).
-- `short` é a versão curta, usada quando a completa não cabe no balão.
-- `action: "keep"` deixa o texto como está (logo, crédito, texto em japonês).
+- `ref` é o código entre colchetes no prompt (`[004#1]`).
+- `fora` lista o que fica como está (logo, crédito, texto em japonês).
+- `ocr`, `curtas`, `sfx` e `duvidas` são opcionais: só as exceções. `curtas` é usada quando a tradução completa não cabe.
+
+O formato da 1.2, com todos os campos em cada texto, continua aceito.
 
 Depois rode de novo com `--skip-extract`. Só o que estava faltando é processado, e o capítulo é refeito em segundos.
 

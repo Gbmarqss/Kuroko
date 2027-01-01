@@ -62,6 +62,17 @@ def test_gerar_com_as_edicoes_nao_chama_a_ia(fila, monkeypatch):      # noqa: F8
     assert not any("sem mudança" in l for l in j.log) and (c / "output" / "001.png").read_bytes() != antes
 
 
+def test_desenho_de_versao_antiga_e_refeito_sem_ia(fila, monkeypatch):      # noqa: F811
+    """Depois de atualizar o programa, "Redesenhar sem IA" aplica o encaixe novo e mantém o que a pessoa escreveu."""
+    from kuroko import desenho
+    monkeypatch.setenv("MANGA_CLAUDE_BIN", "/nao/existe/claude"); c = _cap(); w = c / "work"; revisao.editar(w, "001", 1, {"translation": "FEITO À MÃO"})
+    j = _rodar(fila, "redesenhar"); assert j.estado == "concluído", j.log
+    d = json.loads((w / "desenho.json").read_text(encoding="utf-8")); novo = d["001"][0]; d["001"][0] = "assinatura da versão antiga"; (w / "desenho.json").write_text(json.dumps(d), encoding="utf-8")
+    j = _rodar(fila, "redesenhar"); assert j.estado == "concluído" and not any("sem mudança" in l for l in j.log), j.log
+    assert json.loads((w / "desenho.json").read_text(encoding="utf-8"))["001"][0] == novo and desenho.VERSAO >= 2
+    assert "FEITO À MÃO" in (w / "traducao.json").read_text(encoding="utf-8")
+
+
 def test_redesenhar_no_editor_ja_deixa_a_pagina_pronta(cli, monkeypatch):      # noqa: F811
     """A página que o editor acabou de redesenhar não é desenhada outra vez ao gerar os arquivos, e o relatório dela fica."""
     from kuroko import fila as f

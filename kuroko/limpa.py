@@ -16,7 +16,7 @@ from PIL import Image
 from .documento import gravar
 from .render import clean, lama_inpaint
 
-VERSAO = 2      # aumente quando a limpeza mudar: as camadas antigas são refeitas
+VERSAO = 3      # aumente quando a limpeza mudar: as camadas antigas são refeitas
 
 
 def _chave(origem: Path, plano):

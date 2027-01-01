@@ -7,7 +7,7 @@ import numpy as np
 from .lang import asiaticos
 from PIL import Image, ImageDraw
 from .texto import Fonte, _cor
-from . import fundo, quebra
+from . import fundo, quebra, encaixe, reticula
 
 FONTS = Path(__file__).resolve().parent / "fonts"
 MIN_SIZE = 10
@@ -80,7 +80,6 @@ def bubble_text_mask(arr, item, pad=3):
     outside = cv2.dilate(outside, np.ones((5, 5), np.uint8))
     white = (g > 200).astype(np.uint8)
     nw, wl = cv2.connectedComponents(white, 8)
-    cyy, cxx = (y0 + y1) // 2 - Y0, (x0 + x1) // 2 - X0
     # componente branco que mais ocupa a caixa do texto = interior do balão
     ids, cnt = np.unique(wl[max(0, by0):by1, max(0, bx0):bx1], return_counts=True)
     cnt = cnt[ids > 0]; ids = ids[ids > 0]
@@ -88,6 +87,12 @@ def bubble_text_mask(arr, item, pad=3):
         inner = (wl == ids[cnt.argmax()]).astype(np.uint8)
         cnts, _ = cv2.findContours(inner, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         inner = np.zeros_like(inner); cv2.drawContours(inner, cnts, -1, 1, -1)
+        # pelos vãos entre os pontos da retícula o branco do balão vaza para o cenário: fica só o contorno do branco de verdade
+        largo = cv2.morphologyEx(white & inner, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+        nl, ll, sl, _ = cv2.connectedComponentsWithStats(largo, 8); toca = np.unique(ll[max(0, by0):by1, max(0, bx0):bx1])
+        pts = np.argwhere(np.isin(ll, [k for k in toca if k and sl[k, 4] >= 60]))
+        if len(pts) > 200:
+            casca = np.zeros_like(inner); cv2.fillConvexPoly(casca, cv2.convexHull(pts[:, ::-1].astype(np.int32)), 1); inner &= casca
         rect = rect & inner
         keep = keep & cv2.dilate(inner, np.ones((5, 5), np.uint8))   # retícula fora do balão fica
     free = (rect > 0) & (keep == 0) & (outside == 0)
@@ -134,6 +139,12 @@ def free_text_mask(arr, regions, pad=4):
     return m
 
 
+def _refazer(arr, item):
+    """Balão com retícula: apaga as letras e continua o desenho dela. False se o balão não é desse tipo."""
+    q = reticula.achar(arr, item["box"], item.get("bubble"))
+    return q is not None and reticula.granulado(arr, q, item["box"]) and reticula.refazer(arr, q, item["box"])
+
+
 def clean(img: Image.Image, item, style):
     arr = np.array(img); H, W = arr.shape[:2]
     f = fundo.analisar(arr, item["box"])
@@ -141,8 +152,12 @@ def clean(img: Image.Image, item, style):
         if f.suave:
             fundo.apagar(arr, f, item["box"], balao=True)
             return Image.fromarray(arr), True
+        if _refazer(arr, item):
+            return Image.fromarray(arr), True
         return Image.fromarray(lama_inpaint(arr, free_text_mask(arr, [item["box"]]))), False
     if item["kind"] == "text_bubble":
+        if _refazer(arr, item):        # claro com pontinhos ou listras
+            return Image.fromarray(arr), True
         m = bubble_text_mask(arr, item)
         if f is not None and f.liso and fundo.degrade(f) > 6:               # claro, mas com degradê: uma cor só mancharia
             h, w = f.longe.shape; r = m[f.y0:f.y0 + h, f.x0:f.x0 + w] > 0
@@ -194,10 +209,15 @@ def area_mask(img: Image.Image, item, vizinhos=()):
         k = lab[cy, cx]
         if k == 0:                  # interior não é branco: segue a cor a partir do meio do texto (já apagado)
             inner = fundo.interior(np.array(img), ((x0 + x1) // 2, (y0 + y1) // 2), (bx0, by0, bx1, by1)) & (1 - _tapar(sub.shape, vizinhos, proprio, bx0, by0))
-            if inner.sum() < 0.5 * (x1 - x0) * (y1 - y0):
-                return _rect(H, W, item["box"]), (x0 + x1) // 2
         else:
             inner = (lab == k).astype(np.uint8)
+        if inner.sum() < max(0.6 * (x1 - x0) * (y1 - y0), 0.88 * reticula.cheio(inner).sum()):        # picotado: pode ser retícula
+            q = reticula.achar(np.array(img), item["box"], item.get("bubble"))
+            if q is not None and reticula.granulado(np.array(img), q, item["box"]):
+                m = np.zeros((H, W), np.uint8); h, w = q.dentro.shape; m[q.y0:q.y0 + h, q.x0:q.x0 + w] = q.dentro
+                inner = m[by0:by1, bx0:bx1] & (1 - _tapar(sub.shape, vizinhos, proprio, bx0, by0))
+            elif k == 0 and inner.sum() < 0.5 * (x1 - x0) * (y1 - y0):
+                return _rect(H, W, item["box"]), (x0 + x1) // 2
         margin = max(4, int(0.08 * min(inner.shape)))
         inner = cv2.erode(inner, np.ones((margin, margin), np.uint8))
         m = np.zeros((H, W), np.uint8); m[by0:by1, bx0:bx1] = inner
@@ -223,46 +243,10 @@ def _rect(H, W, b):
     return m
 
 
-def _span(mask, ya, yb, cx):
-    """Trecho horizontal livre comum a todas as linhas ya..yb que contém cx."""
-    if ya < 0 or yb > mask.shape[0]:
-        return None
-    band = mask[ya:yb].min(axis=0)
-    if cx >= len(band) or band[cx] == 0:
-        return None
-    l = cx
-    while l > 0 and band[l - 1]: l -= 1
-    r = cx
-    while r < len(band) - 1 and band[r + 1]: r += 1
-    return l, r
-
-
 # ---------------------------------------------------------------- encaixe
 @lru_cache(None)
 def cap_ratio(font_path):
     return Fonte(font_path, 1).altura("H")
-
-
-def try_layout(ped, font, mask, cx, lh, max_lines=99, min_lines=1, one_per_line=False):
-    """ped: ver quebra.pedacos. Devolve [(linha, x esquerdo, x direito, y)] centradas na área, ou None."""
-    ys, _ = np.nonzero(mask)
-    if len(ys) == 0:
-        return None
-    top_m, bot_m = ys.min(), ys.max(); cy = (top_m + bot_m) / 2
-    if one_per_line:
-        ped = [(t, "\n") for t, _ in ped]
-    for n in range(max(min_lines, sum(s == "\n" for _, s in ped)), min(len(ped), max_lines) + 1):
-        top = int(cy - n * lh / 2)
-        if top < top_m or top + n * lh > bot_m + 1:
-            return None
-        sps = [_span(mask, top + k * lh, top + (k + 1) * lh, cx) for k in range(n)]
-        if None in sps:
-            sps = sps[:sps.index(None)]
-        larg = [r - l for l, r in sps]; lines = quebra.encher(ped, font, larg)
-        if lines:
-            lines = quebra.equilibrar(ped, font, larg[:len(lines)]) or lines
-            return [(t, *sps[k], top + k * lh) for k, t in enumerate(lines)]
-    return None
 
 
 def _riscar(img, f, linhas, cor, contorno, cor_contorno, giro=0, centro=None):
@@ -319,7 +303,7 @@ def _maior_no_quadro(textos, font_path, quadro):
     for t in textos:
         a, b = maior(t, False), maior(t, True)
         if a or b:
-            return (t, b, True) if b > 1.4 * a else (t, a, False)
+            return (t, b, True) if b > 1.8 * a else (t, a, False)
     return textos[0], MIN_SIZE, True
 
 
@@ -375,45 +359,32 @@ def typeset(img: Image.Image, item, text_full, text_short, font_name, style, cap
         orig_cap = 0.6 * (bw * bh / asiaticos(item["ocr"])) ** 0.5
     else:
         orig_cap = (item["box"][3] - item["box"][1]) * 0.5
-    max_size = max(MIN_SIZE, int(orig_cap / cap_ratio(font_path)))
-    texts = [text_full] + ([text_short] if text_short and text_short != text_full else [])
-    floor = max(MIN_SIZE, int(max_size * 0.7))
-    # 1º: completa até 70% do tamanho original; 2º: curta até 70%; depois as duas até o mínimo
+    max_size = max(MIN_SIZE, int(orig_cap / cap_ratio(font_path))); leg = encaixe.legivel(img.width)
+    cx0, cy0 = (item["box"][0] + item["box"][2]) // 2, (item["box"][1] + item["box"][3]) / 2
+    # outro texto no mesmo balão: cada um fica no seu lugar. Sozinho, o texto vai para o centro do balão.
+    b = item.get("bubble") or item["box"]; junto = item["kind"] != "text_bubble" or any(_overlap(v, b) for v in vizinhos)
+    area = encaixe.Area(mask, cx0 if junto and mask[int(min(max(cy0, 0), mask.shape[0] - 1)), min(max(cx0, 0), mask.shape[1] - 1)] else cx, cy0 if junto else None, junto)
     # japonês: o OCR lê o bloco inteiro (sem linhas), então não há nº de linhas original a respeitar
     orig_lines = 99 if vertical or item["kind"] == "text_bubble" or asiaticos(item.get("ocr")) else _orig_lines(item)
-    # separar sílabas só entra quando, sem isso, a letra ficaria pequena demais (o mesmo limite que qa.py aponta)
-    pouco = max(MIN_SIZE, math.ceil(max_size * 0.55))
-    plan = [(t, max_size, floor, orig_lines, "") for t in texts] + [(t, floor - 1, pouco, orig_lines, "") for t in texts] \
-        + [(t, max_size, pouco, orig_lines, "hifen") for t in texts] \
-        + [(t, floor - 1, MIN_SIZE, orig_lines, "hifen") for t in texts] + [(t, max_size, MIN_SIZE, 99, "hifen") for t in texts]
-    if tam:
-        plan = [(text_full, tam, tam, 99, ""), (text_full, tam, tam, 99, "hifen")]
-    if "\n" in text_full.strip():          # a pessoa escolheu as quebras: só muda se a letra ficasse pequena demais
-        plan.insert(0, (text_full, tam or max_size, tam or max(MIN_SIZE, int(max_size * 0.5)), 99, "exato"))
-    for text, hi, lo, ml, modo in plan:
-        t = text.upper() if caps else text
-        words = t.split(); ped = quebra.pedacos(t, modo == "hifen", modo == "exato")
-        if vertical and len(words) == 1:
-            # pontuação final fica junto da última letra ("H!")
-            m = re.match(r"^(.*?)([!?.…]*)$", t); core, tail = m.group(1), m.group(2)
-            words = list(core) or [t]
-            words[-1] += tail
-        for size in range(hi, lo - 1, -1):
-            f = Fonte(font_path, size)
-            if vertical and len(words) > 1:
-                lh = max(1, int(size * 0.95))
-                lines = try_layout([(w, "") for w in words], f, mask, cx, lh, one_per_line=True)
-            else:
-                lh = max(1, int(size * 1.12))
-                lines = try_layout(ped, f, mask, cx, lh, ml)
-            if lines:
-                pos = [(line, l + ((r - l) - f.largura(line)) / 2, y) for line, l, r, y in lines]
-                return _pronto(img, item, pos, f, style, font_name, max_size, t, forma)
+    alta = lambda x: x.upper() if caps else x; abrir = lambda s: Fonte(font_path, s); cheia = alta(text_full); r = None
+    if vertical:
+        # pontuação final fica junto da última letra ("H!")
+        m = re.match(r"^(.*?)([!?.…]*)$", cheia, re.S); letras = list(m.group(1)) or [cheia]; letras[-1] += m.group(2)
+        r = encaixe.encaixar([("\n".join(letras), 0, ["exato"])], abrir, area, max_size, max(MIN_SIZE, int(.5 * max_size)), leg, entrelinha=.95)
+        r = r and (cheia, *r[1:])
+    else:
+        if "\n" in text_full.strip():      # a pessoa escolheu as quebras: só muda se a letra ficasse pequena demais
+            r = encaixe.encaixar([(cheia, 0, ["exato"])], abrir, area, tam or max_size, tam or max(MIN_SIZE, int(max_size * .5)), leg)
+        if not r:
+            curta = [(alta(text_short), encaixe.CURTA, ["", "hifen"])] if text_short and text_short != text_full and not tam else []
+            r = encaixe.encaixar([(cheia, 0, ["", "hifen"])] + curta, abrir, area, tam or max_size, tam or MIN_SIZE, leg, orig_lines)
+    if r:
+        return _pronto(img, item, r[2], abrir(r[1]), style, font_name, max_size, r[0], forma)
     if vertical:   # empilhado não coube: tenta na horizontal
         return typeset(img, item, text_full, text_short, font_name, style, caps, allow_vertical=False, vizinhos=vizinhos, forma=forma)
     # não coube de jeito nenhum (ou o tamanho foi escolhido à mão): escreve passando do balão, marcado como "não coube".
     # Balão vazio esconderia a fala de quem revisa.
-    t = text_full.upper() if caps else text_full; q = item.get("bubble") or item["box"]; size = tam or max(MIN_SIZE, min(floor, 14))
+    t = text_full.upper() if caps else text_full; q = item.get("bubble") or item["box"]; size = tam or max(MIN_SIZE, min(int(.7 * max_size), leg))
     linhas, _ = _no_quadro(t, font_path, q, size, sobra=True, hifen=True)
     return _pronto(img, item, linhas, Fonte(font_path, size), style, font_name, max_size, t, forma, cabe=False)
 

@@ -10,7 +10,7 @@ from pathlib import Path
 # US$ por milhão de tokens (entrada, saída), novembro de 2026: https://claude.com/pricing
 PRECOS = {"claude-opus-5-5": (4, 20), "claude-opus-5": (5, 25), "claude-sonnet-5-5": (2, 10), "claude-sonnet-5": (2, 10),
           "claude-haiku-5-5": (.1, .5), "claude-haiku-4-5": (1, 5), "claude-fable-5-2": (8, 40)}
-POR_PAGINA, POR_PAGINA_ESC = (1000, 650), (150, 40)        # tokens medidos: blocos e escalonamento com imagem
+POR_PAGINA, POR_PAGINA_ESC = (1000, 300), (150, 40)        # tokens por página, com folga: blocos e escalonamento com imagem
 TIPO = {"anthropic": "api", "openrouter": "api", "gemini": "chave", "local": "local", "manual": "manual"}      # os outros: plano
 
 
@@ -48,7 +48,7 @@ def _historico(lib: Path, modelo):
 
 def sem_resposta(cdir: Path) -> int:
     """Quantas páginas do capítulo ainda precisam da IA. As outras saem do que já foi respondido, sem gastar."""
-    from . import paginas, revisao
+    from . import economia, paginas, revisao
     work = cdir / "work"; feitas = set(revisao.prontos(revisao.ler(work)))                 # (página, id): resposta pela metade ainda custa
     for f in (*work.glob("llm_bloco_*.json"), *work.glob("llm_extra_*.json"), *work.glob("respostas.json")):
         try:
@@ -58,7 +58,7 @@ def sem_resposta(cdir: Path) -> int:
     n = 0
     for p in paginas.nomes(cdir):
         try:
-            n += any((p, it["id"]) not in feitas for it in json.loads((work / f"{p}.json").read_text(encoding="utf-8"))["items"])
+            n += any((p, it["id"]) not in feitas and not economia.so_sinais(it.get("ocr")) for it in json.loads((work / f"{p}.json").read_text(encoding="utf-8"))["items"])
         except (OSError, ValueError, KeyError):
             n += 1                                      # ainda não lida
     return n

@@ -52,7 +52,7 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
     review = review_translate(pages, ctx, work, provider, imgs, ia == "tudo", revisao.prontos(ed))
     if llm.FALHAS and provider != "manual":      # o capítulo não pode parecer pronto com as páginas no original
         motivo = " ".join(llm.FALHAS[-1].split())[:400]
-        if not only and not revisao.prontos(ed) and not any(r["action"] == "translate" for r in review["items"]):
+        if not only and not revisao.prontos(ed) and not any(r["action"] == "translate" and not r.get("local") for r in review["items"]):
             raise SystemExit(f"A IA não respondeu e nenhum texto foi traduzido. Motivo: {motivo}")
         print(f"[falta] A IA não respondeu {len(llm.FALHAS)} parte(s) do capítulo; esses textos ficaram no original. Motivo: {motivo}", flush=True)
     res = {(r["page"], r["id"]): r for r in review["items"]}

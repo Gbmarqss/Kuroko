@@ -1,5 +1,22 @@
 # Mudanças
 
+## 1.3.0
+
+### O texto cabe melhor no balão
+
+- **Balão de lembrança com pontinhos, listras ou granulado:** o Kuroko agora enxerga o balão inteiro. Antes ele marcava "não coube" até em "TÁ..." e deixava um remendo cinza atrás da letra. Agora a textura continua por baixo do texto novo.
+- **Motor de encaixe refeito:** tamanho da letra, número de linhas e ponto de quebra são escolhidos juntos. O texto segue a forma do balão, evita letra miúda, palavrinha sozinha na linha e sílaba separada à toa, e não parte "SUMIYAMA-SAN" no meio do nome.
+- A limpeza não apaga mais a retícula do cenário em volta do balão.
+- **Capítulos já traduzidos:** no menu "..." do capítulo, **Redesenhar sem IA** aplica o encaixe novo e mantém a tradução e as suas correções.
+
+### Muito menos IA
+
+- **Imagem só do balão que não deu para ler.** "...", "!", "?!" e placas em japonês num capítulo em inglês se resolvem no seu computador. Palavra estranha vai só como texto. Nunca vai a página inteira.
+- **Resposta enxuta:** a IA devolve a tradução e o que mudou, sem repetir o original. Nos capítulos de teste, a resposta ficou cerca de 70% menor.
+- A IA recebe o tamanho do balão quando ele é apertado, para a tradução já nascer cabendo.
+- Palavra que sobrou no idioma original é corrigida só com texto, sem imagem e sem o modelo mais caro.
+- **Ajustes > Quem traduz > Mostrar imagem à IA:** escolha "Nunca" para não mandar nenhuma.
+
 ## 1.2.0
 
 A 1.1.0 e a 1.1.1 não chegaram a ser publicadas; tudo delas está aqui.

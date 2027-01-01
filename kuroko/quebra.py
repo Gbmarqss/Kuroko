@@ -11,7 +11,9 @@ VOGAIS = "aeiouáàâãéêíóôõúüï"
 JUNTAS = {a + b for a in "bcdfgptv" for b in "lr"} | {"ch", "lh", "nh"}        # pares que não se separam
 LETRAS = re.compile(r"[^\W\d_]+")
 NATURAL = re.compile(r"(?<=[^\W\d_]{3}-)(?=[^\W\d_]{2})|(?<=[^\W\d_]\.\.\.)(?=[^\W\d_]{2})|(?<=[^\W\d_]…)(?=[^\W\d_]{2})")
-CUSTO_HIFEN, CUSTO_SOLTA, BONUS_PONTO = .6, .1, .05
+CUSTO_HIFEN, CUSTO_SOLTA, BONUS_PONTO = .85, .1, .05
+CUSTO_TRACO, CUSTO_TRATAMENTO = .08, .3          # partir num hífen que já existe; separar o nome do -san
+TRATAMENTO = re.compile(r"^(?:san|kun|chan|sama|senpai|sensei|dono|nim|ssi)\b", re.I)
 # ligam na palavra seguinte: melhor descerem junto com ela
 SOLTAS = set("a o e as os um uma de da do das dos em no na nos nas ao à por que se meu minha seu sua el la los las un una y en con the an of to in on my your and".split())
 
@@ -87,21 +89,34 @@ def encher(ped, font, larguras):
     return linhas if i == len(ped) else None
 
 
-def equilibrar(ped, font, larguras):
+def custo_fim(linha, sep, ultima, prox=""):
+    """Quanto custa acabar uma linha aqui."""
+    if ultima or sep == "\n":
+        return 0.0
+    if sep == "-":
+        return CUSTO_HIFEN
+    if sep == "":
+        return CUSTO_TRACO if not TRATAMENTO.match(prox) else CUSTO_TRATAMENTO
+    fim = linha.split()[-1].lower()
+    return CUSTO_SOLTA if fim in SOLTAS else -BONUS_PONTO if fim[-1] in ".,!?…;:" else 0.0
+
+
+def equilibrar(ped, font, larguras, com_fins=False):
     """A melhor divisão em exatamente len(larguras) linhas: linhas parecidas em relação ao espaço de cada uma, poucos
-    hífens e sem palavrinha pendurada no fim da linha. None se não houver."""
-    est = {0: (0, [])}                 # pedaços já usados -> (custo, linhas)
+    hífens e sem palavrinha pendurada no fim da linha. None se não houver. com_fins: devolve também [(como acaba, o que vem depois)]."""
+    est = {0: (0, [], [])}             # pedaços já usados -> (custo, linhas, fins)
     for larg in larguras:
         prox = {}
-        for i, (c, ls) in est.items():
+        for i, (c, ls, fs) in est.items():
             for j, t, w in _ate(ped, i, font, larg) if i < len(ped) else ():
-                sep = ped[j - 1][1]; fim = t.split()[-1].lower()
-                solta = sep == " " and fim in SOLTAS; ponto = sep == " " and j < len(ped) and fim[-1] in ".,!?…;:"
-                n = c + (w / max(1, larg)) ** 2 + (CUSTO_HIFEN if sep == "-" else 0) + (CUSTO_SOLTA if solta else 0) - (BONUS_PONTO if ponto else 0)
+                fim = (ped[j - 1][1], ped[j][0] if j < len(ped) else "")
+                n = c + (w / max(1, larg)) ** 2 + custo_fim(t, fim[0], j == len(ped), fim[1])
                 if j not in prox or n < prox[j][0]:
-                    prox[j] = (n, ls + [t])
+                    prox[j] = (n, ls + [t], fs + [fim])
         est = prox
-    return est[len(ped)][1] if len(ped) in est else None
+    if len(ped) not in est:
+        return None
+    return est[len(ped)][1:] if com_fins else est[len(ped)][1]
 
 
 def quebrar(texto, font, larg, hifen=False):

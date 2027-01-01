@@ -72,6 +72,7 @@ python -m kuroko.run PASTA_PAGINAS PASTA_WORK PASTA_SAIDA --provider anthropic [
 | `MANGA_CAIXA` | `alta` | japonês: tradução em MAIÚSCULAS. `normal` mantém a caixa da IA |
 | `MANGA_SFX_JA` | `legenda` | SFX japonês: `legenda`, `substituir` ou `manter` ([japonês](japones.md#sfx-em-japonês-manga_sfx_ja)) |
 | `MANGA_SFX_PASS` | `1` | `0` desliga a 2ª passada de SFX: mais rápido, mas pode deixar SFX pequeno sem traduzir |
+| `MANGA_IMAGENS` | `auto` | `nunca`: a IA só recebe texto, mesmo do balão que não deu para ler |
 | `HF_TOKEN` | — | token do Hugging Face, para baixar os modelos sem limite |
 
 ## O que sai

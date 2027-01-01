@@ -152,7 +152,7 @@ def sistema(conferir: bool = False):
             "aceleradores": [{"id": p, "nome": dv.NOME.get(p, p)} for p in cand],
             "gpu": any(p != "CPUExecutionProvider" for p in cand),
             "provedores": provs, "provedor_padrao": cfg.get("provedor") or next((p["id"] for p in provs if p["pronto"]), "codex"),
-            "versao": config.versao(), "escolhido": cfg.get("dispositivo") or "auto", "fixo": "MANGA_DEVICE" in os.environ,
+            "imagens": cfg.get("imagens") or "auto", "versao": config.versao(), "escolhido": cfg.get("dispositivo") or "auto", "fixo": "MANGA_DEVICE" in os.environ,
             "mcp": f'claude mcp add kuroko -- "{config.python()}" -m kuroko.mcp'}
 
 
@@ -286,9 +286,11 @@ def remover_licenca():
 @app.post("/api/config")
 async def salvar_config(req: Request):
     d = await req.json()
-    ok = {k: d[k] for k in ("provedor", "biblioteca", "tema", "papel", "dispositivo", "atualizar") if k in d}
+    ok = {k: d[k] for k in ("provedor", "biblioteca", "tema", "papel", "dispositivo", "atualizar", "imagens") if k in d}
     if ok.get("dispositivo") not in (None, "auto", "cpu", "cuda", "dml", "coreml", "rocm"):
         raise HTTPException(400, "dispositivo inválido")
+    if ok.get("imagens") not in (None, "auto", "nunca"):
+        raise HTTPException(400, "opção de imagem inválida")
     if "tema" in ok and ok["tema"] not in ("claro", "escuro"):
         raise HTTPException(400, "tema inválido")
     if VIVOS["tema"] and "tema" in ok:

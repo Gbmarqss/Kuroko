@@ -27,7 +27,7 @@ FERRAMENTAS = [
     {"name": "kuroko_responder", "description": "Grava a resposta de um bloco pendente (JSON no schema dado por kuroko_pendentes).",
      "inputSchema": {"type": "object", "required": ["bloco", "resposta"],
                      "properties": {"bloco": {"type": "string", "description": "o campo 'bloco' devolvido por kuroko_pendentes"},
-                                    "resposta": {"type": "object", "description": "{items, glossary, chapter_summary}"}}}},
+                                    "resposta": {"type": "object", "description": "no formato pedido em schema"}}}},
     {"name": "kuroko_redesenhar", "description": "Refaz um capítulo (limpeza, diagramação, CBZ e PDF de prova) usando as respostas gravadas.",
      "inputSchema": {"type": "object", "required": ["obra", "capitulo"],
                      "properties": {"obra": {"type": "string"}, "capitulo": {"type": "string", "description": "ex.: cap001"}}}},
@@ -60,7 +60,10 @@ def responder(bloco, resposta):
     itens = resposta.get("items")
     if not isinstance(itens, list) or not itens:
         raise ValueError("a resposta precisa ter 'items' com as traduções")
-    obrig = d["schema"]["properties"]["items"]["items"].get("required", [])
+    from . import economia
+    pgs = [json.loads(q.read_text(encoding="utf-8")) for q in f.parent.glob("*.json") if q.stem in {str(i.get("ref", "")).rpartition("#")[0] for i in itens}]
+    resposta = economia.expandir(resposta, economia.textos(pgs)); enxuta = resposta["items"] is not itens; itens = resposta["items"]
+    obrig = [] if enxuta else d["schema"]["properties"]["items"]["items"].get("required", [])
     for it in itens:
         falta = [k for k in obrig if k not in it]
         if falta:
