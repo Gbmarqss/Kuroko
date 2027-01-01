@@ -54,6 +54,21 @@ def _reading_order(res):
     return out
 
 
+def _unir(res):
+    """Texto da leitura em ordem. Palavra partida em duas caixas que se sobrepõem repete a letra do corte
+    ("YES" + "S." -> "YES."): com a letra a mais, a IA pode tomar a fala por lixo de leitura."""
+    out, ant = "", None
+    for pts, t, _ in _reading_order(res):
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]; cx = (min(xs), max(xs), min(ys), max(ys)); t = t.strip()
+        if ant and t and out and out[-1].isalpha() and out[-1].upper() == t[0].upper():
+            junto = min(ant[1], cx[1]) - max(ant[0], cx[0]); linha = min(ant[3], cx[3]) - max(ant[2], cx[2])
+            if junto >= .45 * min(ant[1] - ant[0], cx[1] - cx[0]) and linha >= .6 * min(ant[3] - ant[2], cx[3] - cx[2]):
+                t = t[1:]; out += t; ant = cx; continue
+        if t:
+            out += (" " if out else "") + t; ant = cx
+    return out
+
+
 def _caps(text):
     """Letreiramento de quadrinho é caixa alta: se a maioria for maiúscula, normaliza tudo."""
     letters = re.sub(rf"[^{LAT}]", "", text)
@@ -93,7 +108,7 @@ def ocr_crop(crop: Image.Image, offset=(0, 0)):
                      "box": [int(min(xs)), int(min(ys)), int(max(xs)), int(max(ys))]})
     if not segs and _largo(crop):
         return _por_partes(crop, offset)
-    text = _caps(" ".join(r[1] for r in _reading_order(res)).strip())
+    text = _caps(_unir(res))
     conf = float(np.mean([r[2] for r in res])) if res else 0.0
     return {"text": text, "conf": round(conf, 3), "flags": quality_flags(text, conf), "segments": segs}
 
@@ -189,7 +204,7 @@ def ocr_alt(crop: Image.Image):
     g = np.array(crop.convert("L").resize((crop.width * 3, crop.height * 3), Image.LANCZOS))
     _, b = cv2.threshold(g, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     res, _ = _get()(cv2.cvtColor(b, cv2.COLOR_GRAY2RGB))
-    return _caps(" ".join(r[1] for r in _reading_order(res or [])).strip())
+    return _caps(_unir(res or []))
 
 
 VARIANTS = [(0, 2.0), (20, 1.0), (20, 3.0), (40, 2.0)]   # (margem branca, escala)
@@ -219,7 +234,7 @@ def ocr_variant(crop: Image.Image, offset, pad, f):
         xs = [p[0] / f - pad + offset[0] for p in pts]; ys = [p[1] / f - pad + offset[1] for p in pts]
         segs.append({"text": _caps(txt), "conf": round(cf, 3),
                      "box": [int(min(xs)), int(min(ys)), int(max(xs)), int(max(ys))]})
-    text = _caps(" ".join(r[1] for r in _reading_order(res)).strip())
+    text = _caps(_unir(res))
     conf = float(np.mean([r[2] for r in res])) if res else 0.0
     return {"text": text, "conf": round(conf, 3), "flags": quality_flags(text, conf), "segments": segs}
 

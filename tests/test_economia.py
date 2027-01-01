@@ -96,3 +96,42 @@ def test_mcp_aceita_a_resposta_enxuta(isolado):
     b = mcp.pendentes()["blocos"][0]["bloco"]; assert mcp.responder(b, {"items": [{"ref": "001#1", "t": "OLÁ!"}], "fora": ["001#2"]})["itens"] == 2
     a, k = json.loads((w / "llm_bloco_001-001.json").read_text(encoding="utf-8"))["items"]
     assert (a["translation"], a["ocr_fixed"], k["action"]) == ("OLÁ!", "HELLO!", "keep") and custo.sem_resposta(c) == 0
+
+
+def test_palavra_partida_em_duas_caixas_nao_repete_letra():
+    from kuroko.ocr import _unir
+    cx = lambda x0, x1, y0=10, y1=47: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+    assert _unir([(cx(9, 60), "YES", .7), (cx(42, 77), "S.", .6)]) == "YES."
+    assert _unir([(cx(9, 60), "YES", .7), (cx(66, 120), "SIR", .6)]) == "YES SIR"                         # palavras vizinhas
+    assert _unir([(cx(9, 60), "YES", .7), (cx(9, 60, 60, 97), "SIR", .6)]) == "YES SIR"                    # linha de baixo
+
+
+def test_so_a_fala_esquecida_volta_para_a_ia():
+    pgs = [{"page": "001", "items": [_it(1, "YES."), _it(2, "SUMIYAMA-SAN"), _it(3, "SLAM"), _it(4, "WAIT HERE"), _it(5, "NEWS", kind="text_free"), _it(6, "THE END"), _it(7, "Xqj Zvk"), _it(8, "THE ORDER")]}]
+    fica = lambda i, **m: {"page": "001", "id": i, "ocr_fixed": "", "action": "keep", "is_sfx": False, **m}
+    its = [fica(1), fica(2), fica(3, is_sfx=True), fica(5), fica(6, action="translate"), fica(7), fica(8)]     # o 4 ficou sem resposta
+    assert [r["id"] for r in ec.esquecidos(pgs, its, ["The Order"])] == [1, 4]
+    assert [r["id"] for r in ec.esquecidos(pgs, its, ["The Order"], {("001", 4): "ESPERE"})] == [1]           # já resolvido no editor
+
+
+def test_balao_que_a_ia_deixou_no_original_e_pedido_de_novo(tmp_path, monkeypatch):
+    """O capítulo inteiro: a IA joga "YES." fora, e o Kuroko pede de novo só ele, uma vez."""
+    from kuroko.run import translate_chapter
+    src = tmp_path / "input"; work = tmp_path / "work"; out = tmp_path / "output"; src.mkdir(); work.mkdir()
+    im = Image.new("RGB", (600, 400), "gray"); d = ImageDraw.Draw(im)
+    for x in (20, 310):
+        d.ellipse([x, 60, x + 270, 300], fill="white", outline="black", width=3)
+    d.text((110, 160), "YES.", fill="black", font_size=36); d.text((370, 160), "VERY WELL.", fill="black", font_size=28); im.save(src / "001.png")
+    its = [{**_it(1, "YES.", box=(108, 160, 190, 200)), "bubble": [20, 60, 290, 300]}, {**_it(2, "VERY WELL.", box=(368, 160, 530, 195)), "bubble": [310, 60, 580, 300]}]
+    for i in its:
+        i.update(det_score=.9, segments=[{"text": i["ocr"], "conf": .9, "box": i["box"]}], refined=True)
+    (work / "001.json").write_text(json.dumps({"page": "001", "size": [600, 400], "lang": "en", "items": its, "n_bubbles": 2, "sfx_checked": True}), encoding="utf-8"); pedidos = []
+
+    def ia(content, provider, escalate=False):
+        pedidos.append("\n".join(b.get("text", "") for b in content)); vazio = {k: [] for k in ("fora", "sfx", "ocr", "curtas", "duvidas", "glossary")}
+        return {**vazio, "chapter_summary": "", **({"items": [{"ref": "001#2", "t": "MUITO BEM."}], "fora": ["001#1"]} if len(pedidos) == 1 else {"items": [{"ref": "001#1", "t": "SIM."}]})}
+    monkeypatch.setattr(llm, "call_llm", ia)
+    translate_chapter(src, work, out, "x", {}, skip_extract=True)
+    tr = {t["id"]: t["translation"] for t in json.loads((work / "traducao.json").read_text(encoding="utf-8"))}
+    assert tr == {1: "SIM.", 2: "MUITO BEM."} and len(pedidos) == 2 and "[001#1]" in pedidos[1] and "[001#2]" not in pedidos[1]
+    translate_chapter(src, work, out, "x", {}, skip_extract=True); assert len(pedidos) == 2                  # não gasta de novo

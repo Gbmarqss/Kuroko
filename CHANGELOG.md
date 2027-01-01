@@ -6,6 +6,10 @@
 - **OpenRouter** também aceita colar a chave, sem entrar pelo navegador.
 - O aviso de "uso extra" do Claude saiu: o uso sai do limite normal do plano.
 
+- **Fala que ficava em inglês sem motivo:** se a IA deixar de fora ou esquecer uma fala dentro de um balão, o Kuroko pede de novo só ela, uma vez.
+- O leitor repetia uma letra quando partia a palavra em duas ("YES." virava "YES S.") e a IA podia descartar a fala. Corrigido.
+- **Aprovar tudo** diz quantos balões ainda estão no idioma original.
+
 - **Claude e ChatGPT pelo plano:** uma chave de API guardada no Kuroko ou no Windows tomava o lugar do seu login no programa oficial. Com a chave sem crédito, aparecia "O limite de uso acabou" mesmo com o plano livre. Agora o programa oficial sempre usa o seu login.
 - **Testar** mostra a resposta original da IA e diz qual cota acabou: a do plano, a da conta de API ou a de uso extra.
 - Se o Claude Code estiver sem login ou entrando por chave de API, Ajustes avisa e diz como corrigir.

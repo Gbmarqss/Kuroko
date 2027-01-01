@@ -652,8 +652,8 @@ def escalate_with_crops(flagged, pages_img, pages, bible, workdir: Path, provide
     if provider == "file":
         f = workdir / "llm_escalate.json"
         return json.loads(f.read_text(encoding="utf-8")) if f.exists() else empty
-    so_texto = lambda r: not imagens_ligadas() or "lint:" in (r.get("note") or "") and not r.get("needs_image")
-    flagged = [r for r in flagged if imagens_ligadas() or "lint:" in (r.get("note") or "")]
+    so_texto = lambda r: not imagens_ligadas() or r.get("esquecido") or "lint:" in (r.get("note") or "") and not r.get("needs_image")
+    flagged = [r for r in flagged if imagens_ligadas() or r.get("esquecido") or "lint:" in (r.get("note") or "")]
     if not flagged:
         return empty
     ids = sorted(f'{r["page"]}#{r["id"]}' for r in flagged[:20])

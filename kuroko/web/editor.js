@@ -309,7 +309,9 @@ export async function telaEditor(obra, cap, vigente) {
   async function aprovarTudo() {
     if (st.salvarAgora && st.sujo) await st.salvarAgora();
     const n = st.d.paginas.reduce((t, p) => t + p.itens.filter(precisa).length, 0);
-    if (n && await perguntar("Aprovar o capítulo inteiro?", `${n === 1 ? "Há 1 texto" : `Há ${n} textos`} na fila. Ao aprovar, ${n === 1 ? "ele sai" : "eles saem"} dela como ${n === 1 ? "está" : "estão"}. Você ainda pode editar depois.`, [["ok", "Aprovar tudo", "pri"]]) !== "ok") return;
+    const o = st.d.paginas.reduce((t, p) => t + p.itens.filter((i) => precisa(i) && i.motivos.some((m) => m.cod === "no_original")).length, 0);
+    const resto = o ? ` ${o === 1 ? "1 balão ainda está" : `${o} balões ainda estão`} no idioma original.` : "";
+    if (n && await perguntar("Aprovar o capítulo inteiro?", `${n === 1 ? "Há 1 texto" : `Há ${n} textos`} na fila.${resto} Ao aprovar, ${n === 1 ? "ele sai" : "eles saem"} dela como ${n === 1 ? "está" : "estão"}. Você ainda pode editar depois.`, [["ok", "Aprovar tudo", "pri"]]) !== "ok") return;
     try { const r = await api(`${base}/aprovar`, { method: "POST", body: {} }); await selecionar(null); await recarregar(); aviso(r.revisar ? `Aprovado. ${r.revisar === 1 ? "1 balão continua" : `${r.revisar} balões continuam`} sem tradução` : "Capítulo aprovado", !!r.revisar); } catch (e) { aviso(e.message, true); }
   }
   function painelFilaVazia(el) {
