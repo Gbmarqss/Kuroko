@@ -7,11 +7,14 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
+from .servicos import SERVICOS
+
 # US$ por milhão de tokens (entrada, saída), novembro de 2026: https://claude.com/pricing
 PRECOS = {"claude-opus-5-5": (4, 20), "claude-opus-5": (5, 25), "claude-sonnet-5-5": (2, 10), "claude-sonnet-5": (2, 10),
           "claude-haiku-5-5": (.1, .5), "claude-haiku-4-5": (1, 5), "claude-fable-5-2": (8, 40)}
 POR_PAGINA, POR_PAGINA_ESC = (1000, 300), (150, 40)        # tokens por página, com folga: blocos e escalonamento com imagem
 TIPO = {"anthropic": "api", "openrouter": "api", "gemini": "chave", "local": "local", "manual": "manual"}      # os outros: plano
+TIPO.update(dict.fromkeys(SERVICOS, "api"))
 
 
 def preco(modelo: str):
@@ -72,7 +75,7 @@ def estimar(lib: Path, cdirs, provedor: str) -> dict:
     """{"paginas", "tipo": api|chave|plano|local|manual, "usd" (None = sem preço conhecido), "medido"}"""
     from . import config, llm
     n = sum(map(sem_resposta, cdirs)); tipo = TIPO.get(provedor, "plano"); r = {"paginas": n, "tipo": tipo, "usd": None, "medido": False}
-    if tipo != "api" or not n:
+    if tipo != "api" or not n or provedor in SERVICOS:          # preço de cada serviço: só no site dele
         return r
     escolhido = (config.ler_cfg().get("modelos") or {}).get(provedor)
     modelo = escolhido or (llm.ANTHROPIC_MODEL if provedor == "anthropic" else llm.OR_MODELS[0]); h = _historico(lib, modelo)

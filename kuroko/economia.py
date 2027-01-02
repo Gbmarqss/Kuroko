@@ -10,7 +10,7 @@ import math, re
 import cv2
 import numpy as np
 
-from .duvidas import parece_letra
+from .duvidas import palavras_de_fora, parece_letra
 from .lang import LAT, asiaticos, sem_latim
 from .ocr import fix_glued, unknown_words
 
@@ -170,6 +170,28 @@ def expandir(out, ocrs):
                       "note": (d or {}).get("nota", ""), "is_sfx": ref in sfx})
     return {**{k: v for k, v in out.items() if k not in SCHEMA["properties"]}, "items": novos, "glossary": out.get("glossary") or [],
             "chapter_summary": out.get("chapter_summary") or ""}
+
+
+ESQUECIDO = "ficou no original dentro de um balão de fala: traduza. Só fica em \"fora\" se for nome próprio, logo ou crédito"
+
+
+def esquecidos(pages, itens, termos=(), prontos=()):
+    """Falas que a IA deixou no original ou não respondeu, para pedir de novo uma vez. Só balão com palavra de verdade no
+    idioma de origem: nome próprio, efeito sonoro e leitura sem sentido ficam como estão."""
+    if sem_latim():                                         # o leitor de japonês inventa frase onde há só desenho
+        return []
+    res = {(str(r["page"]), r["id"]): r for r in itens}; out = []
+    nomes = {w.upper() for t in termos for w in re.findall(rf"[{LAT}]+", t)}
+    for p in pages:
+        for it in p["items"]:
+            k = (p["page"], it["id"]); r = res.get(k)
+            if k in prontos or it["kind"] != "text_bubble" or r and (r["action"] != "keep" or r.get("is_sfx") or r.get("local")):
+                continue
+            o = fix_glued((r or {}).get("ocr_fixed") or it["ocr"])
+            if palavras_de_fora(o, nomes):
+                out.append({"page": p["page"], "id": it["id"], "ocr_fixed": o, "action": "keep", "translation": "", "short": "",
+                            "confidence": .5, "needs_image": False, "note": ESQUECIDO, "is_sfx": False, "esquecido": True})
+    return out
 
 
 def textos(pages):

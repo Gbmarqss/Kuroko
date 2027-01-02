@@ -98,3 +98,32 @@ def test_so_pede_a_ia_o_que_a_pessoa_nao_fez(tmp_path, monkeypatch):
     for _ in range(2):
         r = llm.review_translate(pags, {}, tmp_path, "anthropic", {}, True, {("001", 1): "OLÁ"}); assert [i["id"] for i in r["items"]] == [2]
     assert len(visto) == 1 and "HELLO => OLÁ" in visto[0] and visto[0].count("HELLO") == 1
+
+
+def _original(linhas, alto):
+    """Página com um balão e o texto original em linhas de altura conhecida."""
+    img = Image.new("RGB", (1200, 1700), "white"); d = ImageDraw.Draw(img); d.ellipse([300, 300, 760, 700], outline="black", width=4)
+    f = render.Fonte(str(render.FONTS / FONTE), round(alto / render.cap_ratio(str(render.FONTS / FONTE)))); segs = []
+    for k, t in enumerate(linhas):
+        w = f.largura(t); x, y = 530 - w / 2, 430 + k * 34; render._riscar(img, f, [(t, x, y)], "black", 0, "white")
+        b = f.caixa(t, x, y); segs.append({"text": t, "conf": .9, "box": [int(b[0]), int(b[1]), int(b[2]) + 1, int(b[3]) + 1]})
+    cx = [min(s["box"][0] for s in segs) - 6, min(s["box"][1] for s in segs) - 6, max(s["box"][2] for s in segs) + 6, max(s["box"][3] for s in segs) + 6]
+    return img, {"id": 1, "kind": "text_bubble", "box": cx, "bubble": [300, 300, 760, 700], "ocr": " ".join(linhas), "segments": segs}
+
+
+def test_letra_do_tamanho_da_original_e_nao_da_caixa_do_leitor():
+    img, it = _original(["THE CRIMINAL", "ORGANIZATION"], 18); h = render.altura_da_letra(img, it)
+    assert abs(h - 18) <= 1.5
+    for folga in (-3, 5):                     # a caixa do leitor varia; o tamanho final, não
+        for s in it["segments"]:
+            s["box"][3] = s["box"][1] + 18 + folga
+        r = render.typeset(Image.new("RGB", img.size, "white"), {**it, "bubble": [300, 300, 760, 700]}, "A ORGANIZAÇÃO CRIMINOSA", "", FONTE, EST, letra=h)
+        assert abs(r["size"] * render.cap_ratio(str(render.FONTS / FONTE)) - 18) <= 1.5
+    assert render.altura_da_letra(Image.new("RGB", img.size, "white"), it) is None and render.altura_da_letra(img, {**it, "kind": "text_free"}) is None
+
+
+def test_reticencias_estreitas_so_com_fala():
+    assert render._tres_pontos(str(render.FONTS / "ComicRelief-Bold.ttf"))
+    img, it = _original(["I SEE..."], 18); liso = lambda t: render.typeset(Image.new("RGB", img.size, "white"), it, t, "", "ComicRelief-Bold.ttf", EST)
+    r = liso("ENTENDO..."); assert r["linhas"][0][0] == "ENTENDO…" and r["used"] == "ENTENDO..."       # o texto da pessoa não muda
+    assert liso("...")["linhas"][0][0] == "..."

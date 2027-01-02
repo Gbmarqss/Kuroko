@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 
 from . import provedores as pv
 from .config import SEM_TERMINAL
+from .servicos import SERVICOS
 
 VALE, MINIMO = 300, 45          # s: por quanto tempo uma consulta serve, e o intervalo mínimo entre duas
 ESPERA = 40
@@ -19,11 +20,12 @@ ESPERA = 40
 VARIAVEIS = {"claude-code": ("MANGA_CLAUDE_CODE_MODEL", "MANGA_CLAUDE_CODE_MODEL_ESC"), "codex": ("MANGA_CODEX_MODEL",),
              "antigravity": ("MANGA_AGY_MODEL", "MANGA_AGY_MODEL_ESC"), "gemini": ("MANGA_GEMINI_MODEL", "MANGA_GEMINI_MODEL_ESC"),
              "openrouter": ("MANGA_LLM_MODELS",), "local": ("MANGA_LOCAL_MODEL",), "anthropic": ("MANGA_LLM_MODEL", "MANGA_LLM_MODEL_ESC")}
+VARIAVEIS.update({i: (f"MANGA_{i.upper()}_MODEL",) for i in SERVICOS})
 MODELO = re.compile(r"[A-Za-z0-9][\w.:/@+\-\[\]]{0,119}")          # vai para a linha de comando: nunca começa com "-"
 
 
 NOME = {"claude-code": "Claude", "codex": "ChatGPT", "antigravity": "Gemini (Antigravity)", "gemini": "Gemini (AI Studio)", "openrouter": "OpenRouter",
-        "anthropic": "Claude API", "local": "LLM local"}
+        "anthropic": "Claude API", "local": "LLM local", **{i: s[0] for i, s in SERVICOS.items()}}
 
 
 # ------------------------------------------------------------------ o limite acabou?
@@ -31,6 +33,8 @@ ACABOU = re.compile(r"hit your [^.\n]{0,30}limit|usage[ _-]?limit|limit (?:was |
                     r"exceed(?:ed)? [^.\n]{0,60}(?:quota|limit)|out of (?:extra |included )?(?:usage|credits|quota)|quota[^.\n]{0,30}(?:exceeded|exhausted|reached)|"
                     r"resource[_ ]?exhausted|insufficient[_ ](?:credits?|quota|balance|funds)|credit balance is too low|requires more credits", re.I)
 OUTRO = re.compile(r"not your usage limit|context (?:length|window)|(?:max(?:imum)?|output|input)[_ ](?:output[_ ])?tokens?|token limit|turn limit", re.I)
+SEM_CREDITO = re.compile(r"credit balance is too low", re.I)
+SEM_EXTRA = re.compile(r"out of (?:extra usage|usage credits)|(?:extra usage|usage credits) (?:is|are) required|requires (?:extra usage|usage credits)", re.I)
 MESES = {m: i for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}
 
 
@@ -38,7 +42,13 @@ class LimiteIA(RuntimeError):
     """A cota acabou: pedir de novo não adianta. volta = quando ela se renova (segundos), se souber."""
     def __init__(self, prov, motivo="", volta=None):
         self.prov, self.motivo, self.volta = prov, motivo, volta
-        super().__init__(f"O limite de uso acabou ({NOME.get(prov, prov)})" + (f" e volta em {datetime.fromtimestamp(volta):%d/%m às %H:%M}" if volta else ""))
+        if prov == "claude-code" and SEM_CREDITO.search(motivo):
+            texto = "O Claude Code está usando uma conta de API sem crédito, e não o seu plano"
+        elif prov == "claude-code" and SEM_EXTRA.search(motivo):
+            texto = "O Claude pediu uso extra, e ele acabou ou está desligado na sua conta"
+        else:
+            texto = f"O limite de uso acabou ({NOME.get(prov, prov)})"
+        super().__init__(texto + (f" e volta em {datetime.fromtimestamp(volta):%d/%m às %H:%M}" if volta else ""))
 
     def linha(self):
         """A linha do registro que a fila reconhece (fila.py)."""
@@ -47,7 +57,7 @@ class LimiteIA(RuntimeError):
 
 def estourou(texto):
     """A mensagem de erro diz que a cota acabou? Pedido grande demais e servidor ocupado são outra coisa."""
-    return bool(ACABOU.search(texto)) and not OUTRO.search(texto)
+    return bool(ACABOU.search(texto) or SEM_EXTRA.search(texto)) and not OUTRO.search(texto)
 
 
 def volta_de(texto, agora=None):
@@ -125,6 +135,19 @@ def _claude():
         if ev.get("type") == "result":
             fala = str(ev.get("result") or "")
     return out or _do_texto(fala)
+
+
+def login_claude():
+    """Por que o Claude Code não está no plano da pessoa, pelo `claude auth status` dele. "" se está, ou se não dá para saber."""
+    try:
+        d = json.loads(_rodar("claude", ["auth", "status"]))
+    except Exception:                           # versão antiga, sem este comando
+        return ""
+    if d.get("loggedIn") is False:
+        return "o Claude Code está sem login: abra um terminal, rode `claude` e use /login"
+    if d.get("apiKeySource") or str(d.get("authMethod")).startswith("api_key"):
+        return "o Claude Code está entrando por chave de API, e não pelo seu plano: abra um terminal, rode `claude` e use /login"
+    return ""
 
 
 def _do_texto(t):
@@ -237,7 +260,7 @@ def uso(prov, agora=False):
         try:
             linhas, erro = USO[prov](), ""
             if not linhas:
-                erro = "o programa não informou o limite deste plano"
+                erro = (login_claude() if prov == "claude-code" else "") or "o programa não informou o limite deste plano"
         except Exception as e:
             linhas, erro = (v or {}).get("linhas", []), "não deu para consultar: " + (" ".join(str(e).split())[:160] or type(e).__name__)
         _MEMO[prov] = {"linhas": linhas, "quando": time.time(), "erro": erro, "informa": True}
@@ -265,6 +288,9 @@ def _modelos(prov):
     if prov == "openrouter":
         ms = [m for m in _get("https://openrouter.ai/api/v1/models", "OPENROUTER_API_KEY")["data"] if "structured_outputs" in (m.get("supported_parameters") or [])]
         return sorted(((m["id"], m.get("name") or m["id"]) for m in ms), key=lambda m: m[1].lower())
+    if prov in SERVICOS:
+        from . import servicos
+        return [(m, m) for m in servicos.listar(prov)]
     if prov == "anthropic":
         import anthropic
         return [(m.id, m.display_name) for m in anthropic.Anthropic().models.list(limit=50)]

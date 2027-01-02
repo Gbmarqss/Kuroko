@@ -1,5 +1,35 @@
 # Mudanças
 
+## 1.4.0
+
+- **Leitura muito mais certa:** o Kuroko perdia linhas curtas dos balões ("DO YOU MIND", "LET'S", o "I" sozinho), e a IA traduzia a frase quebrada.
+  Agora ele lê linha por linha e não perde nenhuma. Também parou de ler palavra curta de cabeça para baixo ("NOW!" virava "IMON").
+- **Frase deitada na lateral da página** é lida, traduzida e escrita no mesmo sentido.
+- Para aproveitar num capítulo já traduzido: menu do capítulo > **Ler as páginas de novo e traduzir** (usa a IA).
+
+- **Mais IAs por chave de API:** em Ajustes > Quem traduz, **Adicionar por chave de API** aceita NVIDIA, OpenAI, Groq, DeepSeek, Mistral, Cerebras, Together e qualquer serviço compatível com a API da OpenAI. Cole a chave, escolha o modelo e o Kuroko já testa.
+- **OpenRouter** também aceita colar a chave, sem entrar pelo navegador.
+- O aviso de "uso extra" do Claude saiu: o uso sai do limite normal do plano.
+
+- **Fala que ficava em inglês sem motivo:** se a IA deixar de fora ou esquecer uma fala dentro de um balão, o Kuroko pede de novo só ela, uma vez.
+- O leitor repetia uma letra quando partia a palavra em duas ("YES." virava "YES S.") e a IA podia descartar a fala. Corrigido.
+- Fala curta que ficou em inglês ("YES.", "BYE!") agora aparece na Revisão; antes só as de 3 palavras ou mais apareciam. Texto
+  solto fora do balão que ficou em inglês também.
+- "OBRIGADA", "ESTOU PERDIDA" e parecidos viram aviso para conferir quem fala, e a IA recebe a regra de não chutar o feminino.
+- Aviso para aspas que abrem e não fecham. "TINGLE" vira "ARREPIO", e não "FORMIGA".
+- Letra inclinada lida como símbolo ("HOLD ON!" virava "△TOH ON!") agora é percebida, e o Kuroko lê de novo de outro jeito.
+- **Aprovar tudo** diz quantos balões ainda estão no idioma original.
+
+- **Letra do tamanho da original:** o Kuroko mede a letra no próprio desenho. Antes ele estimava pela caixa do leitor, e muita fala saía miúda com espaço sobrando no balão.
+- **Balão estreito:** o texto chega um pouco mais perto da borda antes de diminuir, as reticências ficam juntas quando a fonte permite, e fala longa usa linhas mais cheias em vez de uma coluna comprida.
+- **CBZ do tamanho certo:** página que chega em JPEG ou WebP sai em JPEG de qualidade alta. Antes tudo saía em PNG, e o arquivo ficava 3 a 4 vezes maior.
+  Página que chega em PNG continua em PNG, sem perda. A exportação em PNG não muda. Capítulo antigo, que não guardava o formato, sai em JPEG.
+- **Capítulos já traduzidos:** menu "..." do capítulo > **Redesenhar sem IA** aplica a letra nova e mantém as suas correções.
+
+- **Claude e ChatGPT pelo plano:** uma chave de API guardada no Kuroko ou no Windows tomava o lugar do seu login no programa oficial. Com a chave sem crédito, aparecia "O limite de uso acabou" mesmo com o plano livre. Agora o programa oficial sempre usa o seu login.
+- **Testar** mostra a resposta original da IA e diz qual cota acabou: a do plano, a da conta de API ou a de uso extra.
+- Se o Claude Code estiver sem login ou entrando por chave de API, Ajustes avisa e diz como corrigir.
+
 ## 1.3.0
 
 ### O texto cabe melhor no balão

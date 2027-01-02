@@ -309,7 +309,9 @@ export async function telaEditor(obra, cap, vigente) {
   async function aprovarTudo() {
     if (st.salvarAgora && st.sujo) await st.salvarAgora();
     const n = st.d.paginas.reduce((t, p) => t + p.itens.filter(precisa).length, 0);
-    if (n && await perguntar("Aprovar o capítulo inteiro?", `${n === 1 ? "Há 1 texto" : `Há ${n} textos`} na fila. Ao aprovar, ${n === 1 ? "ele sai" : "eles saem"} dela como ${n === 1 ? "está" : "estão"}. Você ainda pode editar depois.`, [["ok", "Aprovar tudo", "pri"]]) !== "ok") return;
+    const o = st.d.paginas.reduce((t, p) => t + p.itens.filter((i) => precisa(i) && i.motivos.some((m) => m.cod === "no_original")).length, 0);
+    const resto = o ? ` ${o === 1 ? "1 balão ainda está" : `${o} balões ainda estão`} no idioma original.` : "";
+    if (n && await perguntar("Aprovar o capítulo inteiro?", `${n === 1 ? "Há 1 texto" : `Há ${n} textos`} na fila.${resto} Ao aprovar, ${n === 1 ? "ele sai" : "eles saem"} dela como ${n === 1 ? "está" : "estão"}. Você ainda pode editar depois.`, [["ok", "Aprovar tudo", "pri"]]) !== "ok") return;
     try { const r = await api(`${base}/aprovar`, { method: "POST", body: {} }); await selecionar(null); await recarregar(); aviso(r.revisar ? `Aprovado. ${r.revisar === 1 ? "1 balão continua" : `${r.revisar} balões continuam`} sem tradução` : "Capítulo aprovado", !!r.revisar); } catch (e) { aviso(e.message, true); }
   }
   function painelFilaVazia(el) {
@@ -332,7 +334,7 @@ export async function telaEditor(obra, cap, vigente) {
       <label class="campo"><span>Fonte</span><select id="lF"><option value="">Automática${e.font ? "" : ` (${esc(i.fonte ? nomeFonte(i.fonte) : "—")})`}</option>${fontes.map((f) => `<option value="${esc(f)}" ${e.font === f ? "selected" : ""} style="font-family:'k ${esc(f)}', Inter">${esc(nomeFonte(f))}</option>`).join("")}</select></label>
       <div class="pares">
         <label class="campo"><span>Tamanho</span><input type="number" id="lT" min="4" max="400" value="${e.tamanho ?? ""}" placeholder="${i.tamanho ? `auto (${i.tamanho})` : "auto"}"></label>
-        <label class="campo"><span>Giro</span><input type="number" id="lG" min="-180" max="180" value="${e.giro ?? 0}" ${legenda ? "disabled" : ""} title="Em graus. Também dá para girar pela alça acima do texto"></label>
+        <label class="campo"><span>Giro</span><input type="number" id="lG" min="-180" max="180" value="${e.giro ?? i.giro ?? 0}" ${legenda ? "disabled" : ""} title="Em graus. Também dá para girar pela alça acima do texto"></label>
         <label class="campo"><span>Maiúsculas</span><select id="lM"><option value="">Como o original</option><option value="alta" ${e.caixa === "alta" ? "selected" : ""}>Sempre</option><option value="normal" ${e.caixa === "normal" ? "selected" : ""}>Como digitado</option></select></label>
         <label class="campo" title="No lugar do texto original, ou numa legenda pequena ao lado, sem apagar a arte"><span>Onde fica</span><select id="lE"><option value="texto">No original</option><option value="legenda" ${legenda ? "selected" : ""}>Legenda</option></select></label>
       </div>

@@ -7,7 +7,7 @@ import pytest
 from conftest import pagina_falsa
 from fastapi.testclient import TestClient
 
-from kuroko import app as app_, config, consumo, fila, limites, llm, registro
+from kuroko import app as app_, config, consumo, estudio, fila, limites, llm, provedores, registro
 from kuroko.app import app
 
 PEDIDO = [{"type": "text", "text": "[001#1] HELLO"}]
@@ -53,6 +53,30 @@ def test_programa_sem_cota(cli, cli_falsa, prov, nome):
     assert e.value.prov == prov and e.value.volta > time.time() + 3000 and (nome != "claude" or e.value.volta == volta)
     sem_cota(cli_falsa); llm.call_llm(PEDIDO, prov); h = consumo.resumo()
     assert (h["hoje"]["pedidos"], h["hoje"]["falhas"]) == (2, 1) and h["ultimos"][1]["limite"] and h["ultimos"][0]["ok"]
+
+
+@pytest.mark.parametrize("prov", ["claude-code", "codex"])
+def test_chave_guardada_nao_toma_o_lugar_do_plano(cli, cli_falsa, monkeypatch, prov):
+    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY"):
+        monkeypatch.setenv(k, "chave-de-verdade")
+    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
+    llm.call_llm(PEDIDO, prov)
+    assert json.loads(Path(cli_falsa).read_text().splitlines()[-1])["chave"] is None
+    assert not {"ANTHROPIC_AUTH_TOKEN", "CODEX_API_KEY"} & set(provedores._env_limpo())
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://exemplo"); assert "ANTHROPIC_AUTH_TOKEN" in provedores._env_limpo()
+
+
+def test_testar_diz_qual_cota_acabou(cli, cli_falsa, monkeypatch):
+    for fala, parte in (("Credit balance is too low", "conta de API sem crédito"), ("You're out of extra usage", "uso extra"), ("You're out of usage credits. Run /usage-credits", "uso extra"),
+                        ("Extra usage is required", "uso extra"), ("You've hit your limit · turn on extra usage", "O limite de uso acabou (Claude)")):
+        sem_cota(cli_falsa, claude=fala)
+        with pytest.raises(ValueError) as e:
+            estudio.testar_ia("claude-code")
+        assert parte in str(e.value) and fala in str(e.value) and "/login" not in str(e.value)
+    monkeypatch.setenv("FAKE_CLI_AUTH", '{"loggedIn": true, "authMethod": "claude.ai", "apiKeySource": "/login managed key"}')
+    with pytest.raises(ValueError, match="/login"):
+        estudio.testar_ia("claude-code")
+    monkeypatch.setitem(limites.USO, "claude-code", lambda: []); assert "chave de API" in limites.uso("claude-code")["erro"]
 
 
 def test_para_no_primeiro_bloco_sem_cota(isolado, monkeypatch, tmp_path):

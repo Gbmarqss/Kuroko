@@ -10,9 +10,11 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 
 from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 
 PAGINA, TIRA = "pagina", "tira"
 EXT = (".png", ".jpg", ".jpeg", ".webp")
+ORIGEM = "Kuroko-origem"                 # nota dentro do PNG de input: em que formato a página chegou
 
 
 def gravar(caminho: Path, texto: str):
@@ -24,10 +26,26 @@ def abrir_rgb(origem):
     """Abre em RGB (caminho ou arquivo em memória). Fundo transparente vira branco; sem isso aparecem as cores
     escondidas embaixo da transparência, comuns em PNG de webtoon."""
     with Image.open(origem) as im:
+        veio = im.info.get(ORIGEM) or im.format
         if "A" in im.getbands() or "transparency" in im.info:
             im = im.convert("RGBA"); fundo = Image.new("RGBA", im.size, "white")
-            return Image.alpha_composite(fundo, im).convert("RGB")
-        return im.convert("RGB")
+            im = Image.alpha_composite(fundo, im)
+        im = im.convert("RGB"); im.info[ORIGEM] = veio
+        return im
+
+
+def guardar_png(img, destino, compress_level=3):
+    """Grava a página recebida, sem perda, com o formato em que ela chegou: o CBZ sai nesse formato."""
+    meta = PngInfo()
+    if img.info.get(ORIGEM):
+        meta.add_text(ORIGEM, img.info[ORIGEM])
+    img.save(destino, "PNG", compress_level=compress_level, pnginfo=meta)
+
+
+def chegou_em_png(pagina):
+    """A página recebida era PNG? JPEG, WebP e capítulo antigo (que não guardava o formato): não."""
+    with Image.open(pagina) as im:
+        return im.info.get(ORIGEM) == "PNG"
 
 
 @dataclass

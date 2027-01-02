@@ -53,7 +53,7 @@ python -m kuroko.run PASTA_PAGINAS PASTA_WORK PASTA_SAIDA --provider anthropic [
 | `ANTHROPIC_API_KEY` | — | chave da API do Claude (`--provider anthropic`) |
 | `GEMINI_API_KEY` | — | chave grátis do AI Studio (`--provider gemini`) |
 | `MANGA_CODEX_MODEL` / `MANGA_CLAUDE_CODE_MODEL` | padrão do Codex / `sonnet` | modelo usado pelos provedores `codex` e `claude-code` |
-| `MANGA_CLAUDE_CODE_BUDGET` | — | limite em dólares por pedido do `claude-code` (uso extra do plano) |
+| `MANGA_CLAUDE_CODE_BUDGET` | — | limite em dólares por pedido do `claude-code` (referência: no plano, nada é cobrado à parte) |
 | `KUROKO_LIB` | `~/Kuroko` | biblioteca usada pela interface e pelo servidor MCP |
 | `MANGA_LLM_MODELS` | `nvidia/nemotron-3.5-super-vl:free` | modelos do OpenRouter em ordem de preferência, separados por vírgula. O próximo da lista é usado quando o anterior falha |
 | `MANGA_LLM_MODEL` | `claude-sonnet-5-5` | modelo do Claude para `--provider anthropic` (tradução dos blocos) |

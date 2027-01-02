@@ -5,7 +5,7 @@ from PIL import Image
 from .detect import detect
 from .documento import abrir_rgb, gravar
 from .geometria import inside, reading_order
-from .ocr import ocr_crop, ocr_best, suspicious
+from .ocr import ler_recorte, ocr_best, suspicious
 from .sfx import find_small_sfx
 from .ocr_ja import ocr_crop_ja
 from .ocr_ko import ocr_crop_ko
@@ -39,8 +39,7 @@ def ler_texto(img, box, pad=4):
         return ocr_crop_ja(crop, (cx0, cy0))
     if is_ko():
         return ocr_crop_ko(crop, (cx0, cy0))
-    r = ocr_crop(crop, (cx0, cy0))
-    return ocr_best(crop, (cx0, cy0), first=r) if suspicious(r) else r
+    return ler_recorte(crop, (cx0, cy0))
 
 def process_page(path: Path, workdir: Path):
     img = abrir_rgb(path)
@@ -55,7 +54,7 @@ def process_page(path: Path, workdir: Path):
             continue  # detecção fraca que o OCR não confirmou = ruído
         bub = next((b["box"] for b in bubbles if inside(d["box"], b["box"])), None)
         items.append({"id": len(items) + 1, "kind": d["label"], "box": d["box"], "bubble": bub,
-                      "det_score": d["score"], **{"ocr": r["text"], "ocr_conf": r["conf"], "flags": r["flags"], "segments": r["segments"]}, "refined": True})
+                      "det_score": d["score"], **{"ocr": r["text"], "ocr_conf": r["conf"], "flags": r["flags"], "segments": r["segments"]}, **({"em_pe": r["em_pe"]} if r.get("em_pe") else {}), "refined": True})
     data = {"page": path.stem, "size": img.size, "lang": src(), "items": items, "n_bubbles": len(bubbles)}
     sfx_pass(data, img)
     gravar(workdir / f"{path.stem}.json", json.dumps(data, ensure_ascii=False, indent=1))

@@ -8,11 +8,15 @@ if argv[:1] == ["--version"]:
 for _s in (sys.stdin, sys.stdout):
     _s.reconfigure(encoding="utf-8")
 entrada = sys.stdin.read()
+if argv[:2] == ["auth", "status"]:
+    print(os.environ.get("FAKE_CLI_AUTH") or '{"loggedIn": true, "authMethod": "claude.ai"}'); sys.exit(0)
 with open(os.environ["FAKE_CLI_LOG"], "a") as f:
     f.write(json.dumps({"cli": nome, "argv": argv, "cwd": os.getcwd(), "vazia": not os.listdir("."),
-                        "chave": os.environ.get("ANTHROPIC_API_KEY")}) + "\n")
+                        "chave": os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("OPENAI_API_KEY")}) + "\n")
 sem = os.environ["FAKE_CLI_LOG"] + ".semcota"          # {"claude": quando volta}: programas cuja cota acabou, com as mensagens reais de cada um
 volta = json.load(open(sem)).get(nome) if os.path.exists(sem) else None
+if isinstance(volta, str):                              # só a mensagem, sem o aviso de limite do plano
+    print(json.dumps({"type": "result", "is_error": True, "result": volta})); sys.exit(1)
 if volta and nome == "claude":
     print(json.dumps({"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": volta, "rateLimitType": "five_hour"}}))
     print(json.dumps({"type": "result", "is_error": True, "api_error_status": 429, "result": "You've hit your 5-hour limit \u00b7 resets 4pm (America/Sao_Paulo)"})); sys.exit(1)

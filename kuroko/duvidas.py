@@ -10,7 +10,7 @@ volta à fila se aparecer um motivo novo (por exemplo, a tradução corrigida n�
 import difflib, re, statistics, unicodedata
 from collections import Counter
 
-from .lang import asiaticos
+from .lang import LAT, asiaticos, base, dst, src
 from .memoria import tem
 
 GRAVES = {"sem_traducao", "nao_coube", "no_original"}       # não dá para entregar assim
@@ -23,12 +23,26 @@ _NEGA = {"en": re.compile(r"\b(?:NOT|NEVER|NOTHING|NOBODY|NO ?ONE|NONE|NEITHER|N
          "pt-br": re.compile(r"\b(?:N[ÃA]O|NUNCA|JAMAIS|NADA|NINGU[ÉE]M|NENHUM(?:A)?|NEM|SEM|N[ÉE]|IMPOSS[ÍI]VEL|INCAPAZ\w*|IN[ÚU]TIL|PAR\w+|DEIX\w+|DUVIDO|FALTA\w*)\b", re.I)}
 # "don't you?", "isn't it?", "why don't we": negação que some na tradução sem mudar o sentido
 _NEGA_SOLTA = re.compile(r"\b(?:WHY|UNTIL|CAN['’]T (?:WAIT|HELP)|(?:DO|IS|ARE|WAS|WERE|DID|DOES|HAVE|HAS|CA|WO|WOULD|COULD|SHOULD|AI)N['’]T (?:YOU|IT|WE|I|HE|SHE|THEY|THAT|THIS|THERE))\b", re.I)
+# quem fala ou ouve virou mulher na tradução; o inglês ("THANK YOU", "I'M LOST") não diz e a IA só lê o texto
+_ELA = re.compile(r"\b(OBRIGADA|(?:(?:EU|VOC[ÊE]) (?:TAMB[ÉE]M )?)?(?:ESTOU|T[ÔO]|FIQUEI|FICO|SOU|ESTAVA|ANDO|(?<=VOC[ÊE] )(?:EST[ÁA]|FICOU|PARECE)|(?<=VOC[ÊE] TAMB[ÉE]M )(?:EST[ÁA]|FICOU|PARECE))"
+                  r"(?: (?:MUITO|BEM|T[ÃA]O|MEIO|UM POUCO|S[ÓO]))? (?:\w{2,}[AI]DA|CANSADA|SOZINHA|PRONTA))\b", re.I)
 
 
 def _limpo(t):
     """Para comparar: sem acento, caixa, pontuação nem espaço repetido."""
     t = "".join(c for c in unicodedata.normalize("NFKD", t or "") if not unicodedata.combining(c))
     return " ".join(re.findall(r"\w+", t.upper()))
+
+
+_SERVE = {"OH", "AH", "OK", "UH", "EH", "HA", "HAHA", "HMM"}          # escreve-se igual nos dois idiomas
+
+
+def palavras_de_fora(texto, nomes=(), de=None, para=None):
+    """Palavras comuns no idioma de origem que não servem no de destino: "YES", "BYE". "AH", "NÃO" e nomes próprios ficam de fora."""
+    from wordfreq import zipf_frequency as z
+    de, para = base(de or src()), base(para or dst())
+    return [w for w in re.findall(rf"(?<![{LAT}'’-])[{LAT}]{{2,}}", texto or "")
+            if w.upper() not in nomes and w.upper() not in _SERVE and z(w.lower(), de) >= 3.5 and z(w.lower(), de) - z(w.lower(), para) >= .5]
 
 
 def parece_letra(texto):
@@ -102,8 +116,15 @@ def motivos(i, glossario=(), repetidos=None, letra=0, de="en", para="pt-br"):
     if i["acao"] == "pendente" or (i["acao"] == "translate" and not t.strip()):
         por("sem_traducao", "sem tradução"); return out
     if i["acao"] == "keep":
-        if i.get("balao") and not i.get("sfx") and _tamanho(o) >= 3 and not i.get("humano"):
+        if i.get("sfx") or i.get("humano"):
+            return out
+        latim = not asiaticos(o) and {de, para} <= {"en", "pt-br", "es"}
+        nomes = {p for g in glossario or () for p in _limpo(g.get("term", "")).split()}
+        deixadas = palavras_de_fora(o, nomes, de, para) if latim else []
+        if i.get("balao") and (_tamanho(o) >= 3 or deixadas):
             por("no_original", "balão deixado no idioma original")
+        elif not i.get("balao") and len(deixadas) >= 3 and ":" not in o:          # "TRANSLATION: ..." é crédito
+            por("fora_no_original", "texto fora do balão deixado no idioma original")
         return out
     if i["acao"] != "translate":
         return out
@@ -132,6 +153,10 @@ def motivos(i, glossario=(), repetidos=None, letra=0, de="en", para="pt-br"):
         por("pergunta", "o original é uma pergunta")
     if de in _NEGA and para in _NEGA and _NEGA[de].search(o) and not _NEGA_SOLTA.search(o) and not _NEGA[para].search(t):
         por("negacao", "o original tem negação")
+    if para == "pt-br" and (m := _ELA.search(t)):
+        por("genero", f"“{m[1].lower()}” só serve se for mulher: confira a cena")
+    if t.count('"') % 2:
+        por("aspas", "aspas abertas e não fechadas")
     if _tamanho(o) >= 3 and _limpo(o) == _limpo(t):
         por("igual", "ficou igual ao original")
     a, b = _tamanho(o), len(_palavras(t))

@@ -34,7 +34,8 @@ SOM = {
     "RING": "TRIM", "BEEP": "BIP", "BUZZ": "BZZZ", "BZZT": "BZZT", "CREAK": "NHEEC", "SQUEAK": "NHIC",
     "POP": "POP", "PLOP": "PLOFT", "SPLASH": "SPLASH", "SPLAT": "SPLAT", "DRIP": "PING",
     "THUNK": "TUNC", "SLIDE": "SHHH", "RIP": "RASGA", "TEAR": "RASGA", "CHING": "TCHIM", "JINGLE": "TLIM",
-    # corpo e voz
+    # corpo e voz. Estes quatro não são som, mas em verbo confundem ("FORMIGA"): valem sempre, também em balão
+    "TINGLE": "ARREPIO", "PRICKLE": "ARREPIO", "WHISPER": "SUSSURRO", "MUTTER": "MURMÚRIO",
     "GULP": "GLUP", "SNIFF": "SNIF", "SOB": "BUÁ", "SNORE": "ZZZ", "COUGH": "COF", "ACHOO": "ATCHIM",
     "GROWL": "GRRR", "GRR": "GRRR", "GRRR": "GRRR", "HMPH": "HMPF", "PANT": "ARF", "HUFF": "ARF",
     "BADUMP": "TUM-TUM", "BA-DUMP": "TUM-TUM", "THROB": "TUM-TUM", "RUMBLE": "RRRUM", "GROAN": "UNGH",
@@ -43,6 +44,7 @@ SOM = {
 DESCRITIVO = {
     "CLASP": "AGARRA", "GRAB": "AGARRA", "GRIP": "APERTA", "SQUEEZE": "APERTA", "CLENCH": "CERRA",
     "STARE": "ENCARA", "GLARE": "ENCARA", "GLANCE": "OLHA", "PEEK": "ESPIA", "LOOK": "OLHA",
+    "MENACE": "TENSÃO", "SLUMP": "DESABA", "KNEEL": "AJOELHA",
     "LOOM": "SURGE", "APPEAR": "SURGE", "SHIVER": "TREME", "SHUDDER": "TREME", "TREMBLE": "TREME",
     "FLINCH": "ESTREMECE", "JOLT": "ESTREMECE", "NOD": "ASSENTE", "SMILE": "SORRI", "GRIN": "SORRI",
     "SMIRK": "SORRI", "BLUSH": "CORA", "SIGH": "SUSPIRA", "GASP": "ARFA", "TURN": "VIRA", "SPIN": "GIRA",

@@ -4,13 +4,13 @@ Para cada link: baixa, traduz e gera
   biblioteca/<Obra>/<Obra> - Cap. 027 [PT-BR].cbz   (com ComicInfo.xml: obra, capítulo, idioma, resumo)
 Os capítulos são processados em ordem numérica e compartilham a bíblia da obra
 (fontes, glossário de nomes/termos, resumos), então o capítulo 28 já sabe o que aconteceu no 27."""
-import argparse, os, json, re, time, zipfile
+import argparse, io, os, json, re, time, zipfile
 from .lang import SRC_LANGS, DST_LANGS, NOMES, dst_label, dst_iso, rtl
 from pathlib import Path
 from xml.sax.saxutils import escape
 from functools import partial
 from .biblia import arrumar, juntar
-from .documento import PAGINA, TIRA, abrir_rgb, gravar
+from .documento import PAGINA, TIRA, abrir_rgb, chegou_em_png, gravar, guardar_png
 from .run import translate_chapter
 from .tira import definir, do_capitulo, preparar
 from .proof import proof_pdf
@@ -45,13 +45,23 @@ def comicinfo(series, number, pages, summary, url):
 </ComicInfo>"""
 
 
+def pagina_final(p: Path):
+    """(bytes, extensão) de uma página pronta. Página que chegou em JPEG ou WebP sai em JPEG de qualidade alta: em PNG ela
+    ocuparia umas 3 vezes mais, sem ganhar nada. A que chegou em PNG sai em PNG, sem perda."""
+    veio = next((p.parents[1] / "input").glob(f"{p.stem}.*"), None)
+    if veio and chegou_em_png(veio):
+        return p.read_bytes(), ".png"
+    b = io.BytesIO(); abrir_rgb(p).save(b, "JPEG", quality=95, subsampling=0, optimize=True)
+    return b.getvalue(), ".jpg"
+
+
 def package(series, number, pages, summary, url, dest: Path):
     dest.parent.mkdir(parents=True, exist_ok=True)
     tag = chap_label(number)
     with zipfile.ZipFile(dest, "w") as z:
         z.writestr("ComicInfo.xml", comicinfo(series, number, len(pages), summary, url))
         for i, p in enumerate(pages, 1):
-            z.write(p, f"Cap{tag}_p{i:03d}.png")
+            dados, ext = pagina_final(Path(p)); z.writestr(f"Cap{tag}_p{i:03d}{ext}", dados)
     return dest
 
 
@@ -82,7 +92,7 @@ def main(argv=None, adiar=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("pastas", nargs="+", help="pastas com as páginas de cada capítulo")
     ap.add_argument("--provider", default=os.environ.get("MANGA_LLM_PROVIDER", "anthropic"),
-                    help="anthropic (padrão) | claude-code | codex | antigravity | gemini | openrouter | local | manual | file")
+                    help="anthropic (padrão) | claude-code | codex | antigravity | gemini | openrouter | nvidia, groq... (servicos.py) | local | manual | file")
     ap.add_argument("--lib", default="biblioteca"); ap.add_argument("--skip-extract", action="store_true")
     ap.add_argument("--paginas", default=None, help="só redesenha estas páginas (ex.: 001,004); usado pelo editor")
     ap.add_argument("--ia", default="tudo", choices=["tudo", "caixas", "nada"],
@@ -126,7 +136,7 @@ def main(argv=None, adiar=None):
             (ch / "input").mkdir(parents=True)
             files = sorted(f for f in info["local"].iterdir() if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"))
             for k, f in enumerate(files, 1):
-                abrir_rgb(f).save(ch / "input" / f"{k:03d}.png")
+                guardar_png(abrir_rgb(f), ch / "input" / f"{k:03d}.png")
         if a.formato:
             bible["formato"] = a.formato
         definir(bible, ch); tira = ambiente(bible, ch / "work", leitura)

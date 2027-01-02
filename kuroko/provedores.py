@@ -1,8 +1,7 @@
 """Provedores de IA que usam o login que a pessoa JÁ tem, sem chave de API do Kuroko.
 
   - "claude-code": roda o Claude Code oficial (`claude -p`) já logado pelo usuário. EXPERIMENTAL:
-       a Anthropic cobra uso de ferramentas de terceiros como "uso extra" do plano; o Kuroko avisa
-       antes. O Kuroko nunca lê, copia ou guarda o token: só chama o programa oficial.
+       sai do limite normal do plano (suporte da Anthropic, outubro de 2026). O Kuroko nunca lê, copia ou guarda o token: só chama o programa oficial.
   - "codex": roda o Codex CLI oficial (`codex exec`) logado com a conta do ChatGPT (`codex login`).
   - "antigravity": roda o Antigravity CLI oficial (`agy -p`) logado com a conta Google (`agy login`).
        Os termos do Antigravity permitem chamar a CLI em modo headless; proíbem usar o token dela fora
@@ -73,11 +72,12 @@ def versao(nome, esperar=True):
 
 
 def _env_limpo():
-    """Ambiente sem chaves de API: o programa oficial usa o login da própria pessoa."""
+    """Ambiente sem chaves de API: com uma delas à vista, o programa oficial larga o login da pessoa e cobra da chave.
+    Quem usa um endereço próprio (ANTHROPIC_BASE_URL) entra nele pelo ANTHROPIC_AUTH_TOKEN, que então fica."""
     env = dict(os.environ)
-    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY"):
-        if env.get(k, "").startswith("dummy"):
-            env.pop(k)
+    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY"):
+        if k != "ANTHROPIC_AUTH_TOKEN" or not env.get("ANTHROPIC_BASE_URL") or env.get(k, "").startswith("dummy"):
+            env.pop(k, None)
     return env
 
 

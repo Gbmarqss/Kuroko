@@ -7,7 +7,7 @@ from functools import partial
 from .biblia import guardar_resumo, para_ia
 from .extract import process_page, refine_page
 from .llm import review_translate, escalate_with_crops, traduzir_avulsos, lint as _lint, STATS, reset_stats
-from . import metrics, desenho, edicao, llm, memoria
+from . import metrics, desenho, economia, edicao, llm, memoria
 from .andamento import passo
 from .desenho import guardar_respostas
 from .fontmatch import resolve_fonts
@@ -57,8 +57,10 @@ def translate_chapter(src: Path, work: Path, out: Path, provider: str, bible: di
         print(f"[falta] A IA não respondeu {len(llm.FALHAS)} parte(s) do capítulo; esses textos ficaram no original. Motivo: {motivo}", flush=True)
     res = {(r["page"], r["id"]): r for r in review["items"]}
     flagged = [r for r in review["items"] if r["action"] == "translate" and (r["needs_image"] or r["confidence"] < 0.6)]
+    faltou = [] if llm.FALHAS else economia.esquecidos(pages, review["items"], [g["term"] for g in review["glossary"]], revisao.prontos(ed))
+    flagged = faltou + flagged; pedidos = {(r["page"], r["id"]) for r in faltou}
     for r in escalate_with_crops(flagged, imgs, pages, ctx, work, provider, ia == "tudo")["items"]:
-        if (r["page"], r["id"]) in res:
+        if (r["page"], r["id"]) in res or (r["page"], r["id"]) in pedidos:
             r["lint"] = lint(r)
             res[(r["page"], r["id"])] = r
     for r in res.values():

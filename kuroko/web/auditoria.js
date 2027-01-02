@@ -3,7 +3,7 @@
 import { $, $$, ICO, api, aviso, duracao, esc, quando } from "./comum.js";
 
 const PASSO = 2000, USO = 60000, CHAVE = "kuroko.auditoria";
-const NOMES = { "claude-code": "Claude", codex: "ChatGPT", antigravity: "Gemini (Antigravity)", gemini: "Gemini (AI Studio)", openrouter: "OpenRouter", anthropic: "Claude API", local: "LLM local" };
+const NOMES = { "claude-code": "Claude", codex: "ChatGPT", antigravity: "Gemini (Antigravity)", gemini: "Gemini (AI Studio)", openrouter: "OpenRouter", anthropic: "Claude API", local: "LLM local", nvidia: "NVIDIA", openai: "OpenAI (chave)", groq: "Groq", deepseek: "DeepSeek", mistral: "Mistral", cerebras: "Cerebras", together: "Together", outra: "Outro serviço" };
 const pintado = {};
 let el = null, relogio, dados = null, limites = {}, pedido = 0, abertos = new Set(), padrao = "";
 const num = (n) => (n || 0).toLocaleString("pt-BR");

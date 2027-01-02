@@ -11,7 +11,7 @@ from .lang import classic, is_ja, rtl
 from .limpa import camada
 from .llm import lint
 from .qa import check_page
-from .render import is_caps, over_art, typeset, typeset_caption, typeset_note
+from .render import altura_da_letra, is_caps, over_art, typeset, typeset_caption, typeset_note
 
 
 def _katakana_only(t):
@@ -136,6 +136,9 @@ def desenhar(p, res, fonts, sfx_keys, original, origem: Path, work: Path, ed, ca
         forma = {k: f[k] for k in ("quadro", "desl", "giro", "tamanho") if f.get(k)}
         if plain is None and "quadro" not in forma and it["kind"] == "text_free":
             forma["quadro"] = it["box"]         # criada à mão num lugar sem texto: o texto ocupa a caixa
+        if it.get("em_pe") and "quadro" not in f:      # frase deitada na lateral: a tradução sai no mesmo sentido
+            x0, y0, x1, y1 = it["box"]; cx, cy, a, b = (x0 + x1) / 2, (y0 + y1) / 2, (y1 - y0) / 2, (x1 - x0) / 2
+            forma.update(quadro=[round(cx - a), round(cy - b), round(cx + a), round(cy + b)]); forma.setdefault("giro", it["em_pe"])
         parts = split_sfx(it, cheia) if not set(forma) - {"desl"} else None
         if parts:      # "BONK BONK BONK" espalhado: cada palavra vai no lugar da sua
             infos = [typeset(img, sub, w, w, fz["font"], estilo, caps=caps, allow_vertical=False, forma=forma) for sub, w in parts]
@@ -147,7 +150,7 @@ def desenhar(p, res, fonts, sfx_keys, original, origem: Path, work: Path, ed, ca
             placed += [(sub, i) for (sub, _), i in zip(parts, infos)]
         else:
             info = typeset(img, it, cheia, curta, fz["font"], estilo, caps=caps,
-                           allow_vertical=not (is_ja() and it["kind"] == "text_bubble"), vizinhos=viz, forma=forma)
+                           allow_vertical=not (is_ja() and it["kind"] == "text_bubble"), vizinhos=viz, forma=forma, letra=altura_da_letra(original, it))
             placed.append((it, info))
         anotar(it, r, info, estilo="texto", font_src=fz["font_src"], clean="cor lisa" if plain else "LaMa" if plain is not None else "nenhuma")
     # legendas de SFX/placas: depois de tudo, fugindo dos balões e textos já colocados
@@ -183,7 +186,7 @@ def _ler(arq, padrao):
 
 
 # ------------------------------------------------------------------ página que não mudou não é desenhada de novo
-VERSAO = 2      # aumente quando o letreiramento mudar: todas as páginas são redesenhadas na próxima vez
+VERSAO = 3      # aumente quando o letreiramento mudar: todas as páginas são redesenhadas na próxima vez
 
 
 def assinatura(p, res, fonts, sfx_keys, origem: Path, ed):

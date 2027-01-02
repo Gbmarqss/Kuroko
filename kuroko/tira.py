@@ -13,7 +13,7 @@ from PIL import Image
 
 from . import edicao, revisao
 from .detect import detect
-from .documento import Documento, Paginas, TIRA, PAGINA, gravar
+from .documento import Documento, Paginas, TIRA, PAGINA, ORIGEM, chegou_em_png, gravar, guardar_png
 
 ALVO, LIMITE = 2.0, 3.0      # altura do bloco em larguras: arquivo acima do limite é dividido em blocos perto do alvo
 
@@ -137,13 +137,14 @@ def preparar(cap: Path):
     mudou = len(set(cortes + [doc.altura]) ^ set(fins))
     if mudou:
         shutil.rmtree(novo, ignore_errors=True); novo.mkdir()
+        veio = {ORIGEM: "PNG"} if all(map(chegou_em_png, arqs.values())) else {}
         inicio = {(f.y, f.y + f.altura): f.nome for f in doc.folhas}
         for k, (a, b) in enumerate(zip([0] + cortes, cortes + [doc.altura]), 1):
             dest = novo / f"{k:03d}.png"
             if (a, b) in inicio and arqs[inicio[a, b]].suffix.lower() == ".png":
                 shutil.copy2(arqs[inicio[a, b]], dest)
             else:
-                trecho(doc, abrir, a, b).save(dest, compress_level=3)
+                im = trecho(doc, abrir, a, b); im.info.update(veio); guardar_png(im, dest)
         os.replace(ent, orig); os.replace(novo, ent)
         print(f"[tira] {len(doc.folhas)} arquivos viraram {len(cortes) + 1} blocos, sem balão cortado", flush=True)
     gravar(marca, json.dumps({"arquivos": len(doc.folhas), "blocos": len(cortes) + 1, "mudou": mudou}))

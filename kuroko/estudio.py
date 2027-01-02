@@ -27,7 +27,7 @@ def ler_caixa(cap, pg, id_):
     if not n:
         return None
     img = abrir_rgb(next((cap / "input").glob(f"{pg}.*"))); r = ler_texto(img, n["box"])
-    d = {"ocr": r["text"].strip(), "ocr_conf": r["conf"], "flags": r["flags"], "segments": r["segments"]}
+    d = {"ocr": r["text"].strip(), "ocr_conf": r["conf"], "flags": r["flags"], "segments": r["segments"], **({"em_pe": r["em_pe"]} if r.get("em_pe") else {})}
     if not n.get("bubble"):
         b = next((x["box"] for x in detect(img, threshold=0.2) if x["label"] == "bubble" and x["score"] >= 0.4 and inside(n["box"], x["box"])), None)
         if b:
@@ -67,17 +67,23 @@ def medir():
 
 def testar_ia(provedor):
     """Manda uma fala curta pelo mesmo caminho da tradução. Devolve o que voltou e quanto demorou."""
-    from . import config, llm, provedores as pv
-    config.aplicar_env(); os.environ.update(MANGA_TRIES="1", MANGA_TIMEOUT="180", MANGA_SRC_LANG="en", MANGA_DST_LANG="pt-br")
+    from . import config, limites, llm, provedores as pv
+    config.aplicar_env(); so_aqui = dict(MANGA_TRIES="1", MANGA_TIMEOUT="180", MANGA_SRC_LANG="en", MANGA_DST_LANG="pt-br")
+    era = {k: os.environ.get(k) for k in so_aqui}; os.environ.update(so_aqui)
     pag = [{"page": "001", "items": [{"id": 1, "kind": "text_bubble", "ocr": "GOOD MORNING! DID YOU SLEEP WELL?", "ocr_conf": 0.99}]}]
     ini, antes, pv.TIMEOUT = time.time(), pv.TIMEOUT, 180; llm.reset_stats()
     try:
         r = llm.pedir_ia([{"type": "text", "text": llm.chapter_payload(pag, {})}], provedor, {"001#1": pag[0]["items"][0]["ocr"]})
         texto = next((i["translation"] for i in r.get("items", []) if i.get("translation")), "")
+    except limites.LimiteIA as e:               # as palavras do próprio programa: é o que permite conferir se é isso mesmo
+        motivo = " ".join(e.motivo.split())[:300]; dica = limites.login_claude() if provedor == "claude-code" else ""
+        raise ValueError(f"{e}." + (f" Resposta original: “{motivo}”." if motivo else "") + (f" {dica[0].upper()}{dica[1:]}." if dica else ""))
     except Exception as e:
         raise ValueError(" ".join(str(e).split())[:400] or type(e).__name__)
     finally:
         pv.TIMEOUT = antes
+        for k, v in era.items():                # o próximo pedido deste processo não herda os ajustes do teste
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
     if not texto:
         raise ValueError("a IA respondeu, mas não devolveu a tradução")
     return {"texto": texto, "segundos": round(time.time() - ini, 1)}

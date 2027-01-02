@@ -64,10 +64,28 @@ def test_arquivos_acompanham_as_edicoes_sem_fila_nem_ia(cli, cap, monkeypatch): 
     tarefas = set(fila.JOBS)
     with fila.OPERARIO.vez:                                                                 # outro capítulo traduzindo: não espera
         assert cli.post(f"{BASE}/arquivos").json() == {"refeito": True} and cli.post(f"{BASE}/arquivos").json() == {"refeito": False}
-        pag = lambda: zipfile.ZipFile(cbz).read("Cap001_p002.png"); a = pag(); assert (root / "Obra Teste - Cap. 001 [PT-BR] - prova.pdf").exists()
+        pag = lambda: zipfile.ZipFile(cbz).read("Cap001_p002.jpg"); a = pag(); assert (root / "Obra Teste - Cap. 001 [PT-BR] - prova.pdf").exists()
         cli.put(f"{BASE}/itens/002/1", json={"translation": "MUDOU"}); assert desenho.atrasadas(cap) == ["002"]           # editou e fechou antes de desenhar
         m = (cap / "output" / "001.png").stat().st_mtime_ns; assert cli.post(f"{BASE}/arquivos").json() == {"refeito": True} and pag() != a
         assert not desenho.atrasadas(cap) and (cap / "output" / "001.png").stat().st_mtime_ns == m                       # a outra página fica como está
         cli.post(f"{BASE}/historico/desfazer"); assert desenho.atrasadas(cap) == ["002"]; cli.post(f"{BASE}/arquivos"); assert pag() == a
         cli.put(f"{BASE}/itens/002/1", json={"nota": "x"}); cli.post(f"{BASE}/aprovar", json={}); assert cli.post(f"{BASE}/arquivos").json() == {"refeito": False}
     assert set(fila.JOBS) == tarefas; assert all(not x["desatualizado"] for x in cli.get(f"{BASE}/exportar").json()["arquivos"])
+
+
+def test_cbz_sai_no_formato_em_que_a_pagina_chegou(tmp_path):
+    import numpy as np
+    from PIL import Image
+    from kuroko import batch
+    from kuroko.app import _salvar_imagens
+    a = np.full((400, 300, 3), 255, np.uint8); a[::4, ::4] = 0; a[150:250, 100:200] = np.random.default_rng(1).integers(0, 255, (100, 100, 1)); im = Image.fromarray(a); arqs = []
+    for f in ("JPEG", "PNG", "WEBP"):
+        b = io.BytesIO(); im.save(b, f, quality=95); arqs.append((f"x.{f}", b.getvalue()))
+    cap = tmp_path / "Obra" / "capitulos" / "cap001"; _salvar_imagens(cap / "input", arqs); (cap / "output").mkdir()
+    for p in sorted((cap / "input").glob("*.png")):
+        Image.open(p).save(cap / "output" / p.name)
+    z = zipfile.ZipFile(batch.package("Obra", "1", sorted((cap / "output").glob("*.png")), "", "", tmp_path / "o.cbz")); ns = [n for n in z.namelist() if n != "ComicInfo.xml"]
+    assert ns == ["Cap001_p001.jpg", "Cap001_p002.png", "Cap001_p003.jpg"]
+    assert np.array_equal(np.asarray(Image.open(z.open(ns[1]))), a)                                          # PNG continua sem perda
+    d = np.asarray(Image.open(z.open(ns[0])).convert("RGB"), int) - np.asarray(Image.open(cap / "output" / "001.png").convert("RGB"), int)
+    assert (d ** 2).mean() < 6

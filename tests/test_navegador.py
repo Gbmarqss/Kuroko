@@ -344,7 +344,7 @@ def test_limite_da_ia_e_auditoria(tela, monkeypatch):
             linha(limites.LimiteIA("codex", volta=time.time() + 7200).linha()); return 1
         linha("=== pronto em 1s"); return 0
     monkeypatch.setattr(fila.OPERARIO, "rodar", rodar); fila.JOBS.clear(); fila.ESGOTADAS.clear(); registro._VISTOS.clear()
-    monkeypatch.setattr(app, "estado_provedores", lambda conferir=False: [{"id": i, "nome": n, "tipo": "login", "pronto": True, "detalhe": "1.0"} for i, n in (("codex", "ChatGPT (Codex CLI)"), ("claude-code", "Claude (Claude Code)"), ("openrouter", "OpenRouter"))])
+    monkeypatch.setattr(app, "estado_provedores", lambda conferir=False: [{"id": i, "nome": n, "tipo": "login", "pronto": True, "paga": i == "openrouter", "detalhe": "1.0"} for i, n in (("codex", "ChatGPT (Codex CLI)"), ("claude-code", "Claude (Claude Code)"), ("openrouter", "OpenRouter"))])
     monkeypatch.setattr(limites, "uso", lambda p, agora=False: {"linhas": [limites._linha("Sessão (5 h)", 60, time.time() + 7200)], "quando": 0, "erro": "", "informa": True})
     try:
         t.keyboard.press("Control+Shift+S"); t.wait_for_selector(".aud .aud-t tbody tr"); assert t.evaluate("document.querySelector('#app').getBoundingClientRect().bottom <= document.querySelector('.aud').getBoundingClientRect().top + 1"); foto("aud-editor")
@@ -360,3 +360,25 @@ def test_limite_da_ia_e_auditoria(tela, monkeypatch):
         assert t.request.get(base + "api/sistema").json()["limite"] == {"acao": "trocar", "ias": ["codex", "claude-code", "openrouter"]}
     finally:
         fila.JOBS.clear(); fila.ESGOTADAS.clear()
+
+
+def test_adicionar_ia_por_chave(tela, monkeypatch):
+    """Serviço, chave e modelo numa janela só; ao salvar, o teste roda sozinho. O OpenRouter também aceita colar a chave."""
+    from kuroko import config, servicos
+    t = tela; base = t.url.split('#')[0]; foto = lambda n: os.environ.get("KUROKO_FOTOS") and t.screenshot(path=f"{os.environ['KUROKO_FOTOS']}/{n}.png")
+    monkeypatch.setenv("KUROKO_SEM_KEYRING", "1"); monkeypatch.setenv(servicos.VAR["nvidia"], ""); ve = []
+    monkeypatch.setattr(servicos, "listar", lambda sid, url=None, chave=None: ve.append(chave) or ["vendor/alfa-8b", "vendor/zeta-70b"])
+    t.route("**/api/ia/nvidia/testar", lambda r: r.fulfill(json={"texto": "BOM DIA!", "segundos": 2.1}))
+    try:
+        t.goto(base + "#/ajustes"); t.wait_for_selector("#bServ"); t.click("#bServ"); t.wait_for_selector("#svC"); assert not t.is_visible("#svU")
+        t.select_option("#svI", "outra"); assert t.is_visible("#svU"); t.select_option("#svI", "nvidia"); t.click("#svS"); t.wait_for_selector("#svE:has-text('cole a chave')")
+        t.fill("#svC", "nvapi-teste-123456"); foto("serv-chave"); t.click("#svS"); t.wait_for_selector("select#svMo"); t.click("#svS"); t.wait_for_selector("#svE:has-text('escolha o modelo')")
+        t.select_option("#svMo", "vendor/zeta-70b"); assert not t.inner_text("#svE"); foto("serv-modelo"); t.click("#svS"); t.wait_for_selector(".ok-txt:has-text('BOM DIA')"); assert ve[0] == "nvapi-teste-123456"
+        t.wait_for_selector("[data-modelo=nvidia]"); assert t.input_value("[data-modelo=nvidia]") == "vendor/zeta-70b" and t.locator("[data-modelo=nvidia] option:has-text('Automático')").count() == 0
+        foto("serv-pronto"); t.click("#bTema"); t.wait_for_timeout(400); foto("serv-escuro"); t.click("#bTema")
+        t.click("[data-servico=nvidia]"); t.wait_for_selector("#svC"); assert t.locator("#svI").count() == 0; t.click("#svX")
+        t.click("[data-acao=tirar][data-p=nvidia]"); t.wait_for_selector("[data-testar=nvidia]", state="detached"); assert not servicos.configurados()
+        if not t.is_visible("[data-acao=chave][data-p=openrouter]"): t.click(".mais-prov")
+        t.click("[data-acao=chave][data-p=openrouter]"); t.wait_for_selector("h2:has-text('OpenRouter')"); t.click("#kc")
+    finally:
+        os.environ.pop(servicos.VAR["nvidia"], None); config.salvar_cfg(servicos={}, modelos={})

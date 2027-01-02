@@ -8,7 +8,7 @@ Provedores (MANGA_LLM_PROVIDER ou --provider):
      com OpenAI. MANGA_LOCAL_URL (padrão http://localhost:11434/v1), MANGA_LOCAL_MODEL (padrão
      qwen3:14b). Sem chave e sem custo; o escalonamento com imagem vai para o Claude se
      MANGA_ESC_PROVIDER=anthropic (padrão: o próprio modelo local).
-  - "claude-code": Claude Code oficial já logado (assinatura Pro/Max; experimental, conta como uso extra).
+  - "claude-code": Claude Code oficial já logado (assinatura Pro/Max; experimental, usa o limite do plano).
   - "codex": Codex CLI oficial logado com a conta do ChatGPT.
   - "gemini": chave grátis do Google AI Studio (GEMINI_API_KEY).
   - "antigravity": Antigravity CLI oficial (`agy`) logado com a conta Google.
@@ -51,7 +51,11 @@ Regras de qualidade (erros comuns, evite):
 - NADA de inglês na tradução: gagueira também se traduz ("B-BUT" -> "M-MAS", "W-WHAT" -> "O-O QUÊ").
 - Onomatopeia/interjeição: use a forma usada em mangá BR ("ARGH", "UGH" -> "ARGH", "UGH" podem ficar;
   "OUCH" -> "AI", "HUH?" -> "HÃ?", "WHOA" -> "UOU", "TSK" fica).
-- Concordância de gênero e número ("TODAS AS TESTEMUNHAS") e acentuação correta ("DEPÕE", "VOCÊ", "É").
+- O inglês não diz o gênero de quem fala: sem pista clara no texto, na bíblia ou no glossário, use forma que sirva aos dois
+  ("THANK YOU" -> "VALEU" ou "AGRADEÇO", "I'M LOST" -> "ME PERDI", "I GOT WORRIED" -> "FIQUEI COM MEDO POR ELE"). Não chute o feminino.
+- Resposta a "WOULD YOU MIND...?"/"SORRY TO...": "NOT AT ALL" aceita ("CLARO", "IMAGINA"), não recusa ("DE JEITO NENHUM").
+- O "I" do começo às vezes some na leitura: "THINK..." seguido de "...ONE OF MY MEN" é "I THINK..." ("ACHO QUE..."), não uma ordem.
+- Concordância de gênero e número, também entre balões da mesma frase ("TODAS AS TESTEMUNHAS") e acentuação correta ("DEPÕE", "VOCÊ", "É").
 - Mantenha a caixa do original: se o OCR está em maiúsculas, a tradução inteira em maiúsculas.
 Siga a bíblia e o glossário da obra quando houver. Em SFX que mistura japonês e uma legenda em
 inglês, traduza só a parte em inglês.
@@ -379,6 +383,9 @@ def _chamar(content, provider, escalate=False):
         return pv.call_antigravity(content, system_prompt(), SCHEMA, escalate)
     if provider == "gemini":
         return pv.call_gemini(content, escalate)
+    from . import servicos
+    if provider in servicos.SERVICOS:
+        return servicos.pedir(content, provider, system_prompt(), SCHEMA)
     raise ValueError(f"provedor desconhecido: {provider}")
 
 
@@ -649,8 +656,8 @@ def escalate_with_crops(flagged, pages_img, pages, bible, workdir: Path, provide
     if provider == "file":
         f = workdir / "llm_escalate.json"
         return json.loads(f.read_text(encoding="utf-8")) if f.exists() else empty
-    so_texto = lambda r: not imagens_ligadas() or "lint:" in (r.get("note") or "") and not r.get("needs_image")
-    flagged = [r for r in flagged if imagens_ligadas() or "lint:" in (r.get("note") or "")]
+    so_texto = lambda r: not imagens_ligadas() or r.get("esquecido") or "lint:" in (r.get("note") or "") and not r.get("needs_image")
+    flagged = [r for r in flagged if imagens_ligadas() or r.get("esquecido") or "lint:" in (r.get("note") or "")]
     if not flagged:
         return empty
     ids = sorted(f'{r["page"]}#{r["id"]}' for r in flagged[:20])
