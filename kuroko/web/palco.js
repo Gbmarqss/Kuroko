@@ -103,11 +103,11 @@ export function criarPalco(el, st, cb) {
 
   // ================================================================ caixas
   const naoTexto = (i) => ["legenda", "nota"].includes(i.estilo) || i.editado.modo === "legenda";
-  const giroDe = (k, i) => esperado.get(chave(k, i.id))?.giro ?? i.editado.giro ?? 0;
+  const giroDe = (k, i) => esperado.get(chave(k, i.id))?.giro ?? i.editado.giro ?? i.giro ?? 0;
   const molduraDe = (k, i) => esperado.get(chave(k, i.id))?.box ?? i.editado.quadro?.map((v, n) => v + (i.editado.desl?.[n % 2] || 0)) ?? i.moldura ?? i.balao ?? i.box;
   function formaDe(k, i, tipo) {         // [caixa, giro] mostrada em cada folha
     if (tipo === "input" || !pag(k).traduzida && !esperado.has(chave(k, i.id))) return [i.box, 0];
-    const mexida = esperado.has(chave(k, i.id)) || ["quadro", "desl", "giro"].some((c) => c in i.editado) || naoTexto(i);
+    const mexida = esperado.has(chave(k, i.id)) || ["quadro", "desl", "giro"].some((c) => c in i.editado) || i.giro || naoTexto(i);
     return st.modo === "let" || mexida ? [molduraDe(k, i), giroDe(k, i)] : [i.balao || i.box, 0];
   }
   const editavel = () => st.modo === "let" && st.ferr === "sel" && ["trad", "lado"].includes(st.vista) && !st.segurando;

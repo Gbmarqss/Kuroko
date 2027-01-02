@@ -136,6 +136,9 @@ def desenhar(p, res, fonts, sfx_keys, original, origem: Path, work: Path, ed, ca
         forma = {k: f[k] for k in ("quadro", "desl", "giro", "tamanho") if f.get(k)}
         if plain is None and "quadro" not in forma and it["kind"] == "text_free":
             forma["quadro"] = it["box"]         # criada à mão num lugar sem texto: o texto ocupa a caixa
+        if it.get("em_pe") and "quadro" not in f:      # frase deitada na lateral: a tradução sai no mesmo sentido
+            x0, y0, x1, y1 = it["box"]; cx, cy, a, b = (x0 + x1) / 2, (y0 + y1) / 2, (y1 - y0) / 2, (x1 - x0) / 2
+            forma.update(quadro=[round(cx - a), round(cy - b), round(cx + a), round(cy + b)]); forma.setdefault("giro", it["em_pe"])
         parts = split_sfx(it, cheia) if not set(forma) - {"desl"} else None
         if parts:      # "BONK BONK BONK" espalhado: cada palavra vai no lugar da sua
             infos = [typeset(img, sub, w, w, fz["font"], estilo, caps=caps, allow_vertical=False, forma=forma) for sub, w in parts]

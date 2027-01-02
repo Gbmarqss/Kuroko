@@ -6,7 +6,7 @@ camada limpa, apontamentos). Aqui tudo muda junto, então nada precisa ser lido 
 import json, os, shutil
 from pathlib import Path
 
-from .documento import Documento, EXT, gravar
+from .documento import Documento, EXT, gravar, guardar_png
 
 
 def nomes(cap: Path):
@@ -133,7 +133,7 @@ def arranjar(cap: Path, ordem, entram=()):
     livres = iter(entram)
     for k, p in enumerate(ordem, 1):
         if not p:
-            tmp = cap / "input" / f"~nova{k:03d}.tmp"; next(livres).save(tmp, "PNG", compress_level=3)
+            tmp = cap / "input" / f"~nova{k:03d}.tmp"; guardar_png(next(livres), tmp)
             volta.append((tmp, cap / "input" / f"{k:03d}.png"))
     try:
         _mover(pares + volta)
@@ -187,7 +187,7 @@ def trocar(cap: Path, pg: str, img, manter: bool):
         W, H = im.size
     if manter and abs((img.width / W) / (img.height / H) - 1) > 0.01:
         raise ValueError("a imagem nova tem outra proporção: não dá para manter os textos no lugar")
-    tmp = cap / "input" / f"~{pg}.tmp"; img.save(tmp, "PNG", compress_level=3)
+    tmp = cap / "input" / f"~{pg}.tmp"; guardar_png(img, tmp)
     nova = cap / "input" / f"{pg}.png"
     try:
         os.replace(tmp, nova)               # a antiga só sai com a nova já no lugar

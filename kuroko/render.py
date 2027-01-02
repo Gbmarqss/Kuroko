@@ -457,6 +457,10 @@ def over_art(img: Image.Image, item, pad=12):
     """Texto livre sobre desenho (fundo em volta não é liso e claro)? Nesse caso a tradução vai
     numa legenda discreta e a arte original fica intacta (MANGA_TEXTO_ARTE=discreto)."""
     g = np.array(img.convert("L")); H, W = g.shape
+    if item.get("em_pe"):            # frase na lateral: a moldura do quadro passa rente, então vale o fundo de dentro da caixa
+        x0, y0, x1, y1 = item["box"]; d = g[max(0, y0):y1, max(0, x0):x1]
+        if d.size and (d > 225).mean() > .5 and ((d > 90) & (d < 200)).mean() < .2:
+            return False
     regs = clean_regions(item)
     x0 = max(0, min(r[0] for r in regs) - pad); y0 = max(0, min(r[1] for r in regs) - pad)
     x1 = min(W, max(r[2] for r in regs) + pad); y1 = min(H, max(r[3] for r in regs) + pad)

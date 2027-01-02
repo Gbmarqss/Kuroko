@@ -13,6 +13,7 @@ páginas ─► tira (só webtoon) ─► detect ─► sfx (2ª passada) ─►
 | `kuroko/device.py` | escolhe onde cada modelo ONNX roda (CUDA, DirectML, CoreML, ROCm ou CPU) e cai para a CPU se a GPU falhar |
 | `kuroko/extract.py` | junta detecção e OCR por página, coloca em ordem de leitura e grava `work/NNN.json` |
 | `kuroko/sfx.py` | 2ª passada: detector em blocos ampliados 2x, linhas do OCR, leitura em 9 ângulos (normal e invertida) com votação |
+| `kuroko/linhas.py` | acha as linhas do balão pela tinta do desenho, para nenhuma se perder na leitura |
 | `kuroko/ocr.py` | RapidOCR, notas de qualidade, separação de palavras grudadas, releitura do que for suspeito |
 | `kuroko/llm.py` | monta os pedidos, chama o provedor, guarda o cache por bloco, marca pendentes, faz a checagem `lint` e o escalonamento |
 | `kuroko/fontmatch.py` | identifica fonte e estilo (cor, contorno) comparando o traço das letras |
@@ -79,7 +80,10 @@ Texto pequeno ou inclinado costuma escapar da detecção na página inteira. A 2
 
 ## 3. OCR
 
-RapidOCR (modelos do PaddleOCR em ONNX), em recortes ampliados 2x.
+RapidOCR (modelos do PaddleOCR em ONNX). O balão é lido linha por linha: `linhas.py` acha as linhas pela tinta e o modelo só reconhece cada uma.
+O detector de linhas do próprio RapidOCR perdia as curtas ("LET'S", "AT", o "I" sozinho), e a IA recebia a frase quebrada. Ele continua
+como segunda leitura, em recortes ampliados, quando a primeira sai estranha (texto torto ou sobre o desenho).
+Frase deitada na lateral da página é lida virando o recorte; a tradução sai no mesmo sentido.
 Toda leitura passa pelo `wordfreq`: palavra inexistente em inglês indica erro de OCR. Nesse caso, a leitura é refeita com 4 pré-processamentos (margem e escala) e fica a que tem mais palavras reais.
 Palavras grudadas ("FOUNDIT") são separadas por programação dinâmica sobre a frequência das palavras. Nomes japoneses em romaji não são quebrados.
 Legenda de uma linha muito larga (mais de 7× a altura) que volta vazia é lida em partes, cortadas entre as palavras.

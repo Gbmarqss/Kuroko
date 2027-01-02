@@ -4,6 +4,7 @@ em letreiramento de quadrinho (caixa alta, reticências, texto curto)."""
 import re
 import numpy as np
 from PIL import Image
+from . import linhas
 from .lang import src, base, LAT
 
 _eng = {}
@@ -16,7 +17,7 @@ def _get():
     if lang not in _eng:
         if lang in ("en", "ja"):
             from rapidocr_onnxruntime import RapidOCR
-            _eng[lang] = RapidOCR()
+            _eng[lang] = RapidOCR(); _eng[lang].use_angle_cls = False      # ele virava palavra curta de ponta-cabeça: "NOW!" saía "IMON"
         else:
             _eng[lang] = _V3(lang)
     return _eng[lang]
@@ -31,10 +32,15 @@ class _V3:
         self.eng = RapidOCR(params={"Rec.lang_type": lang, "Global.log_level": "warning"})
 
     def __call__(self, img):
-        r = self.eng(img)
+        r = self.eng(img, use_cls=False)
         if r.boxes is None or r.txts is None:
             return [], None
         return [(b.tolist(), t, float(c)) for b, t, c in zip(r.boxes, r.txts, r.scores)], None
+
+
+    def text_recognizer(self, imgs):
+        r = self.eng.recognize_txt(imgs)
+        return list(zip(r.txts, map(float, r.scores))), None
 
 
 def _reading_order(res):
@@ -111,6 +117,42 @@ def ocr_crop(crop: Image.Image, offset=(0, 0)):
     text = _caps(_unir(res))
     conf = float(np.mean([r[2] for r in res])) if res else 0.0
     return {"text": text, "conf": round(conf, 3), "flags": quality_flags(text, conf), "segments": segs}
+
+
+def ocr_linhas(crop: Image.Image, offset=(0, 0)):
+    """Leitura linha por linha (ver linhas.py), na mesma forma de ocr_crop."""
+    conhecida = lambda t: len(t) >= 2 and t.isalpha() and _zipf(t) >= 4
+    res = linhas.ler(crop, lambda ims: _get().text_recognizer(ims)[0], conhecida); text = _caps(" ".join(t for _, t, _ in res))
+    conf = round(float(np.mean([c for _, _, c in res])), 3) if res else 0.0
+    segs = []
+    for (x0, y0, x1, y1), t, c in res:             # com a folga das caixas do RapidOCR: a limpeza e o tamanho da letra contam com ela
+        h = y1 - y0; cx = (x0 - .11 * h + offset[0], y0 - .06 * h + offset[1], x1 + .06 * h + offset[0], y1 + .12 * h + offset[1])
+        segs.append({"text": _caps(t), "conf": round(c, 3), "box": [max(0, int(round(v))) for v in cx]})
+    return {"text": text, "conf": conf, "flags": quality_flags(text, conf), "segments": segs}
+
+
+def ler_recorte(crop: Image.Image, offset=(0, 0)):
+    """A leitura por linha serve quase sempre. Texto torto ou sobre o desenho sai estranho nela: aí entram as outras."""
+    r = ocr_linhas(crop, offset)
+    if not suspicious(r):
+        return r
+    if crop.height > 4 * crop.width and crop.height > 150 and (v := _em_pe(crop, offset)):
+        return v
+    o = ocr_crop(crop, offset)
+    if suspicious(o):
+        o = ocr_best(crop, offset, first=o)
+    nota = lambda r: (reading_score(r["text"]), r["conf"])
+    return o if nota(o) > nota(r) and not (not r["text"] and re.fullmatch(r"[0oO.\s]+", o["text"])) else r      # "..." virava "000"
+
+
+def _em_pe(crop, offset):
+    """Frase deitada na lateral da página: lê virando o recorte para os dois lados. em_pe = giro (graus, sentido horário)
+    em que ela foi escrita; a tradução é desenhada no mesmo sentido. None se não for texto assim."""
+    lidas = [dict(ocr_linhas(crop.rotate(-g, expand=True)), em_pe=-g) for g in (90, -90)]; r = max(lidas, key=lambda r: reading_score(r["text"]))
+    if reading_score(r["text"]) < 8 or r["conf"] < .6:
+        return None
+    (x, y), (w, h) = offset, crop.size
+    return dict(r, segments=[{"text": r["text"], "conf": r["conf"], "box": [x, y, x + w, y + h]}])
 
 
 ESTRANHO = re.compile(r"[△▲▽▼◁▷□■◇◆○●〇◯☆★∆∇√∞≠≈∧∨∩∪⊥∠<>\\{}|^_~`¬§¤¦]{1}(?=\w)")       # letra lida como desenho: "△TOH" era "HOLD"

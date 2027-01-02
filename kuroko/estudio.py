@@ -27,7 +27,7 @@ def ler_caixa(cap, pg, id_):
     if not n:
         return None
     img = abrir_rgb(next((cap / "input").glob(f"{pg}.*"))); r = ler_texto(img, n["box"])
-    d = {"ocr": r["text"].strip(), "ocr_conf": r["conf"], "flags": r["flags"], "segments": r["segments"]}
+    d = {"ocr": r["text"].strip(), "ocr_conf": r["conf"], "flags": r["flags"], "segments": r["segments"], **({"em_pe": r["em_pe"]} if r.get("em_pe") else {})}
     if not n.get("bubble"):
         b = next((x["box"] for x in detect(img, threshold=0.2) if x["label"] == "bubble" and x["score"] >= 0.4 and inside(n["box"], x["box"])), None)
         if b:

@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from . import atualizar, auditoria, config, custo, duvidas, edicao, entrega, fila, importar, licenca, limites, link, memoria, paginas, prova, registro, revisao, roteiro, servicos, tira
-from .documento import PAGINA, TIRA, Documento, abrir_rgb, gravar
+from .documento import PAGINA, TIRA, Documento, abrir_rgb, gravar, guardar_png
 from .lang import ROTULO
 from .fila import ESTUDIO, JOBS, Job
 from .batch import safe, chap_label
@@ -734,7 +734,7 @@ def _salvar_imagens(dest: Path, arquivos):
     """[(nome, bytes)] -> dest/001.png, 002.png..."""
     dest.mkdir(parents=True, exist_ok=True)
     def uma(k):
-        _imagem(*arquivos[k]).save(dest / f"{k + 1:03d}.png", compress_level=1)
+        guardar_png(_imagem(*arquivos[k]), dest / f"{k + 1:03d}.png", 1)
     with ThreadPoolExecutor(4) as ex:
         list(ex.map(uma, range(len(arquivos))))
     return len(arquivos)
@@ -898,7 +898,7 @@ def _paginas(cdir: Path, bib, so=None, lidas=False, mudar=None):
                           "confianca": t.get("confidence"), "nota_ia": t.get("note", ""), "sfx": bool(t.get("is_sfx")),
                           "lint": t.get("lint") or r.get("lint") or [], "coube": r.get("fit"), "revisar": bool(r.get("review")),
                           "fonte": ed.get("font") or t.get("font") or r.get("font"), "tamanho": r.get("size"), "tamanho_original": r.get("max_size"), "usado": r.get("used"),
-                          "moldura": r.get("moldura") or r.get("rect"), "estilo": r.get("estilo"), "cor": r.get("cor"), "cor_contorno": r.get("cor_contorno"), "contorno": r.get("contorno"),
+                          "moldura": r.get("moldura") or r.get("rect"), "giro": r.get("giro") or 0, "estilo": r.get("estilo"), "cor": r.get("cor"), "cor_contorno": r.get("cor_contorno"), "contorno": r.get("contorno"),
                           "estado": ed.get("estado") or ("traduzido" if t or humano else "rascunho"), "humano": bool(t.get("humano")),
                           "editado": {c: ed[c] for c in CAMPOS_EDITOR if c in ed},
                           "nota": ed.get("nota", ""), "comentarios": ed.get("comentarios", [])}); i = itens[-1]

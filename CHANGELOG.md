@@ -2,6 +2,11 @@
 
 ## 1.4.0
 
+- **Leitura muito mais certa:** o Kuroko perdia linhas curtas dos balões ("DO YOU MIND", "LET'S", o "I" sozinho), e a IA traduzia a frase quebrada.
+  Agora ele lê linha por linha e não perde nenhuma. Também parou de ler palavra curta de cabeça para baixo ("NOW!" virava "IMON").
+- **Frase deitada na lateral da página** é lida, traduzida e escrita no mesmo sentido.
+- Para aproveitar num capítulo já traduzido: menu do capítulo > **Ler as páginas de novo e traduzir** (usa a IA).
+
 - **Mais IAs por chave de API:** em Ajustes > Quem traduz, **Adicionar por chave de API** aceita NVIDIA, OpenAI, Groq, DeepSeek, Mistral, Cerebras, Together e qualquer serviço compatível com a API da OpenAI. Cole a chave, escolha o modelo e o Kuroko já testa.
 - **OpenRouter** também aceita colar a chave, sem entrar pelo navegador.
 - O aviso de "uso extra" do Claude saiu: o uso sai do limite normal do plano.
@@ -17,6 +22,8 @@
 
 - **Letra do tamanho da original:** o Kuroko mede a letra no próprio desenho. Antes ele estimava pela caixa do leitor, e muita fala saía miúda com espaço sobrando no balão.
 - **Balão estreito:** o texto chega um pouco mais perto da borda antes de diminuir, as reticências ficam juntas quando a fonte permite, e fala longa usa linhas mais cheias em vez de uma coluna comprida.
+- **CBZ do tamanho certo:** página que chega em JPEG ou WebP sai em JPEG de qualidade alta. Antes tudo saía em PNG, e o arquivo ficava 3 a 4 vezes maior.
+  Página que chega em PNG continua em PNG, sem perda. A exportação em PNG não muda. Capítulo antigo, que não guardava o formato, sai em JPEG.
 - **Capítulos já traduzidos:** menu "..." do capítulo > **Redesenhar sem IA** aplica a letra nova e mantém as suas correções.
 
 - **Claude e ChatGPT pelo plano:** uma chave de API guardada no Kuroko ou no Windows tomava o lugar do seu login no programa oficial. Com a chave sem crédito, aparecia "O limite de uso acabou" mesmo com o plano livre. Agora o programa oficial sempre usa o seu login.
