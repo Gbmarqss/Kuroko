@@ -17,7 +17,7 @@ def _get():
     if lang not in _eng:
         if lang in ("en", "ja"):
             from rapidocr_onnxruntime import RapidOCR
-            _eng[lang] = RapidOCR(); _eng[lang].use_angle_cls = False      # ele virava palavra curta de ponta-cabeça: "NOW!" saía "IMON"
+            e = _eng[lang] = RapidOCR(); e.use_angle_cls = e.use_cls = False      # (1.2 e 1.4) virava palavra curta de ponta-cabeça: "NOW!" saía "IMON"
         else:
             _eng[lang] = _V3(lang)
     return _eng[lang]
@@ -41,6 +41,11 @@ class _V3:
     def text_recognizer(self, imgs):
         r = self.eng.recognize_txt(imgs)
         return list(zip(r.txts, map(float, r.scores))), None
+
+
+def _reconhecer(imgs):
+    """[(texto, confiança)] de linhas já recortadas. O reconhecedor tem outro nome a partir do RapidOCR 1.3."""
+    e = _get(); return [(r[0], float(r[1])) for r in (getattr(e, "text_recognizer", None) or e.text_rec)(imgs)[0]]
 
 
 def _reading_order(res):
@@ -122,7 +127,7 @@ def ocr_crop(crop: Image.Image, offset=(0, 0)):
 def ocr_linhas(crop: Image.Image, offset=(0, 0)):
     """Leitura linha por linha (ver linhas.py), na mesma forma de ocr_crop."""
     conhecida = lambda t: len(t) >= 2 and t.isalpha() and _zipf(t) >= 4
-    res = linhas.ler(crop, lambda ims: _get().text_recognizer(ims)[0], conhecida); text = _caps(" ".join(t for _, t, _ in res))
+    res = linhas.ler(crop, _reconhecer, conhecida); text = _caps(" ".join(t for _, t, _ in res))
     conf = round(float(np.mean([c for _, _, c in res])), 3) if res else 0.0
     segs = []
     for (x0, y0, x1, y1), t, c in res:             # com a folga das caixas do RapidOCR: a limpeza e o tamanho da letra contam com ela
@@ -133,11 +138,11 @@ def ocr_linhas(crop: Image.Image, offset=(0, 0)):
 
 def ler_recorte(crop: Image.Image, offset=(0, 0)):
     """A leitura por linha serve quase sempre. Texto torto ou sobre o desenho sai estranho nela: aí entram as outras."""
+    if crop.height > 4 * crop.width and crop.height > 150 and (v := _em_pe(crop, offset)):
+        return v
     r = ocr_linhas(crop, offset)
     if not suspicious(r):
         return r
-    if crop.height > 4 * crop.width and crop.height > 150 and (v := _em_pe(crop, offset)):
-        return v
     o = ocr_crop(crop, offset)
     if suspicious(o):
         o = ocr_best(crop, offset, first=o)
